@@ -49,6 +49,18 @@ var Sources = (function () {
     if (c.custom) out.push('Custom address');
     return out.length ? out.join(' · ') : 'Everything except camera recordings';
   }
-  return { QUALITIES: QUALITIES, SIZES: SIZES, HIDE: HIDE, LANGS: LANGS, PROVIDERS: PROVIDERS, defaults: defaults, normalize: normalize, url: url, summary: summary, langName: langName };
+  /* Coming back to a title: keep the torrent (and file) played last time, and only suggest a new source when that one has far fewer seeders than the preferred one.
+     in: all = every usable stream, best = the stream that would be picked now, rem = what was played last time {h: infoHash, f: fileIdx}
+     out: {stream: the remembered stream or null, better: the stream to suggest or null} */
+  function seedsOf(s) { return (s && s._q && s._q.seeds) || 0; }
+  function muchLower(have, want) { return want - have >= 10 && have * 4 <= want; }               // at most a quarter as many, and at least 10 fewer
+  function remembered(all, best, rem) {
+    var out = { stream: null, better: null };
+    if (!rem || !rem.h) return out;
+    for (var i = 0; i < (all || []).length; i++) { var s = all[i]; if (s.infoHash === rem.h && (s.fileIdx == null ? -1 : s.fileIdx) === (rem.f == null ? -1 : rem.f)) { out.stream = s; break; } }
+    if (out.stream && best && best !== out.stream && muchLower(seedsOf(out.stream), seedsOf(best))) out.better = best;
+    return out;
+  }
+  return { remembered: remembered, muchLower: muchLower, QUALITIES: QUALITIES, SIZES: SIZES, HIDE: HIDE, LANGS: LANGS, PROVIDERS: PROVIDERS, defaults: defaults, normalize: normalize, url: url, summary: summary, langName: langName };
 })();
 if (typeof module !== 'undefined') module.exports = Sources;

@@ -20,4 +20,12 @@ const viaFill = Buf.plan({ fill: 3 }); ok(viaFill.ratio === 3 && viaFill.startSe
 const quick = p(3.2 * MB, { mode: "quick" }), safe = p(3.2 * MB, { mode: "safe" });
 ok(quick.startSecs < ok2.startSecs && safe.startSecs > ok2.startSecs && safe.startSecs <= 90, "quick start waits less, safe waits more (" + quick.startSecs + " / " + ok2.startSecs + " / " + safe.startSecs + " s)");
 ok(Buf.fmtSpeed(2.34 * MB) === "2.3 MB/s" && Buf.fmtSpeed(420000) === "420 KB/s" && Buf.fmtSpeed(0) === "", "speed text");
+const e1 = Buf.eta({ ahead: 2, target: 10, fill: 2, maxWait: 45, waited: 0 });
+ok(e1 === 4, "ETA: 8 s still to buffer at 2x real time = 4 s (" + e1 + ")");
+ok(Buf.eta({ ahead: 12, target: 10, fill: 2 }) === 0, "ETA: already buffered = 0");
+ok(Buf.eta({ ahead: 0, target: 10 }) === null, "ETA: no speed known yet = null (shows 'working out the time')");
+ok(Buf.eta({ ahead: 0, target: 30, ratio: 0.5, maxWait: 40, waited: 30 }) === 10, "ETA: never longer than the time left before it starts anyway (" + Buf.eta({ ahead: 0, target: 30, ratio: 0.5, maxWait: 40, waited: 30 }) + ")");
+ok(Buf.eta({ ahead: 9.9, target: 10, fill: 5 }) === 1, "ETA: never shows 0 while still filling");
+ok(Buf.fmtEta(7) === "7 s" && Buf.fmtEta(65) === "1 min 5 s" && Buf.fmtEta(120) === "2 min", "ETA text");
+ok(Buf.troubled({ rebufs: 2 }) && !Buf.troubled({ rebufs: 1 }) && Buf.troubled({ slow: true, waited: 20 }) && !Buf.troubled({ slow: true, waited: 5 }) && !Buf.troubled({ slow: false, rebufs: 0, waited: 60 }), "significant buffering trouble: 2+ stalls, or slower than the film and still filling after 15 s");
 console.log(fails ? fails + " FAILED" : "ALL PASSED"); process.exit(fails ? 1 : 0);

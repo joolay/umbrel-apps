@@ -155,6 +155,10 @@ body.pointer { cursor: pointer; }
 .ptop { position: absolute; left: 0; top: 0; width: 1920px; height: 240px; padding: 60px 90px; background: linear-gradient(to bottom, rgba(0,0,0,.75), rgba(0,0,0,0)); }
 .ptop .t1 { font-size: 62px; font-weight: 800; letter-spacing: -.5px; }
 .ptop .t2 { font-size: 36px; color: var(--dim); margin-top: 6px; }
+/* the title sits on a dark glass pill, so it reads on any picture (bright scenes included) */
+.ptop .ttl { display: inline-block; max-width: 1280px; padding: 16px 44px 18px 44px; border-radius: 58px; background: -webkit-linear-gradient(top, rgba(34,38,52,.72), rgba(14,16,24,.62)); background: linear-gradient(180deg, rgba(34,38,52,.72), rgba(14,16,24,.62)); color: #f5f5f7; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.ptop .ttl .t1, .ptop .ttl .t2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ptop .ttl .t2 { color: rgba(235,235,245,.78); } .ptop .ttl .t2:empty { display: none; }
 .pmode { position: absolute; right: 90px; top: 64px; padding: 9px 24px; border-radius: 26px; font-size: 31px; font-weight: 600; display: none; }
 .pbar { position: absolute; left: 210px; bottom: 60px; width: 1500px; height: 260px; border-radius: 52px; padding: 34px 54px 0 54px; }
 .seek { position: relative; height: 12px; border-radius: 6px; background: rgba(255,255,255,.28); margin: 10px 0 10px 0; }
@@ -172,6 +176,8 @@ body.pointer { cursor: pointer; }
 .cbtn .ico { display: inline-block; vertical-align: middle; margin-top: -4px; width: 56px; height: 56px; }
 .cbtn.ic.focus { border-color: #fff; }
 .cbtn.focus { background: #f5f5f7; color: #111; -webkit-transform: scale(1.1); transform: scale(1.1); box-shadow: 0 16px 36px rgba(0,0,0,.5); }
+.pspin .pst { white-space: pre-line; } .pspin .pbp { height: 12px; margin: 22px 40px 0 40px; border-radius: 6px; background: rgba(255,255,255,.25); overflow: hidden; } .pspin .pbp i { display: block; height: 12px; width: 0; border-radius: 6px; background: #64d2ff; -webkit-transition: width .6s linear; transition: width .6s linear; }
+.times .tdl { font-size: 30px; font-weight: 600; color: rgba(255,255,255,.7); }
 .pspin { position: absolute; left: 50%; top: 50%; margin: -60px 0 0 -250px; width: 500px; text-align: center; font-size: 42px; text-shadow: 0 2px 12px #000; }
 .pmsg { position: absolute; left: 0; right: 0; top: 400px; text-align: center; font-size: 50px; text-shadow: 0 2px 14px #000; padding: 0 220px; line-height: 1.4; }
 
@@ -307,7 +313,7 @@ html.phone .form[style] { width: 640px !important; }
 .card .img.np { background: linear-gradient(150deg, rgba(120,130,255,.45), rgba(255,120,190,.35)); display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center; text-align: center; }
 .card .img.np .npt { padding: 14px; font-size: 34px; font-weight: 800; line-height: 1.2; color: rgba(255,255,255,.92); overflow: hidden; max-height: 100%; word-wrap: break-word; }
 
-/* player bar: left = sources / subtitles / audio sync / speed, centre = the 3 playback buttons, right = aspect / fill (room for more) */
+/* player bar: left = sources / subtitles / audio sync, centre = the 3 playback buttons, right = picture shape / speed */
 .pctl { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; padding: 0 30px; text-align: left; }
 .pctl .pz { -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; white-space: nowrap; }
 .pctl .pz.l { text-align: left; } .pctl .pz.r { text-align: right; } .pctl .pz.c { -webkit-flex: none; flex: none; text-align: center; }

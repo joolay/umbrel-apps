@@ -16,18 +16,27 @@ var Player = (function () {
   function $(sel) { return S && S.el.querySelector(sel); }
   function speedLabel(r) { var b = $('[data-pact=speed] .rt'); if (b) b.textContent = r + 'x'; }
   function say(msg) { var m = $('.pmsg'); if (m) { m.textContent = msg || ''; m.style.display = msg ? 'block' : 'none'; } }
-  function spin(msg) { var s = $('.pspin'); if (s) { s.textContent = msg || ''; s.style.display = msg ? 'block' : 'none'; } }
+  function spin(msg, pct) {                                       // pct (0 to 1) adds a progress bar under the text
+    var s = $('.pspin'); if (!s) return;
+    if (msg && pct != null) {
+      var w = Math.round(Math.max(0, Math.min(1, pct)) * 100), t = s.querySelector('.pst'), b = s.querySelector('.pbp i');
+      if (!t || !b) { s.innerHTML = '<div class="pst"></div><div class="pbp"><i></i></div>'; t = s.querySelector('.pst'); b = s.querySelector('.pbp i'); }
+      t.textContent = msg; b.style.width = w + '%';
+    } else s.textContent = msg || '';
+    s.style.display = msg ? 'block' : 'none';
+  }
 
   function open(info) {
     if (S) close();
     var h = '<video id="pv" preload="auto"></video><div class="pspin" style="display:none"></div><div class="pmsg" style="display:none"></div><div class="skips" id="skips"></div>' +
-      '<div class="pov"><div class="ptop"><div class="t1">' + Views.esc(info.title || '') + '</div><div class="t2">' + Views.esc([info.sub, info.epTitle].filter(Boolean).join(' · ')) + '</div><div class="pmode glass" id="pmode"></div><div class="pdl glass" id="pdl" style="display:none"></div></div>' +
+      '<div class="pov"><div class="ptop"><div class="ttl glass"><div class="t1">' + Views.esc(info.title || '') + '</div><div class="t2">' + Views.esc([info.sub, info.epTitle].filter(Boolean).join(' · ')) + '</div></div><div class="pmode glass" id="pmode"></div><div class="pdl glass" id="pdl" style="display:none"></div></div>' +
       '<div class="tprev glass" id="tprev" style="display:none"><div class="timg img" id="timg"></div><div class="tt" id="ttime"></div></div><div class="pbar glass"><div class="seek f" id="seek"><div class="buf"></div><div class="pos"></div><div class="knob"></div></div>' +
-      '<div class="times"><span id="tcur">0:00</span><span id="tdur">0:00</span></div>' +
+      '<div class="times"><span id="tcur">0:00</span><span id="tdl" class="tdl"></span><span id="tdur">0:00</span></div>' +
       '<div class="pctl"><div class="pz l">' +
-      '<span class="cbtn ic f" data-pact="sources" aria-label="Sources" title="Sources">' + ICON2.src + '</span><span class="cbtn ic f" data-pact="subs" aria-label="Subtitles and subtitle sync" title="Subtitles">' + ICON2.subs + '</span><span class="cbtn ic f" data-pact="async" aria-label="Audio sync" title="Audio sync">' + ICON2.asy + '</span><span class="cbtn ic f" data-pact="speed" aria-label="Playback speed" title="Speed">' + ICON2.speed + '<b class="rt">1x</b></span></div>' +
+      '<span class="cbtn ic f" data-pact="sources" aria-label="Sources" title="Sources">' + ICON2.src + '</span><span class="cbtn ic f" data-pact="subs" aria-label="Subtitles and subtitle sync" title="Subtitles">' + ICON2.subs + '</span><span class="cbtn ic f" data-pact="async" aria-label="Audio sync" title="Audio sync">' + ICON2.asy + '</span></div>' +
       '<div class="pz c"><span class="cbtn ic f" data-pact="back10" aria-label="Back 10 seconds">' + ICON.back + '</span><span class="cbtn ic big f" data-pact="toggle" id="bplay" aria-label="Play or pause">' + ICON.pause + '</span><span class="cbtn ic f" data-pact="fwd10" aria-label="Forward 10 seconds">' + ICON.fwd + '</span></div>' +
-      '<div class="pz r"><span class="cbtn ic f" data-pact="aspect" aria-label="Picture shape" title="Picture shape">' + ICON2.asp + '</span></div></div></div></div>';
+      '<div class="pz r"><span class="cbtn ic f" data-pact="aspect" aria-label="Picture shape" title="Picture shape">' + ICON2.asp + '</span>' +
+      '<span class="cbtn ic f" data-pact="speed" aria-label="Playback speed" title="Speed">' + ICON2.speed + '<b class="rt">1x</b></span></div></div></div></div>';
     var el = Views.mount('player', h, { cls: 'player', onBack: function () { close(); Views.pop(); return true; }, onClose: cleanup });
     S = { el: el, info: info, v: el.querySelector('#pv'), learnedFor: {}, buf: { speed: 0, peers: 0, len: 0, fill: null }, hold: false, streams: [], groups: [], idx: -1, tried: {}, rate: 1, subs: null, ui: true, uiT: null, lastSave: 0, tick: null, buffT: null, ended: false, gotTime: false };
     keepPitch(S.v);
@@ -43,16 +52,19 @@ var Player = (function () {
     }), streamReady]).then(function (r) {
       var res = r[0];
       if (!S || S.el !== el) return;
-      var list = preferStream(res.list, vid); S.streams = list; S.groups = res.groups;
+      var rm = Sources.remembered(res.all || res.list, res.list[0], (Resume.get(vid) || {}).src), list = res.list;     // the torrent played last time comes first
+      if (rm.stream) list = [rm.stream].concat(list.filter(function (x) { return x !== rm.stream; }));
+      list = preferStream(list, vid); S.streams = list; S.groups = res.groups;
+      S.suggest = rm.better && list[0] === rm.stream ? rm.better : null;
       if (!list.length) { spin(''); say('No sources found for this title.\nTry another title, or show more files in Settings > Sources.'); return; }
       if (info.pick) { spin(''); return pickSource(); }
-      if (!res.hasPreferred) {                                   // nothing in the preferred quality: say so, and let the person choose from what exists
+      if (!res.hasPreferred && !rm.stream) {                                   // nothing in the preferred quality: say so, and let the person choose from what exists
         S.failed = true; S.missing = res.preferred; spin('');
         say(res.preferred + ' is not available for this title.\nChoose another version to watch (press OK to see them again).');
         Views.toast(res.preferred + ' is not available for this title. Pick an alternative.', 6000);
         return pickSource(res.preferred);
       }
-      start(0);                                                  // the file in the preferred quality with the most seeds
+      start(0);                                                  // the torrent played last time, else the file in the preferred quality with the most seeds
     }).catch(function (e) {
       if (!S || S.el !== el) return;
       if (e && e.status === 401) { close(); Views.pop(); return Views.signedOut(); }
@@ -277,10 +289,19 @@ var Player = (function () {
     S.hold = false; S.autoPaused = false; S.rebuf = false; S.graceUntil = Date.now() + 5000; spin('');
     var p = S.v.play(); if (p && p.catch) p.catch(function () {});
   }
-  function bufMsg(ahead, target, plan) {
-    var B = S.buf, bits = [Math.round(ahead) + ' of ' + target + ' s buffered'];
+  function bufSpin(ahead, target, plan, waited) {
+    var B = S.buf, e = Buf.eta({ ahead: ahead, target: target, fill: B.fill, ratio: plan.ratio, waited: waited, maxWait: plan.maxWait });
+    var head = (S.rebuf ? 'Resuming playback' : 'Starting playback') + (e == null ? ' \u2013 working out the time\u2026' : e <= 1 ? ' in a moment' : ' in about ' + Buf.fmtEta(e));
+    var bits = [Math.round(ahead) + ' of ' + target + ' s buffered'];
     if (B.speed > 0) bits.push(Buf.fmtSpeed(B.speed)); if (B.peers) bits.push(B.peers + ' peers');
-    return (S.rebuf ? 'Rebuilding the buffer…' : 'Buffering…') + '\n' + bits.join(' · ') + (plan.slow ? '\nThis source downloads slower than it plays. Choose Sources for one with more seeds or a lower resolution.' : '');
+    spin(head + '\n' + bits.join(' \u00b7 ') + (plan.slow ? '\nThis source downloads slower than it plays. Choose Sources for one with more seeds or a lower resolution.' : ''), target > 0 ? ahead / target : 0);
+  }
+  /* suggest a much better source, but only when this one is really struggling (see Buf.troubled) */
+  function maybeSuggest(plan, waited) {
+    var sg = S.suggest; if (!sg || S.suggested || S.streams[S.idx] === sg) return;
+    if (!Buf.troubled({ rebufs: S.rebufs, slow: plan.slow, waited: waited })) return;
+    S.suggested = true;
+    Views.toast('This source keeps buffering and one with far more seeders is available (' + ((sg._q && sg._q.seeds) || 0) + ' against ' + ((S.streams[S.idx] && S.streams[S.idx]._q && S.streams[S.idx]._q.seeds) || 0) + '). Choose Sources to switch.', 9000);
   }
   function bufTick() {
     var v = S.v, B = S.buf, mode = bufMode(); if (!v || S.failed || S.upnext || S.ended) return;
@@ -293,12 +314,14 @@ var Player = (function () {
     var plan = Buf.plan({ bitrate: size ? size / dur : 0, speed: B.speed, fill: B.fill, duration: dur, mode: mode, hls: S.hls }), nearEnd = end >= dur - 1; B.plan = plan;
     if (S.hold) {
       var target = S.rebuf ? plan.resumeSecs : plan.startSecs, waited = (now - S.holdAt) / 1000;
+      maybeSuggest(plan, waited);
       var idle = v.networkState === 1 && waited > 4 && ahead >= 3;                    // the browser has stopped fetching: its own buffer limit is reached
       if (ahead >= target || nearEnd || waited >= plan.maxWait || idle) return release();
-      spin(bufMsg(ahead, target, plan));
+      bufSpin(ahead, target, plan, waited);
     } else if (!v.paused && !v.seeking && S.gotTime && now > S.graceUntil && !nearEnd && ahead < plan.lowSecs && (B.fill == null || B.fill < 1.1)) {
       S.hold = true; S.rebuf = true; S.rebufs = (S.rebufs || 0) + 1; S.holdAt = now; S.autoPaused = true; v.pause();       // running dry: stop, rebuild a bigger cushion, then carry on smoothly (instead of stuttering)
-      spin(bufMsg(ahead, plan.resumeSecs, plan));
+      bufSpin(ahead, plan.resumeSecs, plan, 0);
+      maybeSuggest(plan, 0);
     }
   }
 
@@ -308,6 +331,7 @@ var Player = (function () {
     var pos = $('.seek .pos'), knob = $('.seek .knob'), buf = $('.seek .buf'), pct = Math.min(100, t / d * 100);
     if (pos) pos.style.width = pct + '%'; if (knob) knob.style.left = pct + '%';
     if (buf) drawLoaded(buf, v, d);
+    dlPct(v, d);
     $('#tcur').textContent = Views.fmtTime(t * 1000); $('#tdur').textContent = '-' + Views.fmtTime(Math.max(0, d - t) * 1000);
     if (Date.now() - S.lastSave > 10000 && !v.paused) save();
     marksTick(t, d); thumbPump(); dlReport(t, d); warmNext(t, d);
@@ -317,7 +341,8 @@ var Player = (function () {
     var i = S.info, t = S.v.currentTime * 1000, d = S.v.duration * 1000; S.lastSave = Date.now();
     if (t < 20000 && !done) return;
     var mm = /^([^:]*):(\d+):(\d+)$/.exec(i.videoId || ''), cr = S.marks && S.marks.credits, isDone = !!done || t / d > 0.93 || !!(cr && t / 1000 >= cr.start - 1);   // watched = reached the credits
-    Resume.put(i.videoId || i.id, { type: i.type, id: i.id, videoId: i.videoId || i.id, name: i.title, poster: i.poster, t: done ? d : t, d: d, ts: Date.now(), done: isDone,
+    var cs = S.streams && S.streams[S.idx], prev = Resume.get(i.videoId || i.id), src = S.gotTime && cs && cs.infoHash ? { h: cs.infoHash, f: cs.fileIdx == null ? -1 : cs.fileIdx } : prev && prev.src;       // the torrent being played, to come back to it
+    Resume.put(i.videoId || i.id, { type: i.type, id: i.id, videoId: i.videoId || i.id, name: i.title, poster: i.poster, t: done ? d : t, d: d, ts: Date.now(), done: isDone, src: src || undefined,
       season: mm ? +mm[2] : undefined, episode: mm ? +mm[3] : undefined });
   }
   /* kids: report play time every 30 s, show the 15 / 10 / 5 minute warnings, and stop for good when the time is up */
@@ -426,6 +451,15 @@ var Player = (function () {
     var t = v.currentTime, e = t, rs = loadedRanges(v);
     for (var i = 0; i < rs.length; i++) if (rs[i][0] <= t + 0.5 && rs[i][1] >= t) e = rs[i][1];
     return e;
+  }
+  /* "Downloaded 42%" in the dock: how much of the film is downloaded (the stretches above, or the whole-file download ahead if that is further on) */
+  function dlPct(v, d) {
+    var el = $('#tdl'); if (!el || !d) return;
+    var n = 0; loadedRanges(v).forEach(function (r) { n += Math.min(d, r[1]) - Math.max(0, r[0]); });
+    var p = Math.min(100, Math.floor(n / d * 100)), j = S.dlJob; if (j && j.status === 'ready') p = 100; else if (j) p = Math.max(p, Dl.pct(j));
+    if (p >= 99 && n >= d - 2) p = 100;
+    var txt = p >= 100 ? 'Fully downloaded' : 'Downloaded ' + p + '%';
+    if (txt !== S.tdlTxt) { S.tdlTxt = txt; el.textContent = txt; }
   }
   /* the light shading of the progress bar: filled only where the film is downloaded (not necessarily one stretch from the start) */
   function drawLoaded(box, v, d) {
