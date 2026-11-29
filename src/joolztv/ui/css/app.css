@@ -158,7 +158,10 @@ body.pointer { cursor: pointer; }
 /* the title sits on the same glass pill as the Direct play / Transcoding label (.pmode), so it reads on any picture */
 .ptop .ttl { display: inline-block; max-width: 1280px; padding: 14px 42px 16px 42px; border-radius: 50px; }
 .ptop .ttl .t1, .ptop .ttl .t2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ptop .ttl .t2:empty { display: none; }
-.pmode .pmdl { display: block; margin-top: 4px; text-align: center; }  /* its own line under the label */ .pmode .pmdl .ico { width: 30px; height: 30px; vertical-align: -5px; margin-right: 8px; } .pmode .pmdl.on { color: #64d2ff; }
+.pmode .pmrow { display: block; margin-top: 6px; white-space: nowrap; }
+.pmode .pmb { display: inline-block; margin: 0 6px; padding: 4px 16px; border-radius: 22px; font-size: 29px; line-height: 38px; border: 2px solid transparent; }
+.pmode .pmb .ico { width: 30px; height: 30px; vertical-align: -6px; margin-right: 6px; } .pmode .pmb .ico:only-child { margin-right: 0; }
+.pmode .pmb.on { color: #64d2ff; } .pmode .pmb.busy { color: #64d2ff; } .pmode .pmb.focus, .pmode .pmb:focus { border-color: rgba(255,255,255,.85); background: rgba(255,255,255,.16); }
 .pmode { position: absolute; right: 90px; top: 64px; padding: 9px 24px 10px 24px; border-radius: 30px; text-align: center; font-size: 31px; font-weight: 600; display: none; }
 .pbar { position: absolute; left: 210px; bottom: 60px; width: 1500px; height: 214px; border-radius: 52px; padding: 22px 54px 0 54px; }
 .srow { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; height: 52px; }
