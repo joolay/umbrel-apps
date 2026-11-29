@@ -16,7 +16,7 @@ const clean = (v) => {
   return { queue, results };
 };
 
-module.exports = function makeInstallQueue({ asSuper, now = () => Date.now() }) {
+module.exports = function makeInstallQueue({ asSuper, now = () => Date.now(), installed = () => [] }) {
   async function row() { return ((await asSuper('GET', `${SET}?page=1&perPage=1&filter=${q(`scope = 'global' && key = '${KEY}'`)}`)).items || [])[0] || null; }
   async function read() { const r = await row(); return { r, v: clean(r && r.value) }; }
   async function save(r, v) {
@@ -31,7 +31,8 @@ module.exports = function makeInstallQueue({ asSuper, now = () => Date.now() }) 
     ID, clean,
     get: async () => (await read()).v,
     // What the Changes card will do, in words.
-    async planAdd(id) { const { v } = await read(); return v.queue.includes(id) ? [] : [`Queue ${id} for automatic install by App Updater`]; },
+    // Nothing to do when it is already queued OR already installed on the Umbrel (a finished install leaves the queue, so the queue alone would bring the card back).
+    async planAdd(id) { const { v } = await read(); let have = []; try { have = installed() || []; } catch {} return v.queue.includes(id) || have.includes(id) ? [] : [`Queue ${id} for automatic install by App Updater`]; },
     add: (id) => serial(async () => {
       if (!ID.test(String(id))) throw bad('Only apps whose id starts with joolay- can be queued.');
       const { r, v } = await read(); if (!v.queue.includes(id)) v.queue.push(id);
