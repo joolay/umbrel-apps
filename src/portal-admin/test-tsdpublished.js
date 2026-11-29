@@ -11,5 +11,8 @@ const mk = (apps) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tsd-'));
   const f = fs.readFileSync(path.join(c.tsdDir, 'joolz-published.yaml'), 'utf8');
   assert.ok(/^openclaw:\n/m.test(f) && f.includes('http://host.docker.internal:18789') && f.includes('443/https'), f);
   assert.deepStrictEqual(await ch.plan(c), [], 'applied: nothing left to do');
+  // a rewritten list with tsdproxy.yaml untouched still asks Services Manager for a TSDProxy restart
+  fs.writeFileSync(path.join(c.tsdDir, 'joolz-published.yaml'), 'openclaw:\n  ports:\n    443/https:\n      targets:\n        - http://host.docker.internal:3927\n'); fs.rmSync(path.join(c.tsdDir, 'restart-tsdproxy'), { force: true });
+  assert.ok((await ch.plan(c)).length, 'stale port is pending'); await ch.apply(c); assert.ok(fs.existsSync(path.join(c.tsdDir, 'restart-tsdproxy')), 'restart requested');
   console.log('tsdpublished ok');
 })().catch((e) => { console.error(e); process.exit(1); });

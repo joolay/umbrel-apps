@@ -35,7 +35,8 @@ module.exports = {
   async apply(c) {
     const apps = targets(c); if (!apps.length) return ['OpenClaw is not installed, so nothing was changed.'];
     const f = path.join(c.tsdDir, 'tsdproxy.yaml'), cfg = read(f); if (cfg == null) throw new Error("TSDProxy's settings folder is not visible to Portal Admin.");
-    fs.writeFileSync(path.join(c.tsdDir, LIST), listFile(apps));
+    const want = listFile(apps), listChanged = read(path.join(c.tsdDir, LIST)) !== want;
+    fs.writeFileSync(path.join(c.tsdDir, LIST), want);
     const next = withList(cfg), notes = [];
     if (next !== cfg) {
       try { fs.writeFileSync(f + '.bak', cfg, { mode: 0o600 }); } catch {}
@@ -43,6 +44,11 @@ module.exports = {
       // Portal Admin has no Docker access: Services Manager sees this file and restarts TSDProxy (only) 30 seconds later.
       try { fs.writeFileSync(path.join(c.tsdDir, 'restart-tsdproxy'), new Date().toISOString() + '\n'); notes.push('Services Manager restarts TSDProxy by itself in about 30 seconds so it reads the new list. The address then appears within a minute, and Port Master will show it. (If Services Manager is not running, restart TSDProxy yourself.)'); }
       catch { notes.push('Restart TSDProxy once (Services Manager > tsdproxy > Restart) so it reads the new list.'); }
+    }
+    // TSDProxy does not always notice a rewritten list file (a stale entry stays unregistered): when the list changed but tsdproxy.yaml did not, ask for the restart too.
+    if (listChanged && next === cfg) {
+      try { fs.writeFileSync(path.join(c.tsdDir, 'restart-tsdproxy'), new Date().toISOString() + '\n'); notes.push('Services Manager restarts TSDProxy by itself in about 30 seconds so it picks up the new address. It then appears within a minute.'); }
+      catch { notes.push('Restart TSDProxy once (Services Manager > tsdproxy > Restart) so it picks up the new address.'); }
     }
     return notes;
   },

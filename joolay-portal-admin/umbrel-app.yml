@@ -22,7 +22,7 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Fix: the "Install ..." change cards (Gatekeeper, Gym Guru, JAB) no longer come back as "to do" after the app is installed. Before:
+  Fix: the "Install ..." change cards (Gatekeeper, Gym Guru, JAB) no longer come back as "to do" after the app is installed; "Tailnet address for OpenClaw" now also asks for a TSDProxy restart when it rewrites the address. Before:
   Applied changes (and which change cards are still pending) are now written to the status feed, status/changes.json, so Claude can see what has been applied. Before:
   New change "OpenClaw: secure address for setup codes" fixes "Gateway is only bound to loopback" when connecting the OpenClaw apps on iPad, iPhone and Android. The abandoned OpenClaw source build is removed. Before:
   Tailnet address for OpenClaw (Changes) now also finds the JoolzApp store build of OpenClaw (joolay-openclaw) and publishes https://openclaw.<tailnet> to its port. Before:
