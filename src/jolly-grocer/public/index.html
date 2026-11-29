@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Jolly Grocer">
 <title>Jolly Grocer</title>
 <script src="jz.js"></script>
+<script src="barcode.js"></script>
 <style>
 :root{--accent:#1E7A4C;--accent-2:#4FC083;--accent-t:#fff}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#4FC083;--accent-2:#7FD6A6;--accent-t:#06210F}}
@@ -49,6 +50,22 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .chip{min-height:44px;padding:0 13px;border-radius:22px;border:1px solid var(--line-strong);background:var(--surface);font-weight:600;font-size:14px;cursor:pointer}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .chip.sug{background:var(--accent-soft);border-color:transparent;color:var(--accent-text)}
+/* loyalty cards */
+.cardtile,.cardprev,.cardbig{background:#fff;border-radius:12px;padding:10px;display:grid;place-items:center;border:1px solid var(--line)}
+.cardtile svg,.cardprev svg,.cardbig svg{display:block;width:100%;height:auto;max-height:46vh}
+.cardtile svg,.cardprev svg{max-height:190px}
+.cardtile{width:min(100%,340px);cursor:pointer;margin:0 auto}.cardprev{width:min(100%,300px);margin:0 auto}.cardprev:empty{display:none}
+.cardhead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cardedit{display:grid;gap:8px;padding:10px;border:1px dashed var(--line-strong);border-radius:12px}
+.cardnum{font:600 15px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;text-align:center;color:var(--muted);word-break:break-all}
+.cardov{position:fixed;inset:0;z-index:90;background:#fff;color:#111;display:grid;place-items:center;padding:16px;overflow:auto;-webkit-overflow-scrolling:touch}
+.cardov-in{width:min(100%,560px);display:grid;gap:14px;text-align:center}
+.cardov-title{font-size:22px;font-weight:800;color:#111}.cardov .cardbig{border:0;padding:0}
+.cardov .cardbig svg{max-height:60vh}
+.cardov-num{font:700 22px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;word-break:break-all;color:#111}
+.cardov-hint{font-size:13px;color:#555;margin:0}
+.cardov-close{justify-self:center;min-height:48px;padding:10px 28px;border-radius:24px;border:0;background:#111;color:#fff;font-weight:700;font-size:16px;cursor:pointer}
+.cardov video{width:100%;max-height:70vh;border-radius:14px;background:#000}
 .shop-tagbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .title-in{flex:1 1 180px;font-size:19px;font-weight:700;border-color:transparent;background:transparent;padding-left:2px}
 .title-in:hover,.title-in:focus{border-color:var(--line-strong);background:var(--surface)}
@@ -244,7 +261,7 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
     plus: '<path d="M12 5v14M5 12h14"/>', camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
     search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>', tag: '<path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8.5" cy="8.5" r="1.2"/>', cart: '<path d="M4 5h2l2 10h9l2-7H7"/><circle cx="10" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', copy: '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
-    trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>', next: '<path d="M9 6l6 6-6 6"/>', prev: '<path d="M15 6l-6 6 6 6"/>'
+    trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>', card: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M6.5 14.5h4"/>', scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M4 12h16"/>', next: '<path d="M9 6l6 6-6 6"/>', prev: '<path d="M15 6l-6 6 6 6"/>'
   };
   function icon(n) { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICON[n]; return s; }
   const btn = (cls, ic, label, fn, text) => h('button', { type: 'button', class: 'btn ' + cls, 'aria-label': label, title: label, onclick: fn }, ic ? icon(ic) : null, text ? h('span', { text: text }) : null);
@@ -328,7 +345,10 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
      prefs: normalised item name -> {shop,cat}  (what the app has learned).
      Purchases (the data a family-budget app will read): {id,at(ISO),shopId,shopName,listId,tag,total,receipt,
        lines:[{name,item,price,cat,itemId}]}. */
-  const mkShop = (name, codes) => ({ id: uid(), name: name, codes: codes });
+  // A shop's loyalty card: {number, type: qr|code128|ean13|code39, label}. It is drawn as a scannable code at checkout.
+  const CARD_TYPES = ['qr', 'code128', 'ean13', 'code39'];
+  const cleanCard = (c) => { if (!c || typeof c !== 'object') return null; const number = String(c.number == null ? '' : c.number).trim().slice(0, 200); if (!number) return null; return { number: number, type: CARD_TYPES.indexOf(c.type) >= 0 ? c.type : 'code128', label: String(c.label || '').trim().slice(0, 40) }; };
+  const mkShop = (name, codes) => ({ id: uid(), name: name, codes: codes, card: null });
   function seed() {
     const shops = [mkShop('Checkers', ['C']), mkShop('Pick n Pay', ['PP']), mkShop('Woolworths', ['W']), mkShop('Dis-Chem', ['DC'])];
     const S0 = { shops: shops, defaultShop: shops[0].id, lists: [], activeId: '', prefs: {}, cats: BASE_CATS.slice(), purchases: [], receipts: [], settings: { retentionYears: 5 } };
@@ -342,7 +362,7 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
   function fix(d) {
     const seen = {}; d.cats = (Array.isArray(d.cats) ? d.cats : BASE_CATS).map((c) => String(c).trim().slice(0, 30)).filter((c) => { const k = c.toLowerCase(); if (!c || k === 'other' || seen[k]) return false; seen[k] = 1; return true; }).slice(0, 60);
     setCats(d.cats);
-    d.shops = Array.isArray(d.shops) ? d.shops.filter((s) => s && s.id && typeof s.name === 'string').map((s) => ({ id: String(s.id), name: s.name.slice(0, 40), codes: (s.codes || []).map(String).slice(0, 6) })) : [];
+    d.shops = Array.isArray(d.shops) ? d.shops.filter((s) => s && s.id && typeof s.name === 'string').map((s) => ({ id: String(s.id), name: s.name.slice(0, 40), codes: (s.codes || []).map(String).slice(0, 6), card: cleanCard(s.card) })) : [];
     d.lists = d.lists.filter((l) => l && l.id && Array.isArray(l.items)).map((l) => ({ id: String(l.id), name: '', tags: cleanTags(l.tags != null ? l.tags : l.tag), shopTags: (() => { const o = {}; Object.keys(l.shopTags || {}).forEach((k) => { const t = cleanTags(l.shopTags[k]); if (t.length) o[String(k)] = t; }); return o; })(), date: l.date || dayKey(new Date()), items: l.items.filter((i) => i && typeof i.text === 'string').map((i) => ({ id: String(i.id || uid()), text: i.text.slice(0, 300), done: !!i.done, shop: i.shop || '', cat: CATS.indexOf(i.cat) >= 0 ? i.cat : 'Other', tag: i.tag === 'personal' || i.tag === 'other' ? i.tag : '', qty: Math.min(99, Math.max(1, Math.round(+i.qty) || 1)), pid: i.pid || '' })) }));
     if (!d.shops.some((s) => s.id === d.defaultShop)) d.defaultShop = d.shops.length ? d.shops[0].id : '';
     d.prefs = d.prefs && typeof d.prefs === 'object' ? d.prefs : {};
@@ -366,6 +386,13 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { const e = new Error(j.message || 'Request failed'); e.code = j.code; throw e; } return j; });
     });
   }
+  // Quick Access: PIN or pattern sign-in on a device that already signed in (one code for every JoolzApp; the password stays the fallback).
+  const QA = window.JZQuick ? JZQuick({ app: 'jolly-grocer', name: 'Jolly Grocer', request: function (m, p, b) {
+    const hd = { 'content-type': 'application/json' }; if (tok()) hd['x-gd-token'] = tok();
+    return fetch(p, { method: m, headers: hd, body: b === undefined ? undefined : JSON.stringify(b), cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { const e = new Error(j.message || 'Request failed'); e.status = r.status; e.code = j.code; throw e; } return j; });
+    });
+  } }) : null;
   function footText() {
     if (!sync.on) return storageOk ? 'Saved in this browser only.' : 'Saving is switched off in this view, so changes are lost when the page closes.';
     return sync.status === 'saving' ? 'Saving to your JoolzApp account\u2026' : sync.status === 'error' ? 'Could not reach your account. Changes are kept on this device and will save when it is back.' : 'Saved to your JoolzApp account. Your lists follow you to every device.';
@@ -837,6 +864,13 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
     if (!l || !sh) { ui.co = null; return viewLists(v); }
     const c = h('div', { class: 'card' });
     c.appendChild(h('h2', { text: 'Checkout at ' + sh.name }));
+    if (sh.card) {
+      const t = cardTile(sh.card, 360); t.setAttribute('role', 'button'); t.setAttribute('tabindex', '0'); t.setAttribute('aria-label', 'Show ' + (sh.card.label || sh.name + ' loyalty card') + ' full screen');
+      t.addEventListener('click', () => showCard(sh)); t.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); showCard(sh); } });
+      c.appendChild(h('div', { class: 'cardhead' }, h('h3', { text: sh.card.label || 'Loyalty card' }), btn('primary sm', 'card', 'Show the loyalty card full screen', () => showCard(sh), 'Full screen')));
+      c.appendChild(t);
+      c.appendChild(h('p', { class: 'muted', style: 'text-align:center', text: 'Tap the code to make it big for the scanner.' }));
+    } else c.appendChild(h('div', { class: 'row' }, btn('quiet sm', 'card', 'Add a loyalty card for ' + sh.name, () => { ui.co = null; ui.tab = 'settings'; ui.cardEdit = { shopId: sh.id, number: '', type: 'code128', label: '', typeSet: false }; render(); window.scrollTo(0, 0); }, 'Add a loyalty card for ' + sh.name)));
     const when = h('input', { type: 'datetime-local', value: co.at, 'aria-label': 'Date and time of purchase' });
     when.addEventListener('change', () => { co.at = when.value; });
     c.appendChild(h('div', { class: 'row' }, h('label', { class: 'muted', text: 'Date and time' }), when));
@@ -1010,8 +1044,65 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
     v.appendChild(pc);
   }
 
+  /* ---------- loyalty cards (per shop): shown as a scannable code at checkout ---------- */
+  const cardSvg = (c, px) => (window.JZBarcode && c ? JZBarcode.svg(c.type, c.number, px) : '');
+  // The SVG comes only from our own generator (numbers and shapes, no typed text), so it is safe to set as markup.
+  function cardTile(c, px, cls) { const t = h('div', { class: cls || 'cardtile' }); t.innerHTML = cardSvg(c, px || 360); if (!t.firstChild) t.appendChild(h('span', { class: 'muted', text: c.number })); return t; }
+  let wake = null;
+  function showCard(shop) {
+    const c = shop.card; if (!c) return;
+    const close = () => { ov.remove(); document.removeEventListener('keydown', esc); try { if (wake) { wake.release(); wake = null; } } catch (e) {} };
+    const esc = (e) => { if (e.key === 'Escape') close(); };
+    const ov = h('div', { class: 'cardov', role: 'dialog', 'aria-modal': 'true', 'aria-label': c.label || shop.name + ' loyalty card' },
+      h('div', { class: 'cardov-in' }, h('div', { class: 'cardov-title', text: c.label || shop.name + ' card' }), cardTile(c, 1000, 'cardbig'),
+        c.type !== 'qr' || c.number.length <= 40 ? h('div', { class: 'cardov-num', text: c.number }) : null,
+        h('p', { class: 'cardov-hint', text: 'Hold your phone steady at the scanner. Turn the screen brightness up if it will not read.' }),
+        h('button', { type: 'button', class: 'cardov-close', onclick: close, text: 'Close' })));
+    ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+    document.body.appendChild(ov); document.addEventListener('keydown', esc);
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => { wake = w; }).catch(() => {}); } catch (e) {}   // keep the screen on while it is shown
+  }
+  // Reads a card with the camera where the browser can (Chrome and Android); elsewhere the number is typed in.
+  function scanCard(done) {
+    if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser cannot scan cards. Type the number in instead.'); return; }
+    let stream = null, stop = false, timer = 0;
+    const end = () => { stop = true; clearTimeout(timer); if (stream) stream.getTracks().forEach((t) => t.stop()); ov.remove(); };
+    const vid = h('video', { playsinline: '', muted: '', autoplay: '' });
+    const ov = h('div', { class: 'cardov' }, h('div', { class: 'cardov-in' }, h('div', { class: 'cardov-title', text: 'Point the camera at the card’s barcode' }), vid, h('button', { type: 'button', class: 'cardov-close', onclick: end, text: 'Cancel' })));
+    document.body.appendChild(ov);
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then((st) => { stream = st; vid.muted = true; vid.srcObject = st; return vid.play(); }).then(() => {
+      let det; try { det = new BarcodeDetector({ formats: ['ean_13', 'upc_a', 'code_128', 'code_39', 'qr_code'] }); } catch (e) { det = new BarcodeDetector(); }
+      const tick = () => { if (stop) return; det.detect(vid).then((r) => { if (r && r.length && r[0].rawValue) { const b = r[0]; end(); done(b.rawValue, b.format); } else timer = setTimeout(tick, 250); }).catch(() => { timer = setTimeout(tick, 400); }); };
+      tick();
+    }).catch(() => { end(); toast('Could not open the camera.'); });
+  }
+  const FORMAT_TYPE = { ean_13: 'ean13', code_128: 'code128', code_39: 'code39', qr_code: 'qr' };
+  function cardEditor(s) {
+    const e = ui.cardEdit, box = h('div', { class: 'cardedit' });
+    const prev = h('div', { class: 'cardprev' }), msg = h('p', { class: 'muted' });
+    const lab = h('input', { type: 'text', maxlength: '40', value: e.label, placeholder: s.name + ' card (name is optional)', 'aria-label': 'Card name' });
+    const num = h('input', { type: 'text', maxlength: '200', value: e.number, placeholder: 'Card number', 'aria-label': 'Loyalty card number for ' + s.name, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    const typ = sel(JZBarcode.types, e.type, (x) => { e.type = x; e.typeSet = true; paint(); }, 'Code type');
+    function paint() { const err = e.number.trim() ? JZBarcode.check(e.type, e.number) : ''; prev.innerHTML = e.number.trim() && !err ? JZBarcode.svg(e.type, e.number, 300) : ''; msg.textContent = !e.number.trim() ? 'Type the number printed under the barcode, or scan the card.' : err || 'This is what the till scanner will read. Try it once at a till; if it does not scan, change the code type.'; }
+    lab.addEventListener('input', () => { e.label = lab.value; });
+    num.addEventListener('input', () => { e.number = num.value; if (!e.typeSet) { e.type = JZBarcode.guess(num.value); typ.value = e.type; } paint(); });
+    const save = () => { const n = JZBarcode.clean(e.type, e.number), err = JZBarcode.check(e.type, n); if (err) { toast(err); num.focus(); return; } ui.cardEdit = null; mutate(() => { s.card = cleanCard({ number: n, type: e.type, label: e.label }); }); toast('Loyalty card saved for ' + s.name + '.'); };
+    box.appendChild(h('div', { class: 'row grow' }, lab));
+    box.appendChild(h('div', { class: 'row grow' }, num, 'BarcodeDetector' in window ? btn('sm', 'scan', 'Scan the card with the camera', () => scanCard((raw, fmt) => { e.number = raw; e.type = fmt === 'upc_a' ? 'ean13' : FORMAT_TYPE[fmt] || JZBarcode.guess(raw); if (fmt === 'upc_a') e.number = '0' + raw; e.typeSet = true; num.value = e.number; typ.value = e.type; paint(); }), 'Scan') : null));
+    box.appendChild(h('div', { class: 'row' }, h('label', { class: 'muted', text: 'Code type' }), typ));
+    box.appendChild(prev); box.appendChild(msg);
+    box.appendChild(h('div', { class: 'row' }, btn('primary sm', 'check', 'Save card', save, 'Save card'), btn('sm', 'x', 'Cancel', () => { ui.cardEdit = null; render(); }, 'Cancel'), s.card ? btn('quiet sm', 'trash', 'Remove the loyalty card', () => { ui.cardEdit = null; mutate(() => { s.card = null; }); }, 'Remove card') : null));
+    paint(); return box;
+  }
+  function cardRow(s) {
+    if (ui.cardEdit && ui.cardEdit.shopId === s.id) return cardEditor(s);
+    const edit = () => { const c = s.card; ui.cardEdit = { shopId: s.id, number: c ? c.number : '', type: c ? c.type : 'code128', label: c ? c.label : '', typeSet: !!c }; render(); };
+    if (!s.card) return h('div', { class: 'row', style: 'padding-left:2px' }, btn('quiet sm', 'card', 'Add a loyalty card for ' + s.name, edit, 'Add loyalty card'));
+    return h('div', { class: 'row', style: 'padding-left:2px' }, h('span', { class: 'muted', text: (s.card.label || 'Loyalty card') + ' · ' + (s.card.number.length > 18 ? s.card.number.slice(0, 16) + '…' : s.card.number) }), btn('quiet sm', 'card', 'Show the card', () => showCard(s), 'Show'), btn('quiet sm', 'tag', 'Edit the card', edit, 'Edit'));
+  }
+
   function viewShops(v) {
-    const c = h('div', { class: 'card' }, h('h2', { text: 'Shops' }), h('p', { class: 'muted', text: 'Give each shop a 1–2 letter code. Writing the code first on a list line (like “PP milk”) sorts that item to the shop.' }));
+    const c = h('div', { class: 'card' }, h('h2', { text: 'Shops' }), h('p', { class: 'muted', text: 'Give each shop a 1–2 letter code. Writing the code first on a list line (like “PP milk”) sorts that item to the shop. Add a loyalty card to a shop and it shows as a scannable code when you check out there.' }));
     c.appendChild(h('div', { class: 'row' }, h('label', { class: 'muted', text: 'Default shop for items without a code' }), sel(S.shops.map((s) => [s.id, s.name]), S.defaultShop, (x) => { mutate(() => { S.defaultShop = x; }); }, 'Default shop')));
     S.shops.forEach((s) => {
       const nm = h('input', { type: 'text', value: s.name, maxlength: '40', 'aria-label': 'Shop name' });
@@ -1024,6 +1115,7 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
         mutate(() => { s.codes = codes.slice(0, 6); });
       });
       c.appendChild(h('div', { class: 'row', style: 'flex-wrap:nowrap' }, nm, cd, ui.confirm === 's' + s.id ? btn('danger sm', 'trash', 'Confirm delete shop', () => { ui.confirm = ''; mutate(() => { S.shops = S.shops.filter((x) => x.id !== s.id); if (S.defaultShop === s.id) S.defaultShop = S.shops.length ? S.shops[0].id : ''; S.lists.forEach((l) => l.items.forEach((i) => { if (i.shop === s.id) i.shop = ''; })); }); }) : btn('quiet sm', 'trash', 'Delete ' + s.name, () => { ui.confirm = 's' + s.id; render(); })));
+      c.appendChild(cardRow(s));
     });
     const ni = h('input', { type: 'text', maxlength: '40', placeholder: 'New shop name', 'aria-label': 'New shop name' }), nc = h('input', { type: 'text', maxlength: '2', placeholder: 'Code', 'aria-label': 'New shop code', style: 'width:8ch;flex:0 0 auto' });
     const go = () => { const n = ni.value.trim().slice(0, 40); if (!n) return; const code = nc.value.trim().toUpperCase(); const ok = /^[A-Z]{1,2}$/.test(code) && !shopByCode(code); mutate(() => { const ns = mkShop(n, ok ? [code] : []); S.shops.push(ns); if (!S.defaultShop) S.defaultShop = ns.id; }); if (code && !ok) toast('Shop added without that code (invalid or already used).'); };
@@ -1066,7 +1158,7 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
     ar.appendChild(h('p', { class: 'muted', text: 'The longest you can keep them is 10 years. Past the period the app asks before rolling the images over; your purchase records are always kept.' }));
     ar.appendChild(rolloverBox(ex, true));
     v.appendChild(ar);
-    if (sync.signOut) v.appendChild(h('div', { class: 'card' }, h('h3', { text: 'Account' }), h('div', { class: 'row' }, btn('sm', 'x', 'Sign out', sync.signOut, 'Sign out'))));
+    if (sync.signOut) v.appendChild(h('div', { class: 'card' }, h('h3', { text: 'Account' }), h('div', { class: 'row' }, QA ? btn('sm', 'check', 'Quick Access (PIN or pattern)', () => QA.manage(), 'Quick Access (PIN or pattern)') : null, btn('sm', 'x', 'Sign out', sync.signOut, 'Sign out')), QA ? h('p', { class: 'muted', text: 'Open the app with a PIN or pattern on this device instead of typing your password. It is one code for all your JoolzApp apps and the password still works.' }) : null));
   }
   function rolloverBox(ex, full) {
     const b = h('div', { class: full ? '' : 'card' });
@@ -1121,7 +1213,7 @@ input,select,textarea{background:var(--glass-strong);border:1px solid var(--glas
       try { const th = j.user && j.user.prefs && j.user.prefs.theme; if (window.JZTheme && (th === 'light' || th === 'dark')) JZTheme.set(th, true); } catch (e) {}
       if (j.state) { S = fix(j.state); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} window.__jg.S = S; render(); setSync('saved'); }
       else pushNow();          // first time on this account: keep this browser's data and save it
-    }).catch(function () { setSync('error'); });
+    }).catch(function () { setSync('error'); }).then(function () { try { if (QA) QA.offer(); } catch (e) {} });
   }).catch(function () { /* offline: keep working from this browser */ });
   window.__jg = { estimate: estimate, rollOver: rollOver, expiredReceipts: expiredReceipts, lowRes: lowRes, S: S, ui: ui, render: render, parseCode: parseCode, addItem: addItem, suggestions: suggestions, agg: agg, norm: norm, applyReceipt: applyReceipt, openCheckout: openCheckout, confirmCheckout: confirmCheckout, startReview: startReview, setSample: function (f) { sampleFn = f; render(); } };
 })();
