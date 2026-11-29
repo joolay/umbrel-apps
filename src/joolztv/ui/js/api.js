@@ -155,7 +155,8 @@ var Api = (function () {
     });
     var list = [];
     ORDER[pref].forEach(function (c) { groups.forEach(function (g) { if (g.label === c) list = list.concat(g.items); }); });
-    return { list: list, groups: groups, counts: counts, preferred: pref, hasPreferred: by[pref].length > 0, first: list.length ? list[0]._cat : '' };
+    var all = []; CATS.forEach(function (c) { all = all.concat(by[c]); });                         // every usable file, not only the top 3 of each resolution
+    return { list: list, all: all, groups: groups, counts: counts, preferred: pref, hasPreferred: by[pref].length > 0, first: list.length ? list[0]._cat : '' };
   }
   function getStreams(type, videoId, onPartial) {
     var found = [];

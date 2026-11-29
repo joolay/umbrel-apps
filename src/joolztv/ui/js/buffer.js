@@ -27,6 +27,19 @@ var Buf = (function () {
     var r = ratio === null ? 1 : Math.max(0.3, ratio), maxWait = Math.round(Math.max(12, Math.min(slow ? 90 : 45, start / r * 1.3 + 6)));
     return { ratio: ratio, startSecs: start, resumeSecs: resume, lowSecs: low, maxWait: maxWait, slow: slow, note: note };
   }
-  return { plan: plan, fmtSpeed: fmtSpeed };
+  /* How long until playback can start: seconds still to be buffered / how fast video arrives (seconds of video per second: measured fill rate, else the
+     download speed against the bitrate). Never more than the time left before the player starts anyway (maxWait). null = not known yet.
+     in: {ahead, target, fill, ratio, waited, maxWait} */
+  function eta(i) {
+    var left = Math.max(0, (i.target || 0) - (i.ahead || 0)); if (left <= 0) return 0;
+    var rate = i.fill > 0.05 ? i.fill : i.ratio > 0.05 ? i.ratio : 0;
+    if (!rate) return null;
+    var t = left / rate, cap = i.maxWait > 0 ? Math.max(1, i.maxWait - (i.waited || 0)) : t;
+    return Math.max(1, Math.ceil(Math.min(t, cap)));
+  }
+  function fmtEta(s) { s = Math.max(0, Math.round(s)); if (s < 60) return s + ' s'; var m = Math.floor(s / 60), r = s % 60; return m + ' min' + (r ? ' ' + r + ' s' : ''); }
+  /* Significant buffering trouble with the current source: it has had to stop and rebuild its buffer twice or more, or it is slower than the film and still filling after 15 s. */
+  function troubled(i) { return (i.rebufs || 0) >= 2 || (!!i.slow && (i.waited || 0) >= 15); }
+  return { troubled: troubled, plan: plan, fmtSpeed: fmtSpeed, eta: eta, fmtEta: fmtEta };
 })();
 if (typeof module !== 'undefined') module.exports = Buf;

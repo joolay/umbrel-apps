@@ -41,4 +41,17 @@ ok(/<svg/.test(Avatars.html({ avatar: "a05" })) && Avatars.html({ avatar: "a05" 
 ok(/<img[^>]+src="data:image\/png/.test(Avatars.html({ avatar: "photo", photo: "data:image/png;base64,AAAA" })) && /<img/.test(Avatars.html({ avatar: "", photo: "data:image/png;base64,AAAA" })), "the JoolzApp photo is used when chosen, or when nothing else was chosen");
 ok(/<svg/.test(Avatars.html({ avatar: "a09", photo: "data:image/png;base64,AAAA" })), "a built-in picture wins over the photo when the person chose it");
 ok(/<svg/.test(Avatars.html({}, 3)) && /<svg/.test(Avatars.html({ avatar: "zzz" }, 30)), "no choice, or an unknown one: a built-in picture by position");
+// coming back to a title: the torrent played last time wins unless it has far fewer seeders
+const mkS = (h, f, seeds) => ({ infoHash: h, fileIdx: f, _q: { seeds } });
+const SA = mkS("aaa", 2, 120), SB = mkS("bbb", null, 300), SC = mkS("ccc", 0, 5), allS = [SB, SA, SC];
+let rS = Sources.remembered(allS, SB, { h: "aaa", f: 2 });
+ok(rS.stream === SA && rS.better === null, "remembered torrent is kept when it has a fair number of seeders (120 against 300 is not way lower), got better=" + (rS.better && rS.better._q.seeds));
+rS = Sources.remembered(allS, SB, { h: "ccc", f: 0 });
+ok(rS.stream === SC && rS.better === SB, "remembered torrent with 5 seeders against 300: kept, and the better source is suggested");
+rS = Sources.remembered(allS, SB, { h: "bbb", f: -1 });
+ok(rS.stream === SB && rS.better === null, "file index null and -1 are the same file; nothing better than itself");
+rS = Sources.remembered(allS, SB, { h: "zzz", f: 0 });
+ok(rS.stream === null && rS.better === null, "remembered torrent no longer offered: normal pick");
+ok(Sources.remembered(allS, SB, null).stream === null, "nothing remembered: normal pick");
+ok(Sources.muchLower(10, 40) === true && Sources.muchLower(10, 30) === false && Sources.muchLower(3, 12) === false && Sources.muchLower(0, 10) === true, "way lower = a quarter or less AND at least 10 fewer");
 console.log(fails ? fails + " FAILED" : "ALL PASSED"); process.exit(fails ? 1 : 0);
