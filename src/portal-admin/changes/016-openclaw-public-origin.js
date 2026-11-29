@@ -33,7 +33,7 @@ const load = (c) => {
 module.exports = {
   id: '016-openclaw-public-origin',
   title: 'OpenClaw: secure address for setup codes',
-  summary: `Lets OpenClaw (Umbrel store) make setup codes for the OpenClaw apps on iPad, iPhone and Android by telling it its secure address, ${ORIGIN} (the one "Tailnet address for OpenClaw" publishes). Only gateway.publicOrigin and the Control UI's allowed addresses are set; a backup of its settings file is kept. Restart OpenClaw afterwards (Services Manager).`,
+  summary: `Lets OpenClaw (Umbrel store) make setup codes for the OpenClaw apps on iPad, iPhone and Android by telling it its secure address, ${ORIGIN} (the one "Tailnet address for OpenClaw" publishes). Only gateway.publicOrigin and the Control UI's allowed addresses are set; a backup of its settings file is kept. Services Manager then restarts OpenClaw by itself (about 30 seconds).`,
   async plan(c) {
     const s = load(c); if (!s) return [];
     if (!s.file) return ["Can't find OpenClaw's settings file yet: open OpenClaw once, then reopen this page"];
@@ -49,7 +49,9 @@ module.exports = {
     if (out === s.txt) return [];
     try { fs.writeFileSync(s.file + '.joolz.bak', s.txt, { mode: 0o600 }); } catch {}
     fs.writeFileSync(s.file, out);   // written in place so the file keeps OpenClaw's owner
-    return ['Restart OpenClaw once (Services Manager > OpenClaw > Restart), then create the setup code again.'];
+    // Portal Admin has no Docker access: Services Manager sees this marker and restarts OpenClaw (only) about 30 seconds later.
+    try { fs.writeFileSync(path.join(c.tsdDir, 'restart-openclaw'), new Date().toISOString() + '\n'); return ['Services Manager restarts OpenClaw by itself in about 30 seconds. Then create the setup code again.']; }
+    catch { return ['Restart OpenClaw once (Services Manager > OpenClaw > Restart), then create the setup code again.']; }
   },
   wanted, findConfig, ORIGIN,
 };

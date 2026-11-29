@@ -12,5 +12,9 @@ const assert = require('assert'), fs = require('fs'), os = require('os'), path =
   fs.writeFileSync(path.join(dir, MARKER), new Date(t - 2 * 24 * 3600 * 1000).toISOString()); assert.strictEqual(await w(), 'stale'); assert.ok(!fs.existsSync(path.join(dir, MARKER)));
   const none = makeWatcher({ dir, docker: async () => [], now: () => t }); fs.writeFileSync(path.join(dir, MARKER), new Date(t - 40000).toISOString());
   assert.strictEqual(await none(), 'skipped'); assert.ok(fs.existsSync(path.join(dir, MARKER)));
+  // OpenClaw: its own marker and container, TSDProxy untouched
+  const oc = makeWatcher({ dir, docker: async (m, p) => { calls.push(m + ' ' + p.split('?')[0]); return m === 'GET' ? [{ Id: 'oc1', Image: 'ghcr.io/getumbrel/openclaw-umbrel:2026.11.10' }, { Id: 'x', Image: 'other' }] : ''; }, now: () => t, marker: 'restart-openclaw', service: 'gateway', image: /openclaw/i, name: 'OpenClaw' });
+  calls.length = 0; fs.writeFileSync(path.join(dir, 'restart-openclaw'), new Date(t - 40000).toISOString());
+  assert.strictEqual(await oc(), 'restarted'); assert.deepStrictEqual(calls, ['GET /containers/json', 'POST /containers/oc1/restart']); assert.ok(!fs.existsSync(path.join(dir, 'restart-openclaw')));
   console.log('restart-request ok');
 })();
