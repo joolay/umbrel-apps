@@ -12,7 +12,7 @@ var Resume = (function () {
     list: function () {
       var a = all();
       return Object.keys(a).map(function (k) { return a[k]; })
-        .filter(function (r) { return !r.done && r.t > 30000 && r.d && r.t / r.d < 0.95; })
+        .filter(function (r) { return !r.done && r.t > 4000 && r.d && r.t / r.d < 0.95; })
         .sort(function (x, y) { return (y.ts || 0) - (x.ts || 0); });
     },
     lastFor: function (id) {

@@ -155,12 +155,14 @@ body.pointer { cursor: pointer; }
 .ptop { position: absolute; left: 0; top: 0; width: 1920px; height: 240px; padding: 60px 90px; background: linear-gradient(to bottom, rgba(0,0,0,.75), rgba(0,0,0,0)); }
 .ptop .t1 { font-size: 62px; font-weight: 800; letter-spacing: -.5px; }
 .ptop .t2 { font-size: 36px; color: var(--dim); margin-top: 6px; }
-/* the title sits on a dark glass pill, so it reads on any picture (bright scenes included) */
-.ptop .ttl { display: inline-block; max-width: 1280px; padding: 16px 44px 18px 44px; border-radius: 58px; background: -webkit-linear-gradient(top, rgba(34,38,52,.72), rgba(14,16,24,.62)); background: linear-gradient(180deg, rgba(34,38,52,.72), rgba(14,16,24,.62)); color: #f5f5f7; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
-.ptop .ttl .t1, .ptop .ttl .t2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ptop .ttl .t2 { color: rgba(235,235,245,.78); } .ptop .ttl .t2:empty { display: none; }
+/* the title sits on the same glass pill as the Direct play / Transcoding label (.pmode), so it reads on any picture */
+.ptop .ttl { display: inline-block; max-width: 1280px; padding: 14px 42px 16px 42px; border-radius: 50px; }
+.ptop .ttl .t1, .ptop .ttl .t2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ptop .ttl .t2:empty { display: none; }
 .pmode { position: absolute; right: 90px; top: 64px; padding: 9px 24px; border-radius: 26px; font-size: 31px; font-weight: 600; display: none; }
-.pbar { position: absolute; left: 210px; bottom: 60px; width: 1500px; height: 260px; border-radius: 52px; padding: 34px 54px 0 54px; }
+.pbar { position: absolute; left: 210px; bottom: 60px; width: 1500px; height: 214px; border-radius: 52px; padding: 22px 54px 0 54px; }
+.srow { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; height: 52px; }
+.srow .seek { -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; margin: 0 26px; }
+.srow .tm { font-size: 34px; font-weight: 600; color: rgba(255,255,255,.85); min-width: 130px; text-align: left; white-space: nowrap; } .srow .tm.r { text-align: right; min-width: 170px; }
 .seek { position: relative; height: 12px; border-radius: 6px; background: rgba(255,255,255,.28); margin: 10px 0 10px 0; }
 .seek.focus .knob:after { content: ""; position: absolute; left: -11px; top: -11px; width: 52px; height: 52px; box-sizing: border-box; border-radius: 26px; border: 6px solid rgba(150,155,168,.6); }          /* focused: the bar stays thin; a grey halo ring sits around the position dot with a transparent gap between */
 .seek .buf { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; }
@@ -176,9 +178,10 @@ body.pointer { cursor: pointer; }
 .cbtn .ico { display: inline-block; vertical-align: middle; margin-top: -4px; width: 56px; height: 56px; }
 .cbtn.ic.focus { border-color: #fff; }
 .cbtn.focus { background: #f5f5f7; color: #111; -webkit-transform: scale(1.1); transform: scale(1.1); box-shadow: 0 16px 36px rgba(0,0,0,.5); }
-.pspin .pst { white-space: pre-line; } .pspin .pbp { height: 12px; margin: 22px 40px 0 40px; border-radius: 6px; background: rgba(255,255,255,.25); overflow: hidden; } .pspin .pbp i { display: block; height: 12px; width: 0; border-radius: 6px; background: #64d2ff; -webkit-transition: width .6s linear; transition: width .6s linear; }
-.times .tdl { font-size: 30px; font-weight: 600; color: rgba(255,255,255,.7); }
-.pspin { position: absolute; left: 50%; top: 50%; margin: -60px 0 0 -250px; width: 500px; text-align: center; font-size: 42px; text-shadow: 0 2px 12px #000; }
+.pspin .pst { white-space: pre-line; } .pspin .pbp { height: 12px; margin: 22px 40px 0 40px; border-radius: 6px; background: rgba(255,255,255,.25); overflow: hidden; } .pspin .pbp.ind i { width: 30% !important; -webkit-animation: pind 1.4s linear infinite; animation: pind 1.4s linear infinite; }
+@-webkit-keyframes pind { 0% { margin-left: -30%; } 100% { margin-left: 100%; } } @keyframes pind { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+.pspin .pbp i { display: block; height: 12px; width: 0; border-radius: 6px; background: #64d2ff; -webkit-transition: width .6s linear; transition: width .6s linear; }
+.pspin { position: absolute; z-index: 20; left: 50%; top: 40%; margin: -90px 0 0 -330px; width: 660px; padding: 26px 30px 28px 30px; border-radius: 40px; background: rgba(14,16,24,.72); border: 2px solid rgba(255,255,255,.22); text-align: center; font-size: 42px; text-shadow: 0 2px 12px #000; }
 .pmsg { position: absolute; left: 0; right: 0; top: 400px; text-align: center; font-size: 50px; text-shadow: 0 2px 14px #000; padding: 0 220px; line-height: 1.4; }
 
 /* device check */
@@ -213,7 +216,7 @@ body.pointer { cursor: pointer; }
 .pphoto { float: left; width: 240px; height: 240px; border-radius: 120px; margin-right: 40px; } .ptext { overflow: hidden; max-width: 1500px; } .ptext .desc { max-height: 150px; font-size: 34px; }
 .gl { font-size: 34px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 1.2px; margin: 8px 0 14px 4px; } .prow { white-space: nowrap; overflow: hidden; margin-bottom: 20px; }
 .grid .btn#gmore { margin: 10px 0 40px 0; } #gmoreh .btn { margin: 0 0 60px 0; }
-.tprev { position: absolute; bottom: 336px; width: 300px; padding: 12px 12px 8px 12px; border-radius: 26px; text-align: center; z-index: 6; box-shadow: 0 14px 40px rgba(0,0,0,.5); }
+.tprev { position: absolute; bottom: 296px; width: 300px; padding: 12px 12px 8px 12px; border-radius: 26px; text-align: center; z-index: 6; box-shadow: 0 14px 40px rgba(0,0,0,.5); }
 .tprev .timg { width: 276px; height: 155px; border-radius: 16px; background-color: #0e1118; background-size: contain; background-repeat: no-repeat; background-position: center; }
 .tprev .tt { font-size: 36px; font-weight: 700; margin-top: 8px; }
 .sbar { white-space: nowrap; } .sbar .field { vertical-align: middle; } .btn.mic { vertical-align: middle; margin: 0 0 0 16px; padding: 17px 34px 17px 28px; } .btn.mic svg { vertical-align: middle; margin: -4px 12px 0 0; }
@@ -301,7 +304,7 @@ html.phone .form[style] { width: 640px !important; }
 
 /* player: icon buttons for speed / subtitles / sources; the speed shows its value beside the icon */
 .cbtn.ic .rt { display: inline-block; vertical-align: middle; margin: -4px 0 0 -4px; font-size: 26px; font-weight: 800; }
-.cbtn.ic[data-pact=speed] { width: auto; min-width: 88px; padding: 0 18px 0 22px; }
+.cbtn.ic[data-pact=speed], .cbtn.ic.dl { width: auto; min-width: 88px; padding: 0 18px 0 22px; }
 /* search: bar and results centred; the speak button sits right beside the bar */
 /* every grid tab (Movies, Series, Library, Search, Collections): headings, filter chips, input bars and tiles are centred on the screen */
 .grid { padding-left: 0; padding-right: 0; text-align: center; }
@@ -313,7 +316,7 @@ html.phone .form[style] { width: 640px !important; }
 .card .img.np { background: linear-gradient(150deg, rgba(120,130,255,.45), rgba(255,120,190,.35)); display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center; text-align: center; }
 .card .img.np .npt { padding: 14px; font-size: 34px; font-weight: 800; line-height: 1.2; color: rgba(255,255,255,.92); overflow: hidden; max-height: 100%; word-wrap: break-word; }
 
-/* player bar: left = sources / subtitles / audio sync, centre = the 3 playback buttons, right = picture shape / speed */
+/* player bar: left = sources / subtitles / audio sync, centre = the 3 playback buttons, right = downloaded / speed / picture shape (picture shape is always the far right button) */
 .pctl { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; padding: 0 30px; text-align: left; }
 .pctl .pz { -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; white-space: nowrap; }
 .pctl .pz.l { text-align: left; } .pctl .pz.r { text-align: right; } .pctl .pz.c { -webkit-flex: none; flex: none; text-align: center; }
