@@ -16,4 +16,18 @@ async function setCache(base, bytes) {
   const now = await values(base), rep = now.cacheSize;
   return { requested: bytes, reported: rep === undefined ? null : rep, ok: Number(rep) === bytes };
 }
-module.exports = { values, setCache, GIB, DEFAULT };
+/* Torrent tuning. The streaming server ships with cautious limits (few connections, a download speed cap of a few MB/s). Only settings the server itself lists are touched,
+   each is read back, and anything it does not list or does not accept is reported, never assumed. */
+const TUNE = { btMaxConnections: 200, btDownloadSpeedSoftLimit: 100 * 1048576, btDownloadSpeedHardLimit: 200 * 1048576 };
+async function tune(base) {
+  const cur = await values(base), want = {}, skipped = [];
+  Object.keys(TUNE).forEach(k => { if (!(k in cur)) skipped.push(k); else if (Number(cur[k]) < TUNE[k]) want[k] = TUNE[k]; });      // never lower a limit the owner already raised
+  if (!Object.keys(want).length) return { applied: {}, skipped, before: pick(cur), changed: false };
+  const r = await fetch(base + "/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({}, cur, want)), signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { code: "refused" });
+  const now = await values(base), applied = {};
+  Object.keys(want).forEach(k => { applied[k] = { wanted: want[k], reported: now[k] === undefined ? null : now[k], ok: Number(now[k]) === want[k] }; });
+  return { applied, skipped, before: pick(cur), changed: true };
+}
+function pick(v) { const o = {}; Object.keys(TUNE).forEach(k => { if (k in v) o[k] = v[k]; }); return o; }
+module.exports = { values, setCache, tune, TUNE, GIB, DEFAULT };

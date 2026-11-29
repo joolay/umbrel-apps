@@ -29,13 +29,13 @@ var Player = (function () {
 
   function open(info) {
     if (S) close();
-    var h = '<video id="pv" preload="auto"></video><div class="pspin" style="display:none"></div><div class="pmsg" style="display:none"></div><div class="skips" id="skips"></div>' +
-      '<div class="pov"><div class="ptop"><div class="ttl glass"><div class="t1">' + Views.esc(info.title || '') + '</div><div class="t2">' + Views.esc([info.sub, info.epTitle].filter(Boolean).join(' · ')) + '</div></div><div class="pmode glass" id="pmode"></div><div class="pdl glass" id="pdl" style="display:none"></div></div>' +
+    var h = '<video id="pv" preload="auto"></video><div class="pspin glass" style="display:none"></div><div class="pmsg" style="display:none"></div><div class="skips" id="skips"></div>' +
+      '<div class="pov"><div class="ptop"><div class="ttl glass"><div class="t1">' + Views.esc(info.title || '') + '</div><div class="t2">' + Views.esc([info.sub, info.epTitle].filter(Boolean).join(' · ')) + '</div></div><div class="pmode glass" id="pmode"><span id="pmlab"></span><span class="pmdl" id="bdl" title="Downloaded">' + ICON2.dl + '<b class="rt">0%</b></span></div><div class="pdl glass" id="pdl" style="display:none"></div></div>' +
       '<div class="tprev glass" id="tprev" style="display:none"><div class="timg img" id="timg"></div><div class="tt" id="ttime"></div></div><div class="pbar glass"><div class="srow"><span id="tcur" class="tm">0:00</span><div class="seek f" id="seek"><div class="buf"></div><div class="pos"></div><div class="knob"></div></div><span id="tdur" class="tm r">0:00</span></div>' +
       '<div class="pctl"><div class="pz l">' +
       '<span class="cbtn ic f" data-pact="sources" aria-label="Sources" title="Sources">' + ICON2.src + '</span><span class="cbtn ic f" data-pact="subs" aria-label="Subtitles and subtitle sync" title="Subtitles">' + ICON2.subs + '</span><span class="cbtn ic f" data-pact="async" aria-label="Audio sync" title="Audio sync">' + ICON2.asy + '</span></div>' +
       '<div class="pz c"><span class="cbtn ic f" data-pact="back10" aria-label="Back 10 seconds">' + ICON.back + '</span><span class="cbtn ic big f" data-pact="toggle" id="bplay" aria-label="Play or pause">' + ICON.pause + '</span><span class="cbtn ic f" data-pact="fwd10" aria-label="Forward 10 seconds">' + ICON.fwd + '</span></div>' +
-      '<div class="pz r"><span class="cbtn ic dl" id="bdl" aria-label="Downloaded" title="Downloaded">' + ICON2.dl + '<b class="rt">0%</b></span>' +
+      '<div class="pz r">' +
       '<span class="cbtn ic f" data-pact="speed" aria-label="Playback speed" title="Speed">' + ICON2.speed + '<b class="rt">1x</b></span>' +
       '<span class="cbtn ic f" data-pact="aspect" aria-label="Picture shape" title="Picture shape">' + ICON2.asp + '</span></div></div></div></div>';
     var el = Views.mount('player', h, { cls: 'player', onBack: function () { close(); Views.pop(); return true; }, onClose: cleanup });
@@ -92,7 +92,7 @@ var Player = (function () {
   }
   /* a short notice that goes away by itself (used when the TV cannot read a file and the server converts it instead) */
   function notice(msg, ms) { say(msg); clearTimeout(S && S.noticeT); var sess = S; if (sess) sess.noticeT = setTimeout(function () { if (S === sess) say(''); }, ms || 4000); }
-  function setMode(label) { var m = $('#pmode'); if (m) { m.textContent = label; m.style.display = label ? 'inline-block' : 'none'; } }
+  function setMode(label) { var m = $('#pmode'), l = $('#pmlab'); if (m && l) { l.textContent = label; m.style.display = label ? 'inline-block' : 'none'; } }
   function start(i, forceHls, safe) {
     if (!S) return;
     var s = S.streams[i]; if (!s) return;
@@ -284,7 +284,7 @@ var Player = (function () {
       if (S !== sess || !j) return;
       var sp = +(j.downloadSpeed != null ? j.downloadSpeed : j.speed), B = sess.buf;
       if (isFinite(sp)) B.speed = B.speed ? B.speed * 0.5 + sp * 0.5 : sp;           // smoothed, so one quiet second doesn't swing the plan
-      B.peers = +(j.unchoked != null ? j.unchoked : j.peers) || B.peers; B.len = +(j.streamLen || j.length) || B.len;
+      B.peers = +(j.unchoked != null ? j.unchoked : j.peers) || 0; B.conn = +(j.swarmConnections != null ? j.swarmConnections : j.peers) || 0; B.known = +j.swarmSize || 0; B.len = +(j.streamLen || j.length) || B.len;
     }).catch(function () {});
     sess.statsT = setTimeout(function () { if (S === sess) pollStats(); }, sess.hold ? 2000 : sess.v && sess.v.paused ? 3000 : 6000);
   }
@@ -297,7 +297,7 @@ var Player = (function () {
     var B = S.buf, e = Buf.eta({ ahead: ahead, target: target, fill: B.fill, ratio: plan.ratio, waited: waited, maxWait: plan.maxWait });
     var head = (label || (S.rebuf ? 'Resuming playback' : 'Starting playback')) + (e == null ? ' \u2013 working out the time\u2026' : e <= 1 ? ' in a moment' : ' in about ' + Buf.fmtEta(e));
     var bits = [Math.round(ahead) + ' of ' + target + ' s buffered'], dv = S.v && isFinite(S.v.duration) && S.v.duration ? dlCover(S.v, S.v.duration) : 0; if (dv > 0) bits.push(dv + '% downloaded');
-    if (B.speed > 0) bits.push(Buf.fmtSpeed(B.speed)); if (B.peers) bits.push(B.peers + ' peers');
+    if (B.speed > 0) bits.push(Buf.fmtSpeed(B.speed)); bits.push(Buf.peerText({ conn: B.conn, sending: B.peers, known: B.known }));
     spin(head + '\n' + bits.join(' \u00b7 ') + (plan.slow ? '\nThis source downloads slower than it plays. Choose Sources for one with more seeds or a lower resolution.' : ''), target > 0 ? ahead / target : 0);
   }
   /* suggest a much better source, but only when this one is really struggling (see Buf.troubled) */
@@ -314,7 +314,7 @@ var Player = (function () {
   }
   function pausedSpin(dur, ahead) {                               // paused: keep showing the download so you can see it still going
     var B = S.buf, p = dlCover(S.v, dur), bits = [p + '% downloaded', Math.round(ahead) + ' s buffered ahead'];
-    if (B.speed > 0) bits.push(Buf.fmtSpeed(B.speed)); if (B.peers) bits.push(B.peers + ' peers');
+    if (B.speed > 0) bits.push(Buf.fmtSpeed(B.speed)); bits.push(Buf.peerText({ conn: B.conn, sending: B.peers, known: B.known }));
     spin('Paused\n' + bits.join(' \u00b7 '), p / 100); S.pausePanel = true;
   }
   /* paused: the TV stops fetching once its own buffer is full, so keep the torrent downloading ahead on the server (nothing is sent to the TV), a minute of film at a time, up to 30 minutes ahead */
@@ -339,8 +339,11 @@ var Player = (function () {
     if (!isFinite(dur) || !dur) {                                                     // not opened yet: still show that something is happening, and what the torrent is doing
       if (S.hold && !S.failed) {
         var w0 = (now - S.holdAt) / 1000, bits0 = [Math.round(w0) + ' s'];
-        if (B.speed > 0) bits0.push(Buf.fmtSpeed(B.speed)); if (B.peers) bits0.push(B.peers + ' peers');
+        if (B.speed > 0) bits0.push(Buf.fmtSpeed(B.speed)); bits0.push(Buf.peerText({ conn: B.conn, sending: B.peers, known: B.known }));
         spin('Starting playback \u2013 getting the first data\u2026\n' + bits0.join(' \u00b7 ') + (w0 > 20 ? '\nSlow to start. Choose Sources to try another.' : ''), -1);
+      }
+      if (S.hold && !S.stallToast && (now - S.holdAt) / 1000 > 45 && !(B.speed > 0) && B.peers < 2) {      // nothing arriving after 45 s: a swarm that looks big at the tracker but does not talk to us
+        S.stallToast = true; Views.toast('This source is not sending data (' + Buf.peerText({ conn: B.conn, sending: B.peers, known: B.known }) + '). Choose Sources and try another.', 9000);
       }
       return;
     }

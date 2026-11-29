@@ -619,6 +619,16 @@ async function applyCacheAtStart() {                         // once: ask for 50
   }
 }
 if (!test || process.env.JTV_CACHE_APPLY) setTimeout(() => applyCacheAtStart().catch(() => {}), test ? 100 : 1500);
+/* Torrent tuning: every start (a rebuilt streaming server forgets nothing, but a reset one would), after the server answers; the outcome is kept for the owner to read in stream-torrent.json */
+const TORRENT_FILE = path.join(DATA_DIR, "stream-torrent.json");
+async function applyTorrentTuning() {
+  for (let i = 0; i < 40; i++) {
+    try { const r = await streamcfg.tune(UPSTREAM.origin); writeJson(TORRENT_FILE, Object.assign(r, { at: Date.now() })); console.log("torrent tuning:", JSON.stringify(r.applied), r.skipped.length ? "not offered by the server: " + r.skipped.join(", ") : ""); return; }
+    catch (e) { if (e.code === "refused") { writeJson(TORRENT_FILE, { refused: true, at: Date.now() }); return; } }
+    await new Promise(r => setTimeout(r, 15000));
+  }
+}
+if (!test || process.env.JTV_TORRENT_APPLY) setTimeout(() => applyTorrentTuning().catch(() => {}), test ? 150 : 4000);
 async function cacheRoute(req, res, u) {
   const saved = readJson(STREAMCFG_FILE, {});
   if (req.method === "GET") {

@@ -28,4 +28,5 @@ ok(Buf.eta({ ahead: 0, target: 30, ratio: 0.5, maxWait: 40, waited: 30 }) === 10
 ok(Buf.eta({ ahead: 9.9, target: 10, fill: 5 }) === 1, "ETA: never shows 0 while still filling");
 ok(Buf.fmtEta(7) === "7 s" && Buf.fmtEta(65) === "1 min 5 s" && Buf.fmtEta(120) === "2 min", "ETA text");
 ok(Buf.troubled({ rebufs: 2 }) && !Buf.troubled({ rebufs: 1 }) && Buf.troubled({ slow: true, waited: 20 }) && !Buf.troubled({ slow: true, waited: 5 }) && !Buf.troubled({ slow: false, rebufs: 0, waited: 60 }), "significant buffering trouble: 2+ stalls, or slower than the film and still filling after 15 s");
+ok(Buf.peerText({ conn: 3, sending: 1, known: 120 }) === "3 connected (1 sending) \u00b7 120 known" && Buf.peerText({}) === "no peers yet" && Buf.peerText({ sending: 2 }) === "2 connected", "peers line: connected, sending and known");
 console.log(fails ? fails + " FAILED" : "ALL PASSED"); process.exit(fails ? 1 : 0);
