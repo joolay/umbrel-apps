@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-services-manager
 category: developer
 name: Services Manager
-version: "1.4.2"
+version: "1.4.3"
 tagline: Enable, disable and set restart policy for every service on your Umbrel
 description: >-
   Lists every Umbrel app and every custom Docker container or stack on this server in one dashboard.
@@ -22,6 +22,7 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
+  Removes the old leftover "app-proxy" (Caddy) container by itself, and nothing else; keeps TSDProxy joined to the network of apps published straight to a container (OpenClaw). Before:
   Restarts OpenClaw by itself when Portal Admin asks (after its "secure address" change). Before:
   Shared template update (adds the AI settings component; no change to how this app works).
 submitter: joolay

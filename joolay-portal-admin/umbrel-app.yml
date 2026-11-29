@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-portal-admin
 category: developer
 name: Portal Admin
-version: "0.43.8"
+version: "0.43.9"
 tagline: One admin panel for all your custom PocketBase apps
 description: >-
   A central admin panel for your custom apps that use PocketBase. Register each app, then manage
@@ -22,6 +22,7 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
+  "Tailnet address for OpenClaw" now points straight at the OpenClaw gateway (past Umbrel's login page, which blocked the phone apps) and shows as to do again: apply it once. Before:
   Fix: the "Install ..." change cards (Gatekeeper, Gym Guru, JAB) no longer come back as "to do" after the app is installed; "Tailnet address for OpenClaw" now also asks for a TSDProxy restart when it rewrites the address. Before:
   Applied changes (and which change cards are still pending) are now written to the status feed, status/changes.json, so Claude can see what has been applied. Before:
   New change "OpenClaw: secure address for setup codes" fixes "Gateway is only bound to loopback" when connecting the OpenClaw apps on iPad, iPhone and Android. The abandoned OpenClaw source build is removed. Before:

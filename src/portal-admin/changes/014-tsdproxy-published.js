@@ -5,7 +5,9 @@
 // Needs TSDProxy's config folder mounted at /tsdproxy-config (joolay-portal-admin compose). TSDProxy reloads the list file by itself; only the one-time
 // "lists:" line in tsdproxy.yaml needs a TSDProxy restart: Apply leaves a request file and Services Manager restarts TSDProxy 30 s later.
 const fs = require('fs'), path = require('path');
-const PUBLISH = [{ id: 'openclaw', alt: [], name: 'openclaw', title: 'OpenClaw' }];   // add more third-party apps here (tailnet only); `alt` = other app ids that may carry the same name
+// add more third-party apps here (tailnet only); `alt` = other app ids that may carry the same name.
+// upstream: straight to OpenClaw's gateway container. Its host port (18789) is Umbrel's login proxy, which breaks the phone apps' WebSocket; Services Manager joins TSDProxy to the container's network.
+const PUBLISH = [{ id: 'openclaw', alt: [], name: 'openclaw', title: 'OpenClaw', upstream: 'http://openclaw_gateway_1:18789' }];
 const LIST = 'joolz-published.yaml', DECL = '  joolz:\n    filename: /config/' + LIST + '\n';
 
 const withList = (txt) => {
@@ -15,21 +17,21 @@ const withList = (txt) => {
   return txt.replace(/\n*$/, '\n') + '\nlists:\n' + DECL;
 };
 const listFile = (apps) => '# Written by Portal Admin (Changes). Tailnet-only addresses for apps that are not ours. TSDProxy reloads this file by itself.\n' +
-  apps.map((a) => `${a.name}:\n  ports:\n    443/https:\n      targets:\n        - http://host.docker.internal:${a.port}\n`).join('');
+  apps.map((a) => `${a.name}:\n  ports:\n    443/https:\n      targets:\n        - ${a.upstream || 'http://host.docker.internal:' + a.port}\n`).join('');
 const targets = (c) => PUBLISH.map((p) => { const a = c.installedApps().apps.find((x) => (x.id === p.id || (p.alt || []).includes(x.id)) && x.port); return a ? { ...p, port: a.port } : null; }).filter(Boolean);
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
 
 module.exports = {
   id: '014-tsdproxy-published',
   title: 'Tailnet address for OpenClaw (TSDProxy)',
-  summary: 'Gives OpenClaw its own private address, https://openclaw.<your tailnet>, through TSDProxy, so it opens on every device that has Tailscale (Mac, iPhone, Android, Windows, Linux). Tailnet only: it is never public. Port Master then checks that address like the others.',
+  summary: 'Gives OpenClaw its own private address, https://openclaw.<your tailnet>, through TSDProxy straight to the OpenClaw gateway (not the Umbrel login page, which blocks the phone apps), so it opens on every device that has Tailscale (Mac, iPhone, Android, Windows, Linux). Tailnet only: it is never public. Port Master then checks that address like the others.',
   async plan(c) {
     const apps = targets(c); if (!apps.length) return [];
     const cfg = read(path.join(c.tsdDir, 'tsdproxy.yaml'));
     if (cfg == null) return ["Can't see TSDProxy's settings folder yet: update Portal Admin, then reopen this page"];
     const out = [];
     if (withList(cfg) !== cfg) out.push('Add a proxy list to TSDProxy\'s settings (Services Manager restarts TSDProxy by itself 30 seconds after you apply)');
-    if (read(path.join(c.tsdDir, LIST)) !== listFile(apps)) out.push(...apps.map((a) => `Publish ${a.title} (port ${a.port}) at https://${a.name}.<your tailnet>, tailnet only`));
+    if (read(path.join(c.tsdDir, LIST)) !== listFile(apps)) out.push(...apps.map((a) => `Publish ${a.title} (straight to its gateway, past Umbrel's login page) at https://${a.name}.<your tailnet>, tailnet only`));
     return out;
   },
   async apply(c) {

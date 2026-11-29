@@ -71,5 +71,13 @@ const T = require('./tsdproxy');
   // switched off
   fs.writeFileSync(path.join(dir, 'tsdproxy-settings.json'), JSON.stringify({ autoUpdate: false })); t = new Date(2026, 10, 28, 3, 40).getTime(); calls.length = 0; const k3 = T.makeKeeper({ dir, docker, api, now: () => t, selfId: 'self', sleep: async () => {} }); s = await k3.tick();
   assert.ok(!calls.includes('POST /containers/create') && s.settings.autoUpdate === false);
+  // published straight to a container: TSDProxy joins that container's network (once, and again if it is lost), never for host.docker.internal
+  {
+    fs.writeFileSync(path.join(dir, 'joolz-published.yaml'), 'openclaw:\n  ports:\n    443/https:\n      targets:\n        - http://openclaw_gateway_1:18789\nother:\n  ports:\n    443/https:\n      targets:\n        - http://host.docker.internal:3000\n');
+    const cl = []; const dk = async (m, p2, b) => { cl.push(m + ' ' + p2); if (m === 'GET' && p2.startsWith('/containers/openclaw_gateway_1/json')) return { NetworkSettings: { Networks: { openclaw_default: {}, bridge: {} } } }; return docker(m, p2, b); };
+    const k4 = T.makeKeeper({ dir, docker: dk, api, now: () => t, selfId: 'self', sleep: async () => {} }); s = await k4.tick();
+    assert.ok(cl.includes('POST /networks/openclaw_default/connect') && !cl.includes('POST /networks/bridge/connect'), cl.join('\n')); assert.deepStrictEqual(s.joined, ['openclaw_default']);
+    assert.ok(!cl.some((x) => /host\.docker\.internal/.test(x)));
+  }
   console.log('tsdproxy ok');
 })().catch((e) => { console.error(e); process.exit(1); });
