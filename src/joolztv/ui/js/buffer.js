@@ -40,6 +40,14 @@ var Buf = (function () {
   function fmtEta(s) { s = Math.max(0, Math.round(s)); if (s < 60) return s + ' s'; var m = Math.floor(s / 60), r = s % 60; return m + ' min' + (r ? ' ' + r + ' s' : ''); }
   /* Significant buffering trouble with the current source: it has had to stop and rebuild its buffer twice or more, or it is slower than the film and still filling after 15 s. */
   function troubled(i) { return (i.rebufs || 0) >= 2 || (!!i.slow && (i.waited || 0) >= 15); }
-  return { troubled: troubled, plan: plan, fmtSpeed: fmtSpeed, eta: eta, fmtEta: fmtEta };
+  /* The torrent's people, as the streaming server reports them: connected, how many of those are actually sending data (unchoked), and how many it knows of.
+     A swarm can show thousands of seeders at the tracker and still only have a few that talk to this server. in: {conn, sending, known} out: "3 connected (1 sending) \u00b7 120 known" */
+  function peerText(i) {
+    var c = i.conn > 0 ? i.conn : 0, snd = i.sending > 0 ? i.sending : 0, k = i.known > 0 ? i.known : 0;
+    if (!c && !snd && !k) return 'no peers yet';
+    var t = (c || snd) + ' connected'; if (c) t += ' (' + snd + ' sending)'; if (k) t += ' \u00b7 ' + k + ' known';
+    return t;
+  }
+  return { peerText: peerText, troubled: troubled, plan: plan, fmtSpeed: fmtSpeed, eta: eta, fmtEta: fmtEta };
 })();
 if (typeof module !== 'undefined') module.exports = Buf;
