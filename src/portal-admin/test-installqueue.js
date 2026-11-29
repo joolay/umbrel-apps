@@ -10,6 +10,8 @@ const assert = require("assert");
   };
   const iq = require("./installqueue")({ asSuper, now: () => 1000 });
   assert.deepStrictEqual(await iq.planAdd("joolay-foo"), ["Queue joolay-foo for automatic install by App Updater"]);
+  const iq2 = require("./installqueue")({ asSuper, now: () => 1000, installed: () => ["joolay-foo"] });
+  assert.deepStrictEqual(await iq2.planAdd("joolay-foo"), [], "already installed: the card stays done after the queue empties");
   await Promise.all([iq.add("joolay-foo"), iq.add("joolay-bar"), iq.add("joolay-foo")]);
   assert.deepStrictEqual((await iq.get()).queue, ["joolay-foo", "joolay-bar"], "two quick adds never overwrite each other, no duplicates");
   assert.deepStrictEqual(await iq.planAdd("joolay-foo"), [], "already queued: nothing to do");

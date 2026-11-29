@@ -491,7 +491,7 @@ const routes = require('./routes')({ dataDir: pbx.dataDir, feed });
 const activity = require('./activity')({ asSuper: (m, p, b) => pbx.asSuper(m, p, b), feed, routes });
 const theme = require('./theme')(pbx);
 const portalApps = require('./portalapps')({ pbx, installedApps });   // Port Master adds/hides tiles for apps that do not use the JoolzApp account
-const installQueue = require('./installqueue')({ asSuper: (m, p, b) => pbx.asSuper(m, p, b) });   // new JoolzApps App Updater should install
+const installQueue = require('./installqueue')({ asSuper: (m, p, b) => pbx.asSuper(m, p, b), installed: () => installedApps().apps.map((a) => a.id) });   // new JoolzApps App Updater should install
 const appapi = makeAppApi({ aiKeys, qrlogin, quick, feed, routes, theme, portalApps, installQueue, pbx, DATA_DIR: pbx.dataDir, readBody, send });
 const notices = require('./notices')({ pbx, forgetTouch: appapi.forgetTouch });
 const storeLayout = require('./storelayout')(pbx);
