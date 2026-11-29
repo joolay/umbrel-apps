@@ -39,7 +39,7 @@ jobs:
           grep -q "ghcr.io/joolay/${{ matrix.app }}:$ver" "$c" || { echo "::error::$c image tag must equal version $ver"; exit 1; }
           echo "version=$ver" >> "$GITHUB_OUTPUT"
       # An app that is built from someone else's source (src/<app>/prepare.sh) gets its build context made first: the script prints the
-      # context folder and may print a platforms list in src/<app>/platforms (default amd64 + arm64). See src/openclaw/README.md.
+      # context folder and may print a platforms list in src/<app>/platforms (default amd64 + arm64).
       - id: prep
         run: |
           ctx="src/${{ matrix.app }}"; plat="linux/amd64,linux/arm64"

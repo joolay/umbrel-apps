@@ -10,7 +10,7 @@ services:
       PROXY_AUTH_ADD: "true"
 
   web:
-    image: ghcr.io/joolay/portal-admin:0.43.5
+    image: ghcr.io/joolay/portal-admin:0.43.6
     restart: on-failure
     stop_grace_period: 10s
     # Lets the container reach the PocketBase app (port 5400) published on this Umbrel.
@@ -27,7 +27,7 @@ services:
       # Umbrel's installed-app folders: umbrel-app.yml and docker-compose.yml are read to detect new apps, and Portal Admin
       # writes one file, <app>/data/pocketbase.env, for each new joolay-* app (a limited login and a Portal API key, never the superuser login).
       - ${UMBREL_ROOT}/app-data:/umbrel-app-data
-      # TSDProxy's settings folder (~/tsdproxy/config, next to the Umbrel folder). Only the Changes page writes here, to publish third-party apps such as OpenClaw on the tailnet.
+      # TSDProxy's settings folder (~/tsdproxy/config, next to the Umbrel folder). Only the Changes page writes here, for TSDProxy list files.
       - ${UMBREL_ROOT}/../tsdproxy/config:/tsdproxy-config
     environment:
       # Optional: override the built-in PocketBase address (default http://host.docker.internal:5400 = the Umbrel PocketBase app).
