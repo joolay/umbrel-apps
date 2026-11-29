@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-portal-admin
 category: developer
 name: Portal Admin
-version: "0.43.6"
+version: "0.43.7"
 tagline: One admin panel for all your custom PocketBase apps
 description: >-
   A central admin panel for your custom apps that use PocketBase. Register each app, then manage
@@ -22,6 +22,7 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
+  Applied changes (and which change cards are still pending) are now written to the status feed, status/changes.json, so Claude can see what has been applied. Before:
   New change "OpenClaw: secure address for setup codes" fixes "Gateway is only bound to loopback" when connecting the OpenClaw apps on iPad, iPhone and Android. The abandoned OpenClaw source build is removed. Before:
   Tailnet address for OpenClaw (Changes) now also finds the JoolzApp store build of OpenClaw (joolay-openclaw) and publishes https://openclaw.<tailnet> to its port. Before:
   Fix: saving the home screen layout no longer fails with "Could not save your layout: Failed to create record" (it now updates the saved layout instead of creating it a second time). Before:
