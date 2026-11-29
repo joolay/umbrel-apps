@@ -25,7 +25,7 @@ services:
       - ${APP_DATA_DIR}/data:/data
       # Read-only: Umbrel's installed-app folders (umbrel-app.yml and docker-compose.yml) tell it which apps exist, their ports and which are published.
       - ${UMBREL_ROOT}/app-data:/umbrel-app-data:ro
-      # TSDProxy's settings folder. Port Master reads its list file (joolz-published.yaml: apps Portal Admin published for us, like OpenClaw) and Services Manager's report
+      # TSDProxy's settings folder. Port Master reads its list file (joolz-published.yaml, if present) and Services Manager's report
       # (tsdproxy-status.json), and writes joolz-paused.json (the proxies to pause: that is what the Public and Tailscale-name ticks do) and joolz-names.yaml (the Tailscale names it gives apps without one). Once, it adds a "lists:" line for that file to tsdproxy.yaml (a .bak copy is kept) and leaves restart-tsdproxy for Services Manager.
       - ${UMBREL_ROOT}/../tsdproxy/config:/tsdproxy-config
     environment:

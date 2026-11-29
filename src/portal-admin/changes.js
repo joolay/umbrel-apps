@@ -59,6 +59,7 @@ module.exports = function makeChanges({ pbx, installQueue, installedApps, APPS_D
     password: () => crypto.randomBytes(24).toString('base64url'),
     appKeys,
     installedApps,
+    appsDir: APPS_DIR,
     tsdDir: process.env.TSDPROXY_CONFIG_DIR || '/tsdproxy-config',
     portalApiUrl: process.env.PORTAL_API_HOST_URL || 'http://host.docker.internal:3899',
     esc: (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"),
