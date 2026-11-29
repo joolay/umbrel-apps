@@ -138,6 +138,7 @@ The Claude scheduled task runs HOURLY and only acts when a run is due: fetch `ap
 Nothing on the Umbrel is opened to the internet for monitoring. App Updater, Services Manager and Kiosk Manager (and any app that copies `status-feed.js`, see `src/portal-admin/README.md`, "Status feed")
 push a cleaned status file to `status/<app>.json` in the feed repo (default `joolay/tracking-data`, readable like `appdev.json`). Before diagnosing an update or a server problem,
 fetch `status/app-updater.json` / `status/services-manager.json` / `status/kiosk-manager.json` fresh and check `at` (older than about 35 minutes means the app or the feed is down). Read-only: never try to act through it.
+Portal Admin's Changes page also publishes `status/changes.json` (Portal Admin 0.43.7): the last 50 applied changes (`history`: id, time, what was done, what was left) and each change card's state (`cards`: pending with its todo list, done or error). Check it before telling the owner to apply a change, so a change already applied is not asked for again.
 A new owner-only app that should be monitorable: copy `status-feed.js`, call it with a `getPayload` that returns useful, secret-free state, declare `POCKETBASE_APP_ID`, add it to the notes here.
 
 

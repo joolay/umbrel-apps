@@ -6,7 +6,7 @@
 // a change exists only if it was built into this image.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
-module.exports = function makeChanges({ pbx, installQueue, installedApps, APPS_DIR, DATA_DIR, appKeys }) {
+module.exports = function makeChanges({ pbx, installQueue, installedApps, APPS_DIR, DATA_DIR, appKeys, feed }) {
   const DIR = path.join(__dirname, 'changes'), HISTORY = path.join(DATA_DIR, 'changes-history.json');
   const sets = () => { try { return fs.readdirSync(DIR).filter((f) => /^\d+[\w-]*\.js$/.test(f)).sort().map((f) => require(path.join(DIR, f))); } catch { return []; } };
 
@@ -71,6 +71,12 @@ module.exports = function makeChanges({ pbx, installQueue, installedApps, APPS_D
   const history = () => { try { return JSON.parse(fs.readFileSync(HISTORY, 'utf8')); } catch { return []; } };
   const note = (entry) => { try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(HISTORY, JSON.stringify([entry, ...history()].slice(0, 100), null, 1)); } catch {} };
 
+  // Applied changes and what is still pending go to the status feed (status/changes.json in the feed repo) so Claude can see what has really been applied.
+  // `pending` is only filled in when the Changes page has just checked every card (list()); an apply only refreshes the history.
+  let lastStatus = {};
+  const publish = (force) => { if (!feed) return; try { Promise.resolve(feed.publish('changes', { note: 'Changes applied in Portal Admin (newest first, last 50) and the state of each change card when the page last checked.', history: history().slice(0, 50), cards: lastStatus }, force ? { force: true } : {})).catch(() => {}); } catch {} };
+  setTimeout(() => publish(false), 30000).unref();
+
   let busy = false;
   return {
     async list() {
@@ -82,6 +88,7 @@ module.exports = function makeChanges({ pbx, installQueue, installedApps, APPS_D
         if (Date.now() - t0 > 5000) console.warn(`[changes] ${s.id} took ${Date.now() - t0} ms to check`);
         return o;
       }));
+      lastStatus = Object.fromEntries(out.map((o) => [o.id, o.status === 'pending' ? { status: 'pending', todo: o.plan } : { status: o.status, ...(o.error ? { error: o.error } : {}) }])); publish(false);
       return { changes: out, history: history().slice(0, 20) };
     },
     // A JoolzApp app installed after the security changes were applied gets the same as the others had from them: its own limited
@@ -119,6 +126,7 @@ module.exports = function makeChanges({ pbx, installQueue, installedApps, APPS_D
         const notes = (await s.apply(ctx, before)) || [];
         const left = await s.plan(ctx);
         note({ id, at: new Date().toISOString(), did: before, left, ok: !left.length });
+        lastStatus[id] = left.length ? { status: 'pending', todo: left } : { status: 'done' }; publish(true);
         return { ok: !left.length, did: before, notes, left };
       } finally { busy = false; }
     },

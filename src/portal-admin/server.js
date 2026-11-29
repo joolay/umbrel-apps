@@ -496,7 +496,7 @@ const appapi = makeAppApi({ aiKeys, qrlogin, quick, feed, routes, theme, portalA
 const notices = require('./notices')({ pbx, forgetTouch: appapi.forgetTouch });
 const storeLayout = require('./storelayout')(pbx);
 const googleSignIn = makeGoogleSignIn({ pbx });
-const changes = makeChanges({ pbx, installQueue, installedApps, APPS_DIR, DATA_DIR: pbx.dataDir, appKeys: appapi.keys });
+const changes = makeChanges({ pbx, installQueue, installedApps, APPS_DIR, DATA_DIR: pbx.dataDir, appKeys: appapi.keys, feed });
 const handle = async (req, res) => {
   try {
     const { pathname, search } = new URL(req.url, 'http://x');
