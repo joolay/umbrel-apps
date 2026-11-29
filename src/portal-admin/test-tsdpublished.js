@@ -1,0 +1,15 @@
+// node test-tsdpublished.js : change 014 publishes OpenClaw (the Umbrel store's) at https://openclaw.<tailnet>, tailnet only.
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
+const ch = require('./changes/014-tsdproxy-published');
+const mk = (apps) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tsd-')); fs.writeFileSync(path.join(d, 'tsdproxy.yaml'), 'lists:\n  joolz:\n    filename: /config/joolz-published.yaml\n'); return { tsdDir: d, installedApps: () => ({ apps }) }; };
+(async () => {
+  // not installed: nothing to do
+  assert.deepStrictEqual(await ch.plan(mk([{ id: 'wallos', port: 8282 }])), []);
+  let c = mk([{ id: 'openclaw', port: 18789 }]);
+  assert.ok((await ch.plan(c)).some((x) => /port 18789/.test(x)));
+  await ch.apply(c);
+  const f = fs.readFileSync(path.join(c.tsdDir, 'joolz-published.yaml'), 'utf8');
+  assert.ok(/^openclaw:\n/m.test(f) && f.includes('http://host.docker.internal:18789') && f.includes('443/https'), f);
+  assert.deepStrictEqual(await ch.plan(c), [], 'applied: nothing left to do');
+  console.log('tsdpublished ok');
+})().catch((e) => { console.error(e); process.exit(1); });
