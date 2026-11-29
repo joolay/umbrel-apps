@@ -23,6 +23,7 @@ const UPSTREAM = new URL(process.env.STREAM_UPSTREAM || "http://server:11470");
 const INTERNAL = process.env.STREAM_INTERNAL || "http://127.0.0.1:11470";   // how the streaming server reaches itself (for transcoding)
 const REQUIRE_ACCOUNTS = !/^(0|false|no)$/i.test(process.env.REQUIRE_ACCOUNTS || "1");
 const subsync = require("./subsync");
+const audiotracks = require("./audiotracks"), dlorder = require("./dlorder");
 const streamcfg = require("./streamcfg"), thumbs = require("./thumbs"), marks = require("./marks"), community = require("./community"), tmdb = require("./tmdb"), avail = require("./avail").make({ tmdb }), tvupdate = require("./tvupdate");
 const qrsignin = require("./qrsignin")({ portalCall: (fn, args) => pb.portalCall(fn, args), portalUrl: () => (pb.portalUrl ? pb.portalUrl() : "") });
 const FFMPEG = process.env.FFMPEG || "ffmpeg", FFPROBE = process.env.FFPROBE || "ffprobe";
@@ -380,6 +381,13 @@ async function marksRoutes(req, res, p, u) {
     marksActive++;
     try { const r = await marks.chapters(f.url, { ffprobe: FFPROBE }); cacheSet("c:" + f.key, r); return send(res, 200, r); } catch (e) { return markErr(res, e); } finally { marksActive--; }
   }
+  if (p === "/api/audio" && req.method === "POST") {                          // the audio tracks inside the file, so English can be the default and the others can be chosen
+    const f = fileOf(await jsonBody(req)); if (!f) return send(res, 400, { code: "bad_request", message: "Needs a torrent source." });
+    const hit = cacheGet("a:" + f.key); if (hit) return send(res, 200, hit);
+    if (marksActive >= 4) return send(res, 429, { code: "busy", message: "Busy. Try again shortly." });
+    marksActive++;
+    try { const r = { tracks: await audiotracks.probe(f.url, { ffprobe: FFPROBE }) }; cacheSet("a:" + f.key, r); return send(res, 200, r); } catch (e) { return markErr(res, e); } finally { marksActive--; }
+  }
   if (p === "/api/marks/lookup" && req.method === "POST") {                    // what the community skip databases know about this film / episode
     const body = await jsonBody(req), imdb = String(body.imdb || ""), duration = +body.duration || 0;
     const season = body.season == null ? null : parseInt(body.season, 10), episode = body.episode == null ? null : parseInt(body.episode, 10);
@@ -666,8 +674,9 @@ function dlShouldYield(j) {
   }
   return j.status === "paused" ? !comfy : starving;
 }
-function dlPump() {
-  while (dlActive.size < DL_ACTIVE_MAX) { const j = Object.values(dl.jobs).filter(x => x.status === "queued").sort((a, b) => a.created - b.created)[0]; if (!j) break; dlRun(j); }
+const dlIsPlaying = j => { const now = Date.now(); for (const pl of playing.values()) if (now - pl.at <= 20000 && pl.hash === String(j.infoHash || "").toLowerCase() && String(pl.idx) === String(j.fileIdx)) return true; return false; };
+function dlPump() {                                          // the title being watched goes first and may start even when both lanes are busy
+  dlorder.startable(Object.values(dl.jobs), dlIsPlaying, dlActive.size, DL_ACTIVE_MAX).forEach(j => { if (j.status === "queued" && !dlActive.has(j.id)) dlRun(j); });
 }
 async function dlRun(j) {
   dlActive.set(j.id, true); j.error = ""; j.startedAt = j.startedAt || Date.now(); j.offset = j.offset || 0; dlSave(true);
@@ -719,8 +728,13 @@ async function downloadsRoutes(req, res, p, u) {
       const prev = playing.get(u.id), now = Date.now(), ahead = Math.max(0, +b.ahead), hash = f.key.split(":")[0], idx = f.key.split(":")[1], same = prev && prev.hash === hash && prev.idx === idx;
       playing.set(u.id, { at: now, ahead, hold: !!b.hold, hash, idx, max: same ? Math.max(prev.max, ahead) : ahead, grewAt: !same || ahead > prev.max + 1 ? now : prev.grewAt });
     }
+    if (f && !b.stopped) dlPump();
     const same = f && Object.values(dl.jobs).filter(j => j.userId === u.id && DL_LIVE.concat(["ready"]).includes(j.status) && j.infoHash === f.key.split(":")[0] && String(j.fileIdx) === f.key.split(":")[1])[0];
     return send(res, 200, { ok: true, job: same ? dlPub(same) : null });
+  }
+  if (p === "/api/downloads/queue" && req.method === "GET") {                      // everything running or waiting, in running order; other profiles' titles stay private
+    const q = dlorder.order(Object.values(dl.jobs), dlIsPlaying).map(j => ({ id: j.id, mine: j.userId === u.id, name: j.userId === u.id ? j.name : "Another profile", sub: j.userId === u.id ? j.sub : "", status: j.status, bytes: j.offset || j.bytes || 0, size: j.size || 0, speed: j.speed || 0, playing: dlIsPlaying(j) }));
+    return send(res, 200, { queue: q, lanes: DL_ACTIVE_MAX });
   }
   if (p === "/api/downloads" && req.method === "GET") return send(res, 200, { jobs: mine().sort((a, b) => b.created - a.created).map(dlPub) });
   if (p === "/api/downloads" && req.method === "POST") {
@@ -730,7 +744,8 @@ async function downloadsRoutes(req, res, p, u) {
     if (!dec.ok) return send(res, 403, { code: dec.reason || "not_allowed", message: dec.message });
     const same = mine().filter(j => j.infoHash === f.key.split(":")[0] && String(j.fileIdx) === f.key.split(":")[1] && j.status !== "failed" && j.status !== "cancelled")[0];
     if (same) return send(res, 200, { job: dlPub(same), existing: true });
-    if (mine().filter(j => DL_LIVE.includes(j.status)).length >= DL_PER_USER) return send(res, 429, { code: "too_many", message: "You can download " + DL_PER_USER + " things ahead at a time. Wait for one to finish or cancel one." });
+    const pl = playing.get(u.id), watching = !!(body.playing && pl && pl.hash === f.key.split(":")[0] && String(pl.idx) === f.key.split(":")[1]);       // the film being watched is always allowed
+    if (!watching && mine().filter(j => DL_LIVE.includes(j.status)).length >= DL_PER_USER) return send(res, 429, { code: "too_many", message: "You can download " + DL_PER_USER + " things ahead at a time. Wait for one to finish or cancel one." });
     const old = mine().filter(j => !DL_LIVE.includes(j.status)).sort((a, b) => a.created - b.created); while (mine().length >= DL_STORED && old.length) delete dl.jobs[old.shift().id];
     const id = crypto.randomBytes(6).toString("hex"), [hash, idx] = f.key.split(":");
     dl.jobs[id] = { id, userId: u.id, imdb, type: body.type === "series" ? "series" : "movie", videoId: String(body.videoId || imdb).slice(0, 40), name: String(body.name || "").slice(0, 120), sub: String(body.sub || "").slice(0, 40), poster: /^https?:\/\/[^\s"'<>]{4,300}$/.test(body.poster || "") ? body.poster : "", infoHash: hash, fileIdx: +idx, status: "queued", bytes: 0, size: 0, created: Date.now() };
@@ -855,19 +870,25 @@ function proxyStream(req, res, st, rest) {
     if (vu.indexOf(INTERNAL + "/") !== 0 || !/^[0-9a-fA-F]{40}\/-?\d+(\?|$)/.test(vu.slice(INTERNAL.length + 1))) return send(res, 400, { code: "bad_request", message: "Not a file this server streams." });
   } else if (!ALLOWED_UPSTREAM.test(pathOnly)) return send(res, 404, { code: "not_found" });
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { code: "method" });
+  let upPath = rest, wantAudio = null;                          // a playlist for a chosen audio track: the choice is ours, the streaming server never sees it
+  if (/^\/hlsv2\/[^/]+\/master\.m3u8/.test(pathOnly)) {
+    const qs = new URLSearchParams(rest.split("?")[1] || ""), ord = qs.get("audioOrd"), lg = qs.get("audioLang");
+    if (ord !== null || lg !== null) { wantAudio = { n: /^\d{1,2}$/.test(ord || "") ? +ord : -1, lang: /^[a-z]{2,3}$/.test(lg || "") ? lg : "" }; qs.delete("audioOrd"); qs.delete("audioLang"); upPath = pathOnly + "?" + qs.toString(); }
+  }
   const headers = {};
   ["range", "accept", "accept-encoding", "user-agent", "if-range", "if-none-match", "if-modified-since"].forEach(k => { if (req.headers[k]) headers[k] = req.headers[k]; });
   const wantsText = /\.m3u8(\?|$)/.test(rest); if (wantsText) delete headers["accept-encoding"];
-  const up = http.request({ hostname: UPSTREAM.hostname, port: UPSTREAM.port || 80, path: rest, method: req.method, headers }, ur => {
+  const up = http.request({ hostname: UPSTREAM.hostname, port: UPSTREAM.port || 80, path: upPath, method: req.method, headers }, ur => {
     const ct = String(ur.headers["content-type"] || "");
     if (/mpegurl|m3u8/i.test(ct) || wantsText) {      // playlists: keep every URL inside the signed-in prefix
       const chunks = []; ur.on("data", c => chunks.push(c));
       ur.on("end", () => {
         const base = "/s/" + st;
-        const text = Buffer.concat(chunks).toString("utf8").split(/\r?\n/).map(l => {
+        const text0 = Buffer.concat(chunks).toString("utf8").split(/\r?\n/).map(l => {
           if (!l || l[0] === "#") return l.replace(/URI="(\/[^"]*)"/g, (m, u) => 'URI="' + base + u + '"');
           return l[0] === "/" ? base + l : l.replace(/^https?:\/\/(?:127\.0\.0\.1|localhost|server)(?::\d+)?/, base);
         }).join("\n");
+        const text = wantAudio ? audiotracks.rewriteMaster(text0, wantAudio.n, wantAudio.lang) : text0;
         const h2 = {}; Object.keys(ur.headers).forEach(k => { if (!HOP.has(k) && k !== "content-length" && k !== "content-encoding") h2[k] = ur.headers[k]; });
         h2["content-length"] = Buffer.byteLength(text); h2["cache-control"] = "no-store";
         res.writeHead(ur.statusCode, h2); res.end(text);
@@ -1013,7 +1034,7 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/theme" && (req.method === "GET" || req.method === "PUT")) return await themeRoute(req, res, u);
       if (p.startsWith("/api/notify")) return await notifyRoutes(req, res, p, u);
       if (p === "/api/prefetch" && req.method === "POST") return await prefetchRoute(req, res, u);
-      if (p.startsWith("/api/marks/")) return await marksRoutes(req, res, p, u);
+      if (p.startsWith("/api/marks/") || p === "/api/audio") return await marksRoutes(req, res, p, u);
       if (p.startsWith("/api/tmdb/")) return await tmdbRoutes(req, res, p, u);
       if ((p === "/api/play-check" || p === "/api/title-check") && req.method === "POST") return await playCheck(req, res, u);
       if (p.startsWith("/api/kids/")) return await kidsRoutes(req, res, p, u);

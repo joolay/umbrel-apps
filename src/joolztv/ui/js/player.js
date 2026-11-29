@@ -4,6 +4,8 @@ var Player = (function () {
   var Warm = {};  // next episodes whose first minute was read ahead: videoId -> {infoHash, fileIdx}
   /* control icons: drawn here (not emoji, which TVs colour in orange) and filled with the button's own text colour */
   var ICON2 = {
+    que: '<svg class="ico" viewBox="0 0 48 48" width="46" height="46"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13h32M8 24h32M8 35h20"/></g></svg>',
+    lang: '<svg class="ico" viewBox="0 0 48 48" width="46" height="46"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="17"/><path d="M7 24h34M24 7c-7 8-7 26 0 34M24 7c7 8 7 26 0 34"/></g></svg>',
     asy: '<svg class="ico" viewBox="0 0 48 48" width="46" height="46"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 19h7l9-7v24l-9-7H6z"/><path d="M29 18a9 9 0 0 1 0 12M34 13a16 16 0 0 1 0 22"/></g></svg>',
     asp: '<svg class="ico" viewBox="0 0 48 48" width="46" height="46"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="11" width="36" height="26" rx="4"/><path d="M14 18v-3h3M34 15h3v3M37 30v3h-3M17 33h-3v-3"/></g></svg>',
     fill: '<svg class="ico" viewBox="0 0 48 48" width="46" height="46"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18V7h11M41 18V7H30M7 30v11h11M41 30v11H30"/><path d="M7 7l9 9M41 7l-9 9M7 41l9-9M41 41l-9-9"/></g></svg>',
@@ -30,10 +32,10 @@ var Player = (function () {
   function open(info) {
     if (S) close();
     var h = '<video id="pv" preload="auto"></video><div class="pspin glass" style="display:none"></div><div class="pmsg" style="display:none"></div><div class="skips" id="skips"></div>' +
-      '<div class="pov"><div class="ptop"><div class="ttl glass"><div class="t1">' + Views.esc(info.title || '') + '</div><div class="t2">' + Views.esc([info.sub, info.epTitle].filter(Boolean).join(' · ')) + '</div></div><div class="pmode glass" id="pmode"><span id="pmlab"></span><span class="pmdl" id="bdl" title="Downloaded">' + ICON2.dl + '<b class="rt">0%</b></span></div><div class="pdl glass" id="pdl" style="display:none"></div></div>' +
+      '<div class="pov"><div class="ptop"><div class="ttl glass"><div class="t1">' + Views.esc(info.title || '') + '</div><div class="t2">' + Views.esc([info.sub, info.epTitle].filter(Boolean).join(' · ')) + '</div></div><div class="pmode glass" id="pmode"><span id="pmlab"></span><span class="pmrow"><span class="pmb f" id="bdl" data-pact="dlfull" aria-label="Download the whole film" title="Download the whole film">' + ICON2.dl + '<b class="rt">0%</b></span><span class="pmb f" data-pact="queue" aria-label="Download queue" title="Download queue">' + ICON2.que + '</span></span></div><div class="pdl glass" id="pdl" style="display:none"></div></div>' +
       '<div class="tprev glass" id="tprev" style="display:none"><div class="timg img" id="timg"></div><div class="tt" id="ttime"></div></div><div class="pbar glass"><div class="srow"><span id="tcur" class="tm">0:00</span><div class="seek f" id="seek"><div class="buf"></div><div class="pos"></div><div class="knob"></div></div><span id="tdur" class="tm r">0:00</span></div>' +
       '<div class="pctl"><div class="pz l">' +
-      '<span class="cbtn ic f" data-pact="sources" aria-label="Sources" title="Sources">' + ICON2.src + '</span><span class="cbtn ic f" data-pact="subs" aria-label="Subtitles and subtitle sync" title="Subtitles">' + ICON2.subs + '</span><span class="cbtn ic f" data-pact="async" aria-label="Audio sync" title="Audio sync">' + ICON2.asy + '</span></div>' +
+      '<span class="cbtn ic f" data-pact="sources" aria-label="Sources" title="Sources">' + ICON2.src + '</span><span class="cbtn ic f" data-pact="subs" aria-label="Subtitles and subtitle sync" title="Subtitles">' + ICON2.subs + '</span><span class="cbtn ic f" data-pact="audio" id="baud" style="display:none" aria-label="Audio language" title="Audio language">' + ICON2.lang + '</span><span class="cbtn ic f" data-pact="async" aria-label="Audio sync" title="Audio sync">' + ICON2.asy + '</span></div>' +
       '<div class="pz c"><span class="cbtn ic f" data-pact="back10" aria-label="Back 10 seconds">' + ICON.back + '</span><span class="cbtn ic big f" data-pact="toggle" id="bplay" aria-label="Play or pause">' + ICON.pause + '</span><span class="cbtn ic f" data-pact="fwd10" aria-label="Forward 10 seconds">' + ICON.fwd + '</span></div>' +
       '<div class="pz r">' +
       '<span class="cbtn ic f" data-pact="speed" aria-label="Playback speed" title="Speed">' + ICON2.speed + '<b class="rt">1x</b></span>' +
@@ -99,7 +101,8 @@ var Player = (function () {
     S.idx = i; S.ended = false; S.gotTime = false;
     clearTimeout(S.decodeT1); clearTimeout(S.decodeT2); clearTimeout(S.okT); clearTimeout(S.flowT); clearTimeout(S.noticeT); S.metaOk = false;
     var d = decide(s), hls = forceHls || d.hls;
-    var url = s._direct || (hls ? Api.hlsUrl(s, safe) : Api.directUrl(s));
+    var aud = S.audio && S.audio.idx === i && S.audio.pick != null ? { n: S.audio.pick, lang: S.audio.lang || '' } : null;
+    var url = s._direct || (hls ? Api.hlsUrl(s, safe, aud) : Api.directUrl(s));
     if (!url) { return next('Unsupported source'); }
     S.hls = !!hls; S.safe = !!safe; S.tried[i] = (S.tried[i] || 0) + 1;
     var chosen = playMode(s) === 'transcode', auto = hls && !chosen && !s._direct;       // the server converts it because the TV cannot read the file, not because it was asked to
@@ -123,6 +126,7 @@ var Player = (function () {
         if (S === sess && sess.idx === i && !sess.metaOk && !sess.hls && b.byteLength >= 20000) next('Your TV could not read this file', true);
       }).catch(function () {});
     }, 9000);
+    if (!S.audio || S.audio.idx !== i) { S.audio = { idx: i, tracks: null, pick: null, cur: null }; var bt = $('#baud'); if (bt) bt.style.display = 'none'; loadAudio(i, s); }
     if (S.subsIdx !== i) { S.subsIdx = i; S.hash = null; S.size = 0; loadSubs(true); }     // new file: find subtitles for that file
     speedLabel(1);
   }
@@ -449,6 +453,7 @@ var Player = (function () {
     sess.dlPingAt = Date.now();
     Dl.report({ infoHash: f.infoHash, fileIdx: f.fileIdx, ahead: Math.max(0, bufEnd(sess.v) - t), hold: !!(sess.hold || sess.rebuf) }).then(function (job) {
       if (S !== sess) return; sess.dlJob = job;
+      sess.fullJob = job && job.status !== 'cancelled' ? job : null; setDlOn();
       var el = $('#pdl'); if (!el) return;
       if (job && job.status !== 'ready') { el.textContent = job.status === 'paused' ? 'Download paused while you watch (' + Dl.pct(job) + '%)' : 'Also downloading: ' + Dl.pct(job) + '%'; el.style.display = 'inline-block'; } else el.style.display = 'none';
     });
@@ -708,6 +713,72 @@ var Player = (function () {
       Views.toast(r.note === 'in_sync' ? 'Subtitles were already in sync' : r.note === 'drift' ? 'Fixed subtitle timing drift (frame rate) and moved them ' + (r.offsetMs >= 0 ? 'later' : 'earlier') + ' by ' + Math.abs(sec) + ' s' : 'Subtitles moved ' + (r.offsetMs >= 0 ? 'later' : 'earlier') + ' by ' + Math.abs(sec) + ' s', 5000);
     }).catch(function (e) { if (S === sess) S.syncing = false; Views.toast((e.code === 'low_confidence' || e.code === 'inconsistent' ? e.message + ' Use earlier/later to adjust by hand, or try another subtitle.' : e.message), 7000); });
   }
+  /* ---- the whole film: the download queue reads the file from the start to the end into the cache; the film being watched always goes first ---- */
+  function downloadWhole() {
+    var st = S.streams[S.idx], i = S.info || {}, id = String(i.videoId || i.id || '').split(':')[0];
+    if (!st || !st.infoHash || st._direct) { Views.toast('This source cannot be downloaded ahead', 3000); return; }
+    if (S.fullJob && S.fullJob.status !== 'failed' && S.fullJob.status !== 'cancelled') { openQueue(); return; }
+    if (!/^tt\d{5,12}$/.test(id)) { Views.toast('This title cannot be downloaded ahead', 3000); return; }
+    var sess = S;
+    Dl.add({ imdb: id, type: i.type === 'series' ? 'series' : 'movie', videoId: String(i.videoId || i.id), name: i.title || '', sub: i.sub || '', poster: i.poster || '', infoHash: st.infoHash, fileIdx: st.fileIdx == null ? -1 : st.fileIdx, region: Tmdb.region(), playing: true }).then(function (r) {
+      if (S !== sess) return; S.fullJob = r.job || null; setDlOn(); Dl.refresh();
+      Views.toast(r.existing ? 'Already in the download queue' : 'Downloading the whole film. It goes first in the queue.', 4500);
+    }).catch(function (e) { Views.toast((e && e.message) || 'Could not start the download', 5000); });
+  }
+  function setDlOn() { var b = $('#bdl'); if (b) b.classList.toggle('busy', !!(S.fullJob && S.fullJob.status !== 'ready' && S.fullJob.status !== 'failed')); }
+  function qState(x) {
+    var p = x.size ? Math.min(100, Math.floor(x.bytes / x.size * 100)) : 0;
+    if (x.status === 'queued') return 'Waiting' + (x.playing ? ' (next, you are watching it)' : '');
+    if (x.status === 'paused') return 'Paused so the picture keeps playing (' + p + '%)';
+    return 'Downloading ' + p + '%' + (x.speed ? ' \u00b7 ' + Dl.fmtBytes(x.speed) + '/s' : '') + (x.size ? ' \u00b7 ' + Dl.fmtBytes(x.size) : '');
+  }
+  function openQueue() {
+    var sess = S, timer = null, ids = '';
+    function opts(q) { return q.length ? q.map(function (x, k) { return { label: (k + 1) + '. ' + (x.name || 'Download') + (x.sub ? ' ' + x.sub : '') + (x.playing ? '  \u25b6 watching' : ''), sub: qState(x), id: x.id, mine: x.mine }; }) : [{ label: 'Nothing is downloading or waiting', sub: 'Tap the download icon on the pill to download this film fully.', none: true }]; }
+    Backend.call('GET', '/api/downloads/queue', undefined, undefined, 10000).then(function (r) {
+      if (S !== sess) return; var q = r.queue || [], o = opts(q); ids = q.map(function (x) { return x.id; }).join(',');
+      Views.menu('Download queue \u2013 the film you watch goes first', o, function (it) {
+        clearInterval(timer);
+        if (!it.mine || it.none) return;
+        Views.menu(it.label, [{ label: 'Cancel this download', cancel: true }, { label: 'Keep it' }], function (c) { if (c.cancel) Dl.remove(it.id).then(function () { Views.toast('Download cancelled', 3000); }); }, 'Cancelling stops the download. What was already read stays in the cache.');
+      }, 'Updates by itself. Up to ' + (r.lanes || 2) + ' downloads run at once; waiting ones start in this order.');
+      timer = setInterval(function () {
+        var m = document.querySelector('.overlay .menu h3'); if (!m || S !== sess || m.textContent.indexOf('Download queue') !== 0) { clearInterval(timer); return; }
+        Backend.call('GET', '/api/downloads/queue', undefined, undefined, 8000).then(function (r2) {
+          var q2 = r2.queue || [], el = document.querySelectorAll('.overlay .menu .opt'); if (q2.map(function (x) { return x.id; }).join(',') !== ids || el.length !== q2.length) return;
+          q2.forEach(function (x, k) { var sm = el[k].querySelector('small'); if (sm) sm.textContent = qState(x); });
+        }).catch(function () {});
+      }, 2500);
+    }).catch(function () { Views.toast('Could not read the download queue', 4000); });
+  }
+  /* ---- audio tracks: English first, the others one tap away ---- */
+  function audioPref() { var p = Store.get('audio', null) || {}; return p.lang || 'eng'; }
+  function loadAudio(i, st) {
+    var sess = S; if (!st.infoHash || st._direct) return;
+    Backend.call('POST', '/api/audio', { infoHash: st.infoHash, fileIdx: st.fileIdx != null ? st.fileIdx : -1 }, undefined, 30000).then(function (r) {
+      if (S !== sess || !S.audio || S.audio.idx !== i || !r || !r.tracks) return;
+      var tr = r.tracks, a = S.audio; a.tracks = tr; if (tr.length < 2) return;
+      var b = $('#baud'); if (b) b.style.display = '';
+      var def = 0; tr.forEach(function (t) { if (t.def && !def) def = t.n; });
+      var want = -1, w = audioPref(), same = tr.filter(function (t) { return t.lang === w; });
+      if (same.length) { want = same[0].n; same.forEach(function (t) { if (t.def) want = t.n; }); }
+      if (want < 0) want = def;
+      var playing = S.hls ? 0 : def; a.cur = playing; a.lang = w;
+      if (want !== playing) { switchAudio(want, true); }
+    }).catch(function () {});
+  }
+  function switchAudio(n, auto) {                                   // restarts the picture on the chosen track, at the same place
+    var a = S.audio; if (!a || !a.tracks) return; var t = a.tracks[n] || {};
+    a.pick = n; a.cur = n; a.lang = t.lang || '';
+    S.failed = false; S.tried = {}; S.resumed = false; S.info.startMs = (S.v && S.v.currentTime * 1000) || S.info.startMs; S.why = '';
+    Views.toast((auto ? 'Audio: ' : 'Audio changed to ') + (t.name || 'track ' + (n + 1)), 3500);
+    start(S.idx, true, S.safe);
+  }
+  function pickAudio() {
+    var a = S.audio; if (!a || !a.tracks || a.tracks.length < 2) { Views.toast('This file has only one audio track', 3000); return; }
+    var opts = a.tracks.map(function (t) { return { label: t.name + (t.title ? ' \u00b7 ' + t.title : ''), sub: [t.codec, t.ch ? (t.ch > 2 ? (t.ch - 1) + '.1' : t.ch + '.0') : ''].filter(Boolean).join(' '), n: t.n, selected: t.n === a.cur }; });
+    Views.menu('Audio language', opts, function (o) { if (o.n !== a.cur) switchAudio(o.n, false); }, 'English plays first when the file has it. Changing the language restarts the picture at the same place.');
+  }
   function pickSubs() {
     var list = S.subs || [], pr = subPrefs(), r = Subs.rank(list, fileCtx(), pr, 10), best = r.best && r.best.sub, two = r.langs.length > 1;
     var opts = [{ label: 'Off', selected: !S.subOn }];
@@ -743,7 +814,7 @@ var Player = (function () {
     if ((a === 'back10' || a === 'fwd10') && holdOn) { holdOn = false; return; }      // the click that ends a screen hold is not another jump
     if ((a === 'back10' || a === 'fwd10') && rep && S.lastJump && Date.now() - S.lastJump < 1000) return;
     if (a === 'toggle') toggle(); else if (a === 'back10') seekBy(-10, rep); else if (a === 'fwd10') seekBy(10, rep);
-    else if (a === 'speed') pickSpeed(); else if (a === 'aspect') cycleAspect(); else if (a === 'async') pickAudioSync(); else if (a === 'subs') pickSubs(); else if (a === 'sources') pickSource();
+    else if (a === 'speed') pickSpeed(); else if (a === 'aspect') cycleAspect(); else if (a === 'async') pickAudioSync(); else if (a === 'subs') pickSubs(); else if (a === 'audio') pickAudio(); else if (a === 'dlfull') downloadWhole(); else if (a === 'queue') openQueue(); else if (a === 'sources') pickSource();
     showUi(true);
   });
   /* the bar's inner parts (buffer, position, knob) sit on top of it, so the pointer is usually over one of them: find the bar from any of them */

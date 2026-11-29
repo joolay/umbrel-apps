@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-joolztv
 category: media
 name: JoolzTV
-version: "1.18.6"
+version: "1.18.7"
 tagline: A glassy, Apple TV style front end for your streaming server, behind your JoolzApp account
 description: >-
   JoolzTV gives your TV, phone and computer a clean, glassy Apple TV style interface. It includes its own Stremio streaming server and replaces the old Stremio app.
@@ -26,6 +26,6 @@ icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-joolztv/i
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Fixed: the peers line showed only the peers sending data right now, so a slow start looked like 1 peer. It now shows connected, sending and known peers. Changed: the downloaded percentage moved into the Direct play pill; the buffering and torrent data panel uses the same glass as the dock and pills; the streaming server torrent limits (connections and download speed cap) are raised on start when they are lower, and read back; if nothing arrives after 45 seconds a notice suggests trying another source."
+releaseNotes: "New: files with several audio tracks now start on English when the file has it, and a language button on the playback dock (shown only when there is a choice) lists the tracks so you can pick another; the picture restarts at the same place. Fixed: a file that marked a foreign language as its default used to play in that language. New: a download queue panel (list icon in the Direct play pill) shows what is downloading or waiting and lets you cancel your own; the film you are watching always goes first in the queue; the download icon in the pill downloads the whole film instead of only the first 30 minutes."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps

@@ -277,11 +277,11 @@ var Api = (function () {
     return tr.length ? u + '?' + tr.join('&') : u;
   }
   function directUrl(s) { if (s.url) return s.url; if (!s.infoHash) return null; return server() + torrentPath(s); }
-  function hlsUrl(s, safe) {                                            // transcoding: the streaming server reads the file from itself, not through the sign-in
+  function hlsUrl(s, safe, aud) {                                            // transcoding: the streaming server reads the file from itself, not through the sign-in
     var src = s.url || (internal() + torrentPath(s)), c = safe ? {} : caps();
     var video = ['h264'].concat(c.hevc && !c.tv ? ['hevc'] : []), audio = ['aac'].concat(c.ac3 ? ['ac3'] : []).concat(c.eac3 ? ['eac3'] : []);
     var id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    return server() + '/hlsv2/' + id + '/master.m3u8?mediaURL=' + encodeURIComponent(src) + '&videoCodecs=' + video.join(',') + '&audioCodecs=' + audio.join(',') + '&maxAudioChannels=' + ((safe || c.tv) ? 2 : 6);
+    return server() + '/hlsv2/' + id + '/master.m3u8?mediaURL=' + encodeURIComponent(src) + '&videoCodecs=' + video.join(',') + '&audioCodecs=' + audio.join(',') + '&maxAudioChannels=' + ((safe || c.tv) ? 2 : 6) + (aud && aud.n >= 0 ? '&audioOrd=' + aud.n + (aud.lang ? '&audioLang=' + aud.lang : '') : '');
   }
   function statsUrl(s) { return s.infoHash ? server() + '/' + s.infoHash + '/' + (s.fileIdx != null ? s.fileIdx : -1) + '/stats.json' : null; }
   function opensubHashUrl(s) { return s.infoHash ? server() + '/opensubHash?videoUrl=' + encodeURIComponent(internal() + '/' + s.infoHash + '/' + (s.fileIdx != null ? s.fileIdx : -1)) : null; }
