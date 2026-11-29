@@ -59,6 +59,21 @@ function makeKeeper({ dir, docker, api = httpApi, now = Date.now, selfId = '', l
     if (ids.length !== 1) throw new Error(ids.length ? 'more than one TSDProxy container found' : 'TSDProxy container not found');
     return docker('GET', '/containers/' + ids[0].Id + '/json');
   }
+  // Apps published straight to their container (Portal Admin change 014 writes http://<container>:<port> targets, e.g. OpenClaw's gateway, to skip Umbrel's login proxy):
+  // TSDProxy must share a Docker network with that container. Joined only for containers named in joolz-published.yaml, and re-joined every tick because Umbrel recreates the app's network on update.
+  async function joinPublished(info) {
+    let txt = ''; try { txt = fs.readFileSync(path.join(dir, 'joolz-published.yaml'), 'utf8'); } catch { return []; }
+    const names = [...new Set([...txt.matchAll(/http:\/\/([a-z0-9][a-z0-9_.-]*):\d+/gi)].map((m) => m[1]).filter((n) => n !== 'host.docker.internal'))];
+    const mine = (info.NetworkSettings && info.NetworkSettings.Networks) || {}, joined = [];
+    for (const n of names) {
+      let c; try { c = await docker('GET', '/containers/' + encodeURIComponent(n) + '/json'); } catch { continue; }
+      for (const net of Object.keys((c.NetworkSettings && c.NetworkSettings.Networks) || {}).filter((x) => !/^(host|none|bridge)$/.test(x))) {
+        if (mine[net]) continue;
+        try { await docker('POST', '/networks/' + encodeURIComponent(net) + '/connect', { Container: info.Id }); joined.push(net); log('[tsdproxy] joined network ' + net + ' to reach ' + n); } catch { /* already connected or gone */ }
+      }
+    }
+    return joined;
+  }
   async function ensureKey() {
     let yaml; try { yaml = fs.readFileSync(p('yaml'), 'utf8'); } catch { return { key: '', note: "TSDProxy's settings file is not visible here" }; }
     if (hasKeyLine(yaml)) return { key: keyFromYaml(yaml, dir) };
@@ -142,6 +157,7 @@ function makeKeeper({ dir, docker, api = httpApi, now = Date.now, selfId = '', l
       const info = await find();
       const key = await ensureKey();
       if (key.installed) { await docker('POST', '/containers/' + info.Id + '/restart?t=10'); S.restartedForKey = t; log('[tsdproxy] API key added, TSDProxy restarted'); }
+      try { const j = await joinPublished(info); if (j.length) out.joined = j; } catch { /* retried next tick */ }
       out.api = { keyReady: !!key.key, note: key.note || '' };
       const imgId = info.Image;
       out.container = { name: info.Name.replace(/^\//, ''), image: info.Config.Image, imageId: String(imgId || '').slice(7, 19), running: !!(info.State && info.State.Running), startedAt: info.State && info.State.StartedAt };

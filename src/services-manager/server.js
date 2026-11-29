@@ -481,6 +481,9 @@ if (require.main === module) {
   // Same for OpenClaw (Umbrel store app, container openclaw_gateway_1): Portal Admin's change 016 leaves <tsdproxy config>/restart-openclaw after it sets OpenClaw's secure address.
   const watchOc = require('./restart-request').makeWatcher({ dir: process.env.TSDPROXY_CONFIG_DIR || '/tsdproxy-config', docker, log: (m) => console.error(m), marker: 'restart-openclaw', service: 'gateway', image: /openclaw/i, name: 'OpenClaw' });
   setInterval(watchOc, 5000).unref();
+  // Removes the old standalone caddy "app-proxy" leftover once (see leftover.js; nothing else is ever removed).
+  const tidy = require('./leftover').makeTidy({ docker, log: (m) => console.error(m) });
+  tidy().catch(() => {}); setInterval(() => tidy().catch(() => {}), 60000).unref();
   // TSDProxy keeper: API key, pause/resume for Port Master, version and updates (see tsdproxy.js). Reports in tsdproxy-status.json in the same folder.
   const keeper = require('./tsdproxy').makeKeeper({ dir: process.env.TSDPROXY_CONFIG_DIR || '/tsdproxy-config', docker, selfId: SELF_ID, log: (m) => console.error(m) });
   setInterval(() => keeper.tick().catch((e) => console.error('[tsdproxy] ' + e.message)), 15000).unref();
