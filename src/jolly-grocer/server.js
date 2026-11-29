@@ -17,6 +17,7 @@ const REQUIRE_ACCOUNTS = /^(1|true|yes)$/i.test(process.env.REQUIRE_ACCOUNTS || 
 const MAX_BODY = 15 * 1024 * 1024;
 const AI_FILE = path.join(DATA_DIR, "ai-config.json");
 fs.mkdirSync(USERS_DIR, { recursive: true });
+const quick = require("./quick-server")({ pb, dataDir: DATA_DIR });   // PIN / pattern sign-in on a device that signed in before
 
 /* ---------- who may open the app ---------- */
 function gateOf(u) {
@@ -61,6 +62,15 @@ function verifyFresh(t, prev) {
   if (checking.has(t)) return checking.get(t);
   const p = (async () => {
     try {
+      const qs = quick.parse(t);           // a session made by Quick Access (PIN or pattern), not a PocketBase token
+      if (qs) {
+        const u = await pb.getUser(qs.id);
+        if (!u || quick.stale(u, qs)) { const n = { user: null, at: Date.now() }; tokenCache.set(t, n); return n; }
+        await withGuard(u);
+        activity.touch(u.id);
+        const e = { user: u, at: Date.now(), fresh: t, renewedAt: prev && prev.renewedAt || 0 };
+        tokenCache.set(t, e); return e;
+      }
       const j = await pb.verifyToken(t);
       await withGuard(j.record);
       activity.touch(j.record.id);
@@ -113,6 +123,13 @@ async function accountRoutes(req, res, p) {
     const body = req.method === "GET" ? {} : JSON.parse((await readBody(req)).toString() || "{}");
     // One JoolzApp sign-up page (in Portal Admin) for every app. Nothing is created here.
     if (p === "/api/account/register") return send(res, 410, { code: "signup_moved", message: "Create your JoolzApp account on the JoolzApp sign-up page (Portal Admin).", portalUrl: await pb.portalUrl().catch(() => "") }), true;
+    if (p === "/api/account/login" && req.method === "POST" && body.quick && typeof body.quick === "object") {
+      if (throttled(req, "quick", 40, 600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again in a few minutes." }), true;
+      let rec; try { rec = await quick.login(body.quick); } catch (e) { if (e && [401, 423, 429, 503, 504].includes(e.status)) return send(res, e.status, { code: "bad_login", message: e.message }), true; throw e; }
+      const token = quick.mint(rec.id); setSessionCookie(req, res, token, true); send(res, 200, { token, user: publicUser(await withGuard(rec)) });
+      return true;
+    }
+    if (p === "/api/account/quick" || p.startsWith("/api/account/quick/")) { const u = await currentUser(req, true); if (await quick.handle(req, res, p, u, body, send)) return true; }
     if (p === "/api/account/login" && req.method === "POST") {
       if (throttled(req, "login", 10, 600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again in a few minutes." }), true;
       try { const j = await pb.login(String(body.email || "").trim().toLowerCase(), String(body.password || "")); setSessionCookie(req, res, j.token, !!body.remember); send(res, 200, { token: j.token, user: publicUser(await withGuard(j.record)) }); }
