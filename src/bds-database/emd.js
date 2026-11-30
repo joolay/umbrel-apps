@@ -77,5 +77,53 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
       return { ok, ms: Date.now() - t0, message: ok ? "Signed in to eMD from the Umbrel." : "eMD answered " + res.status + "." };
     });
   }
-  return { publicSettings, setSettings, clearSettings, search, test, parse };
+  // The medical aid list eMD's own quick patient form offers (about 1,200 schemes and plans). Read-only; the option value is exactly what eMD's save expects.
+  let schemeCache = null, schemeAt = 0;
+  const unent = v => String(v).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/g, " ");
+  async function schemes(doctorId) {
+    if (schemeCache && Date.now() - schemeAt < 6 * 3600e3) return schemeCache;
+    if (!/^[0-9A-Fa-f]{20,40}$/.test(String(doctorId || ""))) throw fail(409, "Reload the calendar first, then try again.");
+    return run(async () => {
+      const c = load(); if (!c.username || !c.password) throw fail(409, "eMD is not connected yet. An admin can add the login in Settings.");
+      if (!loggedAt || Date.now() - loggedAt > 25 * 60e3) await login();
+      const url = baseOf(c) + DB + "/(LoadData)?OpenAgent&WF_Params=" + encodeURIComponent("drID=" + doctorId + " $$ doctorname=x $$ firstname=x $$ lastname=x $$ startDT=2026-01-01 09:00 $$ endDT=2026-01-01 09:15 $$ ") + "&lookuptype=LoadInclusivePatientLightMean&lookupkey=MEANCalPatForm&shortname=&" + encodeURIComponent(new Date().toString());
+      const res = await req(url, { timeout: 40000 }), t = res.status < 300 ? await res.text() : "", sel = /<select[^>]*id="selMA"[\s\S]*?<\/select>/i.exec(t);
+      if (!sel) throw fail(502, "eMD did not send its medical aid list.");
+      const out = []; const re = /<option[^>]*value="([^"]*)"[^>]*>([\s\S]*?)<\/option>/gi; let m;
+      while ((m = re.exec(sel[0]))) { const v = unent(m[1]).trim(), lab = unent(m[2].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim(); if (v && v !== "Private" && lab) out.push({ v, t: lab }); }
+      if (out.length < 10) throw fail(502, "eMD's medical aid list looked incomplete. Nothing was saved.");
+      schemeCache = out; schemeAt = Date.now(); return out;
+    });
+  }
+  // A new patient, saved the way eMD's own calendar quick form saves one (recorded 30/11/2026): the form fields are posted as a short "DASshorty" document, then eMD's create-patient agent is called with that document's ID.
+  const clean = (v, n) => String(v == null ? "" : v).replace(/\$[~|]\$/g, " ").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
+  async function createPatient(p, doctorLabel, startWall, endWall, doctorId) {
+    const nameRe = /^[A-Za-z\s]+$/, first = clean(p.first, 60), last = clean(p.last, 60), id = clean(p.id, 20), cell = clean(p.cell, 20), email = clean(p.email, 120), gen = p.gender === "Male" || p.gender === "Female" ? p.gender : "";
+    if (!first || !last) throw fail(400, "Enter the patient's first name and surname.");
+    if (!nameRe.test(first) || !nameRe.test(last)) throw fail(400, "eMD only accepts letters and spaces in a patient's name.");
+    if (id && !/^[0-9A-Za-z]{5,20}$/.test(id)) throw fail(400, "That ID number does not look right.");
+    if (!gen) throw fail(400, "Pick the patient's gender.");
+    if (cell && !/^[0-9+ ]{7,20}$/.test(cell)) throw fail(400, "That cell number does not look right.");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, "That email address does not look right.");
+    if (!doctorLabel) throw fail(409, "Reload the calendar first, then try again.");
+    const scheme = clean(p.scheme, 200), maNo = clean(p.maNumber, 30);
+    if (scheme) {
+      if (!(await schemes(doctorId)).some(x => x.v === scheme)) throw fail(400, "Pick the medical aid from eMD's list.");
+      if (!/^[0-9A-Za-z][0-9A-Za-z\- ]{2,29}$/.test(maNo)) throw fail(400, "Enter the medical aid membership number (eMD needs it with a scheme).");
+    }
+    const pairs = [["MEANCalStartDate", startWall || ""], ["MEANCalEndDate", endWall || ""], ["patNameFirst", first], ["patNameMiddle", ""], ["patNameLast", last], ["patNickName", ""], ["patMaidenName", ""], ["patIDNumber", id], ["patDoctor", clean(doctorLabel, 160)], ["selMA", scheme || "Private"], ["MANumber", scheme ? maNo : ""], ["patDependantCode", "00"], ["selGen", gen], ["patAccountNo", ""], ["patCellTel", cell], ["patEmail", email], ["patDepDependantCode", "01"]];
+    const data = pairs.map(([k, v]) => k + " $~$ " + v).join(" $|$ ") + " $|$ ";
+    return run(async () => {
+      const c = load(); if (!c.username || !c.password) throw fail(409, "eMD is not connected yet. An admin can add the login in Settings.");
+      if (!loggedAt || Date.now() - loggedAt > 25 * 60e3) await login();
+      const post = await req(baseOf(c) + DB + "/api/data/documents?form=DASshorty&multipart=false", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ LongTextBody: { contentType: "text/plain", data, type: "richtext" } }) });
+      const loc = post.headers.get("location") || "", unid = loc.split("/").pop();
+      if (post.status !== 201 || !/^[0-9A-Fa-f]{32}$/.test(unid)) throw fail(502, "eMD did not accept the new patient form (" + post.status + "). Nothing was saved.");
+      const url = baseOf(c) + DB + "/(LoadData)?OpenAgent&WF_Params=" + encodeURIComponent("CRUD=create $$ PATUNID= $$ WindowWidth=689 $$ GridContainer=SaveInclusiveLightPatResp $$ userLNFull=" + c.username + "/Doctor/eMD $$ ") + "&lookuptype=LoadInclusivePatientMain&lookupkey=" + unid + "&shortname=&" + encodeURIComponent(new Date().toString());
+      const res = await req(url, { timeout: 40000 }), t = res.status < 300 ? await res.text() : "";
+      if (!/Patient record saved/i.test(t)) throw fail(502, "eMD did not confirm saving the patient. Check eMD before trying again, so the patient is not entered twice.");
+      cache.clear(); return { ok: true };
+    });
+  }
+  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes };
 };

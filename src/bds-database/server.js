@@ -102,14 +102,14 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 /* Who may do what. Admin always has everything. For Assistant and Receptionist the admin ticks features in Settings > Access (saved in <data>/access.json);
    until then these defaults apply. A write permission always needs its read permission. */
 const FEATURES = [
-  ["search", "Search and open patients"], ["calendar", "See the calendar"], ["visits", "See visit history"],
+  ["search", "Search and open patients"], ["calendar", "See the calendar"], ["calendar.book", "Accept or decline online bookings (texts the patient)"], ["calendar.new", "Make new appointments by clicking the calendar"], ["patients.create", "Create new patients in eMD (from a new appointment)"], ["visits", "See visit history"],
   ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"]
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
-const DEFAULTS = { assistant: KEYS.slice(), receptionist: ["search", "calendar", "img.read", "img.write"] };
+const DEFAULTS = { assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "patients.create"), receptionist: ["search", "calendar", "img.read", "img.write"] };
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
-function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); return KEYS.filter(k => set.has(k)); }
+function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
 function access() {
   try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); const up = l => (j.v >= 2 || !Array.isArray(l) || !l.includes("notes.write") ? l : l.concat(["chart.read", "chart.write"])); accessCache = { assistant: normalise(up(j.assistant)), receptionist: normalise(up(j.receptionist)) }; accessSig = sg; } }
   catch { accessCache = null; accessSig = ""; }
@@ -141,6 +141,23 @@ async function api(req, res, p, user, url) {
     return send(res, 200, { rows: rows.map(r => ({ ...r, ...(idInfo(r.id) || {}), local: local.has(r.unid) })) });
   }
   if (p === "/api/calendar" && m === "GET") { need(user, "calendar"); audit(user, "calendar"); const cr = await cal.events(url.searchParams.get("from") || "", url.searchParams.get("to") || ""); remember(cr.events.filter(x => x.unid).map(x => ({ unid: x.unid, name: x.title, id: x.id13, plan: x.plan, acc: x.acc, file: "" }))); return send(res, 200, { doctors: cr.doctors, events: cr.events.map(x => { const { id13, ...o } = x; return o; }), emdUrl: emd.publicSettings().base + "/emd/dr76/emdd7680a.nsf/cloud?OpenForm" }); }
+  if (p === "/api/medaids" && m === "GET") { need(user, "patients.create"); const l = await emd.schemes(url.searchParams.get("doctor") || ""); return send(res, 200, { schemes: l }); }
+  if (p === "/api/calendar/booking" && m === "POST") { need(user, "calendar.book"); const b = await J(); const r = await cal.respond(b.id, b.action); audit(user, "booking." + b.action, undefined, { event: String(b.id).slice(0, 60) }); return send(res, 200, r); }
+  if (p === "/api/calendar/appointment" && m === "POST") {
+    need(user, "calendar.new"); const b = await J(); let unid = String(b.unid || "").toUpperCase();
+    if (b.newPatient) {      // a patient eMD does not have yet: create them in eMD first (the same two steps eMD's own quick form takes), then book
+      need(user, "patients.create"); const np = b.newPatient, first = String(np.first || "").trim(), last = String(np.last || "").trim(), idn = String(np.id || "").trim();
+      const near = idn.length >= 6 ? await emd.search(idn) : [], same = near.find(r => String(r.id || "").replace(/\s/g, "") === idn.replace(/\s/g, ""));
+      if (same) throw Object.assign(new Error(same.name + " is already in eMD with that ID number. Pick them in the patient search instead."), { status: 409 });
+      const dl = cal.doctorLabel(String(b.doctorId || "")), when = (d, t, add) => { const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), +t.slice(0, 2), +t.slice(3, 5) + (add || 0))); return x.getUTCFullYear() + "-" + String(x.getUTCMonth() + 1).padStart(2, "0") + "-" + String(x.getUTCDate()).padStart(2, "0") + " " + String(x.getUTCHours()).padStart(2, "0") + ":" + String(x.getUTCMinutes()).padStart(2, "0"); };
+      await emd.createPatient(np, dl, when(String(b.date || ""), String(b.time || "00:00")), when(String(b.date || ""), String(b.time || "00:00"), Math.round(Number(b.minutes)) || 30), String(b.doctorId || ""));
+      audit(user, "patient.create");
+      const key = (last + " " + first).trim(), found = (await emd.search(idn.length >= 6 ? idn : key)).filter(r => { const nm = String(r.name || "").toLowerCase(); return nm.includes(first.toLowerCase()) && nm.includes(last.toLowerCase()) && (!idn || String(r.id || "").replace(/\s/g, "") === idn.replace(/\s/g, "")); });
+      if (found.length !== 1) throw Object.assign(new Error("The patient was saved in eMD, but I could not tell which record is new. Book the appointment in eMD, and do not add the patient again."), { status: 502 });
+      remember(found); unid = String(found[0].unid || "").toUpperCase();
+    }
+    const r = await cal.create({ ...b, unid }); audit(user, "appointment.new", unid, { when: String(b.date || "") + " " + String(b.time || "") }); return send(res, 200, r);
+  }
   if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })) }); }
   if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
     need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || ""));

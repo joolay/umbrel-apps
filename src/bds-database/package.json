@@ -1,6 +1,6 @@
 {
   "name": "bds-database",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "description": "BDS Database: live eMD patient look-up plus the clinical notes and imaging saved through the practice's own app.",
   "main": "server.js",
