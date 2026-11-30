@@ -102,15 +102,15 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 /* Who may do what. Admin always has everything. For Assistant and Receptionist the admin ticks features in Settings > Access (saved in <data>/access.json);
    until then these defaults apply. A write permission always needs its read permission. */
 const FEATURES = [
-  ["search", "Search and open patients"], ["queue", "See the visit queue"], ["calendar", "See the calendar"], ["calendar.book", "Accept or decline online bookings (texts the patient)"], ["calendar.new", "Make new appointments by clicking the calendar"], ["calendar.edit", "Cancel or move appointments (can text the patient)"], ["patients.create", "Create new patients in eMD (from a new appointment)"], ["visits", "See visit history"],
+  ["search", "Search and open patients"], ["queue", "See the visit queue"], ["calendar", "See the calendar"], ["calendar.book", "Accept or decline online bookings (texts the patient)"], ["calendar.new", "Make new appointments by clicking the calendar"], ["calendar.edit", "Cancel or move appointments (can text the patient)"], ["patients.create", "Create new patients in eMD (from a new appointment)"], ["visits", "See visit history"], ["benefits", "Check medical aid membership and benefits (asks the scheme)"],
   ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"]
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
 const autoMem = new Map();
-const DEFAULTS = { assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "calendar", "img.read", "img.write"] };
+const DEFAULTS = { assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "img.read", "img.write"] };
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
-function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("queue")) set.add("search"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
+function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("queue")) set.add("search"); if (set.has("benefits")) set.add("search"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
 function access() {
   try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); const up = l => (j.v >= 2 || !Array.isArray(l) || !l.includes("notes.write") ? l : l.concat(["chart.read", "chart.write"])); accessCache = { assistant: normalise(up(j.assistant)), receptionist: normalise(up(j.receptionist)) }; accessSig = sg; } }
   catch { accessCache = null; accessSig = ""; }
@@ -199,6 +199,13 @@ async function api(req, res, p, user, url) {
     const nr = can(user, "notes.read"), ir = can(user, "img.read"), keep = x => !x.deleted;
     audit(user, "view", pt.unid);
     return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, chart: can(user, "chart.read") ? store.chartOf(pt.unid).items.filter(keep).map(c => ({ ...c, edits: c.edits.length, canDelete: user.role === "admin" || c.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
+  }
+  mm = /^\/api\/patients\/([0-9A-F]{32})\/aid$/.exec(p);      // medical aid checks: who the aid is (GET), then membership validation / benefit check / Discovery savings check (POST, asks the scheme live)
+  if (mm && (m === "GET" || m === "POST")) {
+    need(user, "benefits"); if (!store.patient(mm[1])) return send(res, 404, { code: "not_found", message: "Open the patient from a search first." });
+    if (m === "GET") return send(res, 200, await emd.aid(mm[1], "info"));
+    const b = await J(), mode = String(b.action || ""); if (!["validate", "benefit", "savings"].includes(mode)) return send(res, 400, { code: "bad_request", message: "Unknown check." });
+    const r = await emd.aid(mm[1], mode, b.amount); audit(user, "aid." + mode, mm[1]); return send(res, 200, r);
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/visits$/.exec(p);
   if (mm && m === "GET") { need(user, "visits"); if (!store.patient(mm[1])) return send(res, 404, { code: "not_found", message: "Open the patient from a search first." }); audit(user, "visits.view", mm[1]); return send(res, 200, await visits.visits(mm[1])); }
