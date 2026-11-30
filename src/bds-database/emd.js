@@ -125,5 +125,52 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
       cache.clear(); return { ok: true };
     });
   }
-  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes };
+  // Auto Member (eMD's "New Patient Search From Scheme"): ask the medical scheme about a membership number and let eMD create the patient(s) it finds. Same agent calls eMD's own page makes (read from UIScripts.js 30/11/2026).
+  const decode = v => String(v).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  async function agent(params, type, key, timeout) {
+    return run(async () => {
+      const c = load(); if (!c.username || !c.password) throw fail(409, "eMD is not connected yet. An admin can add the login in Settings.");
+      for (let go = 0; go < 2; go++) {
+        if (!loggedAt || Date.now() - loggedAt > 25 * 60e3 || go) await login();
+        const url = baseOf(c) + DB + "/(LoadData)?OpenAgent&WF_Params=" + encodeURIComponent(params) + "&lookuptype=" + type + "&lookupkey=" + encodeURIComponent(key || "") + "&" + encodeURIComponent(new Date().toString());
+        const res = await req(url, { timeout: timeout || 40000 }), t = res.status < 300 ? await res.text() : ""; if (go === 0 && looksLikeLogin(res, t)) continue;
+        if (res.status >= 300) throw fail(502, "eMD answered " + res.status + ". Try again in a moment."); return t;
+      }
+    });
+  }
+  async function autoSchemes(q) {
+    q = clean(q, 60); if (q.length < 3) return [];
+    const t = await agent("AltMedAidView=True $$ ", "autoCompleteMedAid", q, 20000); let j; try { j = JSON.parse(t); } catch { return []; }
+    return (Array.isArray(j) ? j : []).slice(0, 30).map(x => ({ t: clean(x && x.maDisplay, 200), needId: !!x && x.maIDValidation === "Yes" })).filter(x => x.t);
+  }
+  function parseMembers(html) {
+    const out = [], re = /<input\b[^>]*>/gi; let m, last = null;
+    const parts = String(html).split(/(<input\b[^>]*>)/i);
+    for (let i = 0; i < parts.length; i++) {
+      const tag = parts[i]; if (!/^<input\b/i.test(tag) || !/name\s*=\s*["']?mvAutoCreateMemberItem/i.test(tag)) continue;
+      const v = /value\s*=\s*"([^"]*)"/i.exec(tag) || /value\s*=\s*'([^']*)'/i.exec(tag); if (!v) continue;
+      const label = decode((parts[i + 1] || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 200);
+      out.push({ v: decode(v[1]), label: label || "Member " + (out.length + 1) });
+    }
+    return out;
+  }
+  async function autoLookup(b, doctorLabel) {
+    const scheme = clean(b.scheme, 200), no = clean(b.maNumber, 30), idn = clean(b.idNumber, 20);
+    if (!scheme) throw fail(400, "Pick the medical aid."); if (!no && !idn) throw fail(400, "Enter the membership number (or the ID number for schemes that use it).");
+    if (no && !/^[0-9A-Za-z][0-9A-Za-z\- ]{1,29}$/.test(no)) throw fail(400, "That membership number does not look right."); if (idn && !/^\d{5,20}$/.test(idn)) throw fail(400, "That ID number does not look right.");
+    if (!doctorLabel) throw fail(409, "Reload the calendar first, then try again.");
+    const t = await agent("AutoMedAidNo=" + no + " $$ AutoIDNo=" + idn + " $$ AutoMedAid=" + scheme + " $$ AutoDoctor=" + clean(doctorLabel, 160) + " $$ getRequest=MemberValidationCreate $$ ", "MemberValidation", "", 60000);
+    let html = ""; for (const part of t.trim().split("$|$")) { const v = part.split("$~$"); if (v.length > 1 && /MemberValidationCreate/.test(v[0])) html = v.slice(1).join("$~$"); }
+    const members = parseMembers(html || t);
+    if (!members.length) return { members: [], message: decode((html || t).replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 400) || "The scheme did not return any members." };
+    return { members, message: "" };
+  }
+  async function autoCreate(values, startWall, endWall) {
+    if (!values.length || values.length > 12) throw fail(400, "Pick who to create.");
+    const t = await agent("createPatList=" + values.map(v => v + "$|$").join("") + " $$ destSource=MeanCalendarAutoMem $$ MEANCalstartdatetime=" + startWall + " $$ MEANCalenddatetime=" + endWall + " $$ ", "MemberValidationCreatePat", "", 90000);
+    for (const part of t.trim().split("$|$")) { const v = part.split("$~$"); if (v.length > 1 && /MEAN_AUTOMEMBER_PATIENT/.test(v[1])) { let j; try { j = JSON.parse(v[0]); } catch { continue; } const pl = j && j.payload || {}, ids = [].concat(pl.patunid || []), fn = [].concat(pl.firstname || []), ln = [].concat(pl.lastname || []);
+      const out = ids.map((u, i) => ({ unid: String(u).toUpperCase(), name: ((fn[i] || "") + " " + (ln[i] || "")).trim() })).filter(x => /^[0-9A-F]{32}$/.test(x.unid)); if (out.length) { cache.clear(); return out; } } }
+    throw fail(502, "eMD did not confirm creating the patient. Check eMD before trying again, so nobody is entered twice.");
+  }
+  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate };
 };

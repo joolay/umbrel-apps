@@ -106,6 +106,7 @@ const FEATURES = [
   ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"]
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
+const autoMem = new Map();
 const DEFAULTS = { assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "calendar", "img.read", "img.write"] };
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
@@ -145,8 +146,24 @@ async function api(req, res, p, user, url) {
   if (p === "/api/calendar/cancel" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.cancel(b.id, b); audit(user, "appointment.cancel", undefined, { event: String(b.id).slice(0, 60), texted: r.texted }); return send(res, 200, r); }
   if (p === "/api/calendar/move" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.move(b.id, b); audit(user, "appointment.move", undefined, { event: String(b.id).slice(0, 60), to: String(b.date || "") + " " + String(b.time || ""), texted: r.texted }); return send(res, 200, r); }
   if (p === "/api/calendar/booking" && m === "POST") { need(user, "calendar.book"); const b = await J(); const r = await cal.respond(b.id, b.action); audit(user, "booking." + b.action, undefined, { event: String(b.id).slice(0, 60) }); return send(res, 200, r); }
+  if (p === "/api/automember/schemes" && m === "GET") { need(user, "patients.create"); return send(res, 200, { schemes: await emd.autoSchemes(url.searchParams.get("q") || "") }); }
+  if (p === "/api/automember/lookup" && m === "POST") {      // ask the scheme: the members are kept here and the page only sends back which ones to create
+    need(user, "patients.create"); const b = await J(), r = await emd.autoLookup(b, cal.doctorLabel(String(b.doctorId || ""))), token = require("crypto").randomBytes(12).toString("hex");
+    for (const [k, v] of autoMem) if (Date.now() - v.t > 900e3) autoMem.delete(k); autoMem.set(token, { t: Date.now(), user: user.id || user.name || "", members: r.members });
+    audit(user, "automember.lookup"); return send(res, 200, { token, members: r.members.map((x, i) => ({ i, label: x.label })), message: r.message });
+  }
   if (p === "/api/calendar/appointment" && m === "POST") {
     need(user, "calendar.new"); const b = await J(); let unid = String(b.unid || "").toUpperCase();
+    if (b.auto) {      // patients found by the medical scheme (eMD's Auto Member): eMD creates them, the first one picked gets the appointment
+      need(user, "patients.create"); const a = autoMem.get(String(b.auto.token || "")); if (!a || a.user !== (user.id || user.name || "")) throw Object.assign(new Error("That scheme search has expired. Search again."), { status: 409 });
+      const picks = [...new Set((Array.isArray(b.auto.picks) ? b.auto.picks : []).map(Number))].filter(i => Number.isInteger(i) && a.members[i]); if (!picks.length) throw Object.assign(new Error("Tick who to create."), { status: 400 });
+      autoMem.delete(String(b.auto.token));
+      const wall = (d, t, add) => { const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), +t.slice(0, 2), +t.slice(3, 5) + (add || 0))); return x.getUTCFullYear() + "-" + String(x.getUTCMonth() + 1).padStart(2, "0") + "-" + String(x.getUTCDate()).padStart(2, "0") + " " + String(x.getUTCHours()).padStart(2, "0") + ":" + String(x.getUTCMinutes()).padStart(2, "0"); };
+      const w0 = wall(String(b.date || ""), String(b.time || "00:00")), w1 = wall(String(b.date || ""), String(b.time || "00:00"), Math.round(Number(b.minutes)) || 30), bookFor = picks.includes(Number(b.auto.bookFor)) ? Number(b.auto.bookFor) : picks[0], made = [];
+      try { for (const i of picks) made.push({ i, p: (await emd.autoCreate([a.members[i].v], w0, w1))[0] }); }      // one at a time, so it is certain which record belongs to which member
+      catch (e) { if (made.length) throw Object.assign(new Error("Created in eMD so far: " + made.map(x => x.p.name).join(", ") + ". Then it stopped (" + e.message + "). Find them in the patient search; do not create them again."), { status: e.status || 502 }); throw e; }
+      audit(user, "patient.create", undefined, { via: "scheme", count: made.length }); unid = made.find(x => x.i === bookFor).p.unid;
+    }
     if (b.newPatient) {      // a patient eMD does not have yet: create them in eMD first (the same two steps eMD's own quick form takes), then book
       need(user, "patients.create"); const np = b.newPatient, first = String(np.first || "").trim(), last = String(np.last || "").trim(), idn = String(np.id || "").trim();
       const near = idn.length >= 6 ? await emd.search(idn) : [], same = near.find(r => String(r.id || "").replace(/\s/g, "") === idn.replace(/\s/g, ""));
@@ -158,7 +175,8 @@ async function api(req, res, p, user, url) {
       if (found.length !== 1) throw Object.assign(new Error("The patient was saved in eMD, but I could not tell which record is new. Book the appointment in eMD, and do not add the patient again."), { status: 502 });
       remember(found); unid = String(found[0].unid || "").toUpperCase();
     }
-    const r = await cal.create({ ...b, unid }); audit(user, "appointment.new", unid, { when: String(b.date || "") + " " + String(b.time || "") }); return send(res, 200, r);
+    let r; try { r = await cal.create({ ...b, unid }); } catch (e) { if (b.auto) throw Object.assign(new Error("The patient was created in eMD, but the appointment was not saved (" + e.message + "). Find them in the patient search and book again; do not create them twice."), { status: e.status || 502 }); throw e; }
+    audit(user, "appointment.new", unid, { when: String(b.date || "") + " " + String(b.time || "") }); return send(res, 200, r);
   }
   if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })) }); }
   if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
