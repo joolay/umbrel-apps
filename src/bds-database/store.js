@@ -76,7 +76,42 @@ module.exports = function makeStore(dataDir) {
     wj(imgFile(unid), d); return i;
   }
   function imageFile(unid, id) { const i = findImg(imgOf(unid), id); return { item: i, path: path.join(dir(unid), "images", i.id + "." + i.ext) }; }
-  const bin = () => { const out = []; for (const p of listPatients()) { for (const n of notesOf(p.unid).notes) if (n.deleted) out.push({ kind: "note", unid: p.unid, patient: p.label.name, id: n.id, text: n.text.slice(0, 80), deleted: n.deleted }); for (const i of imgOf(p.unid).items) if (i.deleted) out.push({ kind: "image", unid: p.unid, patient: p.label.name, id: i.id, text: i.name, deleted: i.deleted }); } return out; };
 
-  return { upsertPatient, patient, listPatients, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, IMG_TYPES, MIME, UNID };
+  /* ---- odontogram: findings (what is in the mouth) and treatments (planned / done) per tooth (FDI) and surfaces. Own chart, saved here only, never written to eMD. ---- */
+  const chartFile = u => path.join(dir(u), "chart.json");
+  const chartOf = u => rj(chartFile(u), { items: [] });
+  const TEETH = new Set([].concat(...[[11,18],[21,28],[31,38],[41,48],[51,55],[61,65],[71,75],[81,85]].map(([a,b]) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i)))));
+  const CONDITIONS = ["Caries", "Filling", "Crown", "Bridge", "Root canal", "Implant", "Missing", "Extracted", "Fracture", "Sealant", "Veneer", "Wear / erosion", "Mobility", "Impacted", "Other"];
+  const STATUS = ["existing", "planned", "done"];
+  const SURF = /^[MDOIBL]{0,5}$/;
+  function chartFields(o, base) {
+    const tooth = o.tooth == null ? base && base.tooth : String(o.tooth); if (!TEETH.has(tooth)) throw fail(400, "Pick a tooth.");
+    const kind = (o.kind || (base && base.kind)) === "treatment" ? "treatment" : "finding";
+    let surfaces = o.surfaces == null ? (base ? base.surfaces : "") : String(o.surfaces).toUpperCase(); if (!SURF.test(surfaces)) throw fail(400, "Surfaces can only be M, D, O, I, B and L.");
+    surfaces = [...new Set(surfaces.split(""))].join("");
+    const label = clean(o.label == null ? base && base.label : o.label, 120); if (!label) throw fail(400, kind === "treatment" ? "Say what the treatment is." : "Pick what was found.");
+    let status = o.status == null ? base && base.status : o.status; if (!STATUS.includes(status)) status = kind === "treatment" ? "planned" : "existing";
+    if (kind === "finding") status = "existing"; else if (status === "existing") status = "planned";
+    const noteId = o.noteId == null ? base && base.noteId || "" : clean(o.noteId, 24);
+    return { tooth, kind, surfaces, label, status, note: clean(o.note == null ? base && base.note : o.note, 500), noteId: ID.test(noteId) ? noteId : "" };
+  }
+  function addChart(unid, user, o) {
+    if (!patient(unid)) throw fail(404, "Open the patient from a search first.");
+    const d = chartOf(unid), e = { id: nid(), ...chartFields(o), at: now(), ...who(user), edits: [], deleted: null }; d.items.push(e); wj(chartFile(unid), d); return e;
+  }
+  const findChart = (d, id) => { const e = ID.test(id) && d.items.find(x => x.id === id); if (!e) throw fail(404, "That chart entry was not found."); return e; };
+  function editChart(unid, user, id, o) {
+    const d = chartOf(unid), e = findChart(d, id); if (e.deleted) throw fail(409, "That entry is in the bin.");
+    const n = chartFields(o, e), keys = ["tooth", "kind", "surfaces", "label", "status", "note", "noteId"];
+    if (keys.some(k => n[k] !== e[k])) { e.edits.push({ at: e.editedAt || e.at, was: Object.fromEntries(keys.map(k => [k, e[k]])), ...(e.editedBy || who({ id: e.by, name: e.byName })) }); Object.assign(e, n); e.editedAt = now(); e.editedBy = who(user); wj(chartFile(unid), d); }
+    return e;
+  }
+  function binChart(unid, user, id, on) {
+    const d = chartOf(unid), e = findChart(d, id);
+    if (on) { if (user.role !== "admin" && e.by !== user.id) throw fail(403, "You can only delete entries you made."); e.deleted = { at: now(), ...who(user) }; } else e.deleted = null;
+    wj(chartFile(unid), d); return e;
+  }
+  const bin = () => { const out = []; for (const p of listPatients()) { for (const n of notesOf(p.unid).notes) if (n.deleted) out.push({ kind: "note", unid: p.unid, patient: p.label.name, id: n.id, text: n.text.slice(0, 80), deleted: n.deleted }); for (const i of imgOf(p.unid).items) if (i.deleted) out.push({ kind: "image", unid: p.unid, patient: p.label.name, id: i.id, text: i.name, deleted: i.deleted }); for (const c of chartOf(p.unid).items) if (c.deleted) out.push({ kind: "chart", unid: p.unid, patient: p.label.name, id: c.id, text: "Tooth " + c.tooth + " · " + c.label, deleted: c.deleted }); } return out; };
+
+  return { upsertPatient, patient, listPatients, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, CONDITIONS, IMG_TYPES, MIME, UNID };
 };

@@ -87,7 +87,24 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual((await call("POST", `/api/patients/${UNID}/notes`, { text: "x" }, T.assistant)).s, 403, "assistant lost notes");
     assert.strictEqual((await call("GET", `/api/patients/${UNID}/visits`, null, T.assistant)).s, 403);
     assert.strictEqual((await call("GET", "/api/info", null, T.admin)).j.me.perms.includes("settings"), true);
-    await call("PUT", "/api/access", { assistant: ["search", "calendar", "visits", "notes.read", "notes.write", "img.read", "img.write"], receptionist: ["search", "calendar", "img.read", "img.write"] }, T.admin);
+    await call("PUT", "/api/access", { assistant: ["search", "calendar", "visits", "notes.read", "notes.write", "img.read", "img.write", "chart.read", "chart.write"], receptionist: ["search", "calendar", "img.read", "img.write"] }, T.admin);
+  });
+  await ok("odontogram: findings and treatments, validation, history, bin, access", async () => {
+    const P = `/api/patients/${UNID}/chart`;
+    assert.strictEqual((await call("GET", `/api/patients/${UNID}`, null, T.rec)).j.chart, null);
+    assert.strictEqual((await call("POST", P, { tooth: "16", label: "Caries" }, T.rec)).s, 403);
+    assert.strictEqual((await call("POST", P, { tooth: "19", label: "Caries" }, T.assistant)).s, 400);
+    assert.strictEqual((await call("POST", P, { tooth: "16", surfaces: "XZ", label: "Caries" }, T.assistant)).s, 400);
+    const a = await call("POST", P, { tooth: "16", surfaces: "mod", label: "Caries", kind: "finding", status: "done" }, T.assistant); assert.strictEqual(a.s, 201); assert.strictEqual(a.j.entry.surfaces, "MOD"); assert.strictEqual(a.j.entry.status, "existing");
+    const b = await call("POST", P, { tooth: "16", surfaces: "MOD", label: "Composite filling", kind: "treatment", status: "planned" }, T.assistant); assert.strictEqual(b.j.entry.status, "planned");
+    assert.strictEqual((await call("PUT", `${P}/${b.j.entry.id}`, { status: "done" }, T.assistant)).j.entry.status, "done");
+    assert.strictEqual((await call("GET", `${P}/${b.j.entry.id}/history`, null, T.assistant)).j.edits.length, 1);
+    const g = await call("GET", `/api/patients/${UNID}`, null, T.assistant); assert.strictEqual(g.j.chart.length, 2);
+    assert.strictEqual((await call("DELETE", `${P}/${a.j.entry.id}`, null, T.assistant)).s, 200);
+    assert.strictEqual((await call("GET", `/api/patients/${UNID}`, null, T.assistant)).j.chart.length, 1);
+    assert.ok((await call("GET", "/api/bin", null, T.admin)).j.items.some(i => i.kind === "chart"));
+    assert.strictEqual((await call("POST", `${P}/${a.j.entry.id}/restore`, null, T.assistant)).s, 403);
+    assert.strictEqual((await call("POST", `${P}/${a.j.entry.id}/restore`, null, T.admin)).s, 200);
   });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

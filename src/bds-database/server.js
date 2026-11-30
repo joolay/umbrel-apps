@@ -103,19 +103,19 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
    until then these defaults apply. A write permission always needs its read permission. */
 const FEATURES = [
   ["search", "Search and open patients"], ["calendar", "See the calendar"], ["visits", "See visit history"],
-  ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"]
+  ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"]
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
 const DEFAULTS = { assistant: KEYS.slice(), receptionist: ["search", "calendar", "img.read", "img.write"] };
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
-function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); return KEYS.filter(k => set.has(k)); }
+function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); return KEYS.filter(k => set.has(k)); }
 function access() {
-  try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); accessCache = { assistant: normalise(j.assistant), receptionist: normalise(j.receptionist) }; accessSig = sg; } }
+  try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); const up = l => (j.v >= 2 || !Array.isArray(l) || !l.includes("notes.write") ? l : l.concat(["chart.read", "chart.write"])); accessCache = { assistant: normalise(up(j.assistant)), receptionist: normalise(up(j.receptionist)) }; accessSig = sg; } }
   catch { accessCache = null; accessSig = ""; }
   return accessCache || { assistant: DEFAULTS.assistant, receptionist: DEFAULTS.receptionist };
 }
-function saveAccess(b) { const a = { assistant: normalise(b && b.assistant), receptionist: normalise(b && b.receptionist) }; fs.mkdirSync(DATA_DIR, { recursive: true }); const t = ACCESS_FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(a)); fs.renameSync(t, ACCESS_FILE); accessCache = null; return access(); }
+function saveAccess(b) { const a = { v: 2, assistant: normalise(b && b.assistant), receptionist: normalise(b && b.receptionist) }; fs.mkdirSync(DATA_DIR, { recursive: true }); const t = ACCESS_FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(a)); fs.renameSync(t, ACCESS_FILE); accessCache = null; return access(); }
 const permsOf = role => (role === "admin" ? KEYS.concat(ADMIN_ONLY) : access()[role] || []);
 const can = (u, k) => permsOf(u.role).includes(k);
 const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };
@@ -128,7 +128,7 @@ const remember = rows => { const t = Date.now(); for (const r of rows) lastSeen.
 
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
-  if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, imageTypes: store.IMG_TYPES });
+  if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
   if (p === "/api/prefs" && m === "PUT") {
@@ -152,7 +152,7 @@ async function api(req, res, p, user, url) {
     need(user, "search"); const pt = store.patient(mm[1]); if (!pt) return send(res, 404, { code: "not_found", message: "No notes or images are saved for that patient yet." });
     const nr = can(user, "notes.read"), ir = can(user, "img.read"), keep = x => !x.deleted;
     audit(user, "view", pt.unid);
-    return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
+    return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, chart: can(user, "chart.read") ? store.chartOf(pt.unid).items.filter(keep).map(c => ({ ...c, edits: c.edits.length, canDelete: user.role === "admin" || c.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/visits$/.exec(p);
   if (mm && m === "GET") { need(user, "visits"); if (!store.patient(mm[1])) return send(res, 404, { code: "not_found", message: "Open the patient from a search first." }); audit(user, "visits.view", mm[1]); return send(res, 200, await visits.visits(mm[1])); }
@@ -164,6 +164,15 @@ async function api(req, res, p, user, url) {
     if (id && !sub && m === "DELETE") { need(user, "notes.write"); store.binNote(unid, user, id, true); audit(user, "note.bin", unid); return send(res, 200, { ok: true }); }
     if (id && sub === "history" && m === "GET") { need(user, "notes.read"); const n = store.notesOf(unid).notes.find(x => x.id === id); return n ? send(res, 200, { edits: n.edits }) : send(res, 404, { code: "not_found" }); }
     if (id && sub === "restore" && m === "POST") { need(user, "bin"); store.binNote(unid, user, id, false); audit(user, "note.restore", unid); return send(res, 200, { ok: true }); }
+  }
+  mm = /^\/api\/patients\/([0-9A-F]{32})\/chart(?:\/([\w-]+)(?:\/(history|restore))?)?$/.exec(p);
+  if (mm) {
+    const [, unid, id, sub] = mm;
+    if (!id && m === "POST") { need(user, "chart.write"); const e = store.addChart(unid, user, await J()); audit(user, "chart.add", unid); return send(res, 201, { entry: e }); }
+    if (id && !sub && m === "PUT") { need(user, "chart.write"); const e = store.editChart(unid, user, id, await J()); audit(user, "chart.edit", unid); return send(res, 200, { entry: e }); }
+    if (id && !sub && m === "DELETE") { need(user, "chart.write"); store.binChart(unid, user, id, true); audit(user, "chart.bin", unid); return send(res, 200, { ok: true }); }
+    if (id && sub === "history" && m === "GET") { need(user, "chart.read"); const e = store.chartOf(unid).items.find(x => x.id === id); return e ? send(res, 200, { edits: e.edits }) : send(res, 404, { code: "not_found" }); }
+    if (id && sub === "restore" && m === "POST") { need(user, "bin"); store.binChart(unid, user, id, false); audit(user, "chart.restore", unid); return send(res, 200, { ok: true }); }
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/imaging(?:\/([\w-]+)(?:\/(file|restore))?)?$/.exec(p);
   if (mm) {

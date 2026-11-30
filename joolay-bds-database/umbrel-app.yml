@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.2.0"
+version: "0.3.0"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Date of birth, age and gender (from the ID number). Read-only Calendar and Visits tab from eMD. Settings > Access: an admin ticks which features Assistants and Receptionists may use."
+releaseNotes: "New Odontogram tab: FDI chart (permanent, mixed, primary), findings and planned or done treatments per tooth and surface, linked to clinical notes, with edit history and bin. Two new rows in Settings > Access."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
