@@ -91,13 +91,14 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
 .now{position:absolute;left:0;right:0;border-top:2px solid #e5484d;z-index:2}.now::before{content:"";position:absolute;left:-4px;top:-5px;width:8px;height:8px;border-radius:50%;background:#e5484d}
 .ev{position:absolute;box-sizing:border-box;border:0;border-left:4px solid var(--dc,var(--accent));border-radius:8px;padding:2px 6px;text-align:left;font:inherit;font-size:.75rem;line-height:1.25;overflow:hidden;cursor:pointer;color:var(--text);background:color-mix(in srgb,var(--dc,var(--accent)) 20%,var(--bg));z-index:1}
 .ev b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ev small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ev.pd{border-left-color:#f5a524;background:color-mix(in srgb,#f5a524 22%,var(--bg))}.ev.nk{border-left-color:#e5484d;background:color-mix(in srgb,#e5484d 18%,var(--bg));text-decoration:line-through}
+.ev.pd{border-left-color:#7c5cd6;background:color-mix(in srgb,#7c5cd6 22%,var(--bg))}.ev.nk{border-left-color:#e5484d;background:color-mix(in srgb,#e5484d 18%,var(--bg));text-decoration:line-through}
+.ev.ar{border-left-color:#2f9e6b;background:color-mix(in srgb,#2f9e6b 24%,var(--bg))}
 .ev.bk{border-left-color:var(--muted);background:repeating-linear-gradient(135deg,var(--glass-strong) 0 6px,transparent 6px 12px);color:var(--muted)}
 .mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--glass-line);border-radius:16px;overflow:hidden;background:var(--glass)}
 .mh{padding:6px 4px;text-align:center;font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--glass-line)}
 .md{min-height:78px;padding:4px;border:0;border-right:1px solid var(--glass-line);border-bottom:1px solid var(--glass-line);background:none;font:inherit;color:var(--text);text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}.md:nth-child(7n+7){border-right:0}
 .md b{font-weight:500;font-size:.85rem}.md.other b{color:var(--muted);opacity:.6}.md.today{background:color-mix(in srgb,var(--warn) 14%,transparent)}.md.today b{color:var(--accent);font-weight:700}
-.mp{display:block;font-size:.66rem;line-height:1.3;padding:0 4px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:color-mix(in srgb,var(--accent) 20%,var(--bg))}.mp.pd{background:color-mix(in srgb,#f5a524 25%,var(--bg))}.mp.nk{background:color-mix(in srgb,#e5484d 20%,var(--bg))}.mp.bk{background:var(--glass-strong);color:var(--muted)}.kv{display:flex;gap:10px;justify-content:space-between;padding:6px 0;border-top:1px solid var(--glass-line);font-size:.9rem}.kv span{color:var(--muted)}.kv b{font-weight:600;text-align:right;word-break:break-word}.mv{display:inline-block;margin-right:4px;font-size:.62rem;line-height:1;padding:2px 3px;border-radius:99px;background:var(--ok);color:#fff}
+.mp{display:block;font-size:.66rem;line-height:1.3;padding:0 4px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:color-mix(in srgb,var(--accent) 20%,var(--bg))}.mp.pd{background:color-mix(in srgb,#7c5cd6 25%,var(--bg))}.mp.nk{background:color-mix(in srgb,#e5484d 20%,var(--bg))}.mp.ar{background:color-mix(in srgb,#2f9e6b 26%,var(--bg))}.mp.bk{background:var(--glass-strong);color:var(--muted)}.kv{display:flex;gap:10px;justify-content:space-between;padding:6px 0;border-top:1px solid var(--glass-line);font-size:.9rem}.kv span{color:var(--muted)}.kv b{font-weight:600;text-align:right;word-break:break-word}.mv{display:inline-block;margin-right:4px;font-size:.62rem;line-height:1;padding:2px 3px;border-radius:99px;background:var(--ok);color:#fff}
 .more{font-size:.66rem;color:var(--muted)}
 @media (max-width:600px){.md{min-height:62px}.mp{font-size:.6rem;padding:0 2px}}
 </style>
@@ -161,7 +162,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   }
   function loadCal() { var r = calRange(); S.cal.err = ""; S.cal.data = null; renderCal(); api("api/calendar?from=" + r[0] + "&to=" + r[1]).then(function (j) { S.cal.data = j; }).catch(function (e) { if (e.status === 401) return location.reload(); S.cal.err = e.message; }).then(function () { if (S.view === "calendar") renderCal(); }); }
   var mins = function (t) { return +t.slice(11, 13) * 60 + +t.slice(14, 16); };
-  function evClass(e) { return e.kind === "booking" ? "bk" : /not kept|cancel/i.test(e.status) ? "nk" : /submit|pending|request/i.test(e.status) ? "pd" : "ok"; }
+  function evClass(e) { return e.kind === "booking" ? "bk" : /arrived/i.test(e.status) ? "ar" : /not kept|cancel/i.test(e.status) ? "nk" : /submitted/i.test(e.status) ? "pd" : "ok"; }
   function docColor(c, name) { var l = (c.data.doctors || []).map(function (d) { return d.name; }), i = Math.max(0, l.indexOf(name)); return i; }
   function calTitle(c, r) {
     var d = parseIso(c.date);
@@ -226,7 +227,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
       var docs = c.data.doctors || [];
       if (docs.length > 1) h += '<div class="row docs">' + docs.map(function (x, i) { return '<span class="chip"><i class="dot d' + (i % 4) + '"></i>' + esc(x.name) + "</span>"; }).join("") + "</div>";
       h += c.mode === "month" ? monthHtml(c, r, byDay) : c.mode === "list" ? listHtml(c, days, byDay) : gridHtml(c, r, c.mode === "day" ? [c.date] : days.slice(0, 7), byDay);
-      h += '<div class="legend"><span><i style="background:var(--accent)"></i>Booked</span><span><i style="background:#f5a524"></i>Pending</span><span><i style="background:#e5484d"></i>Not kept</span><span><i style="background:var(--muted)"></i>Blocked time / booking</span></div>';
+      h += '<div class="legend"><span><i style="background:var(--accent)"></i>Accepted</span><span><i style="background:#2f9e6b"></i>Arrived</span><span><i style="background:#7c5cd6"></i>Submitted (claim sent)</span><span><i style="background:#e5484d"></i>Appointment Not Kept</span><span><i style="background:var(--muted)"></i>Blocked time / booking</span></div>';
       h += '<p class="hint">Read from eMD. To book or change an appointment, use eMD: <a href="' + esc(c.data.emdUrl) + '" target="_blank" rel="noopener">Open eMD</a> (then tap Calendar).</p>';
     }
     $("#main").innerHTML = h;
