@@ -9,7 +9,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
-const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR });
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({});
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -100,8 +100,8 @@ async function accountRoutes(req, res, p) {
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
 const PERMS = {
-  admin: ["search", "calendar", "notes.read", "notes.write", "img.read", "img.write", "settings", "bin"],
-  assistant: ["search", "calendar", "notes.read", "notes.write", "img.read", "img.write"],
+  admin: ["search", "calendar", "visits", "notes.read", "notes.write", "img.read", "img.write", "settings", "bin"],
+  assistant: ["search", "calendar", "visits", "notes.read", "notes.write", "img.read", "img.write"],
   receptionist: ["search", "calendar", "img.read", "img.write"]
 };
 const can = (u, k) => (PERMS[u.role] || []).includes(k);
@@ -139,6 +139,8 @@ async function api(req, res, p, user, url) {
     audit(user, "view", pt.unid);
     return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
   }
+  mm = /^\/api\/patients\/([0-9A-F]{32})\/visits$/.exec(p);
+  if (mm && m === "GET") { need(user, "visits"); if (!store.patient(mm[1])) return send(res, 404, { code: "not_found", message: "Open the patient from a search first." }); audit(user, "visits.view", mm[1]); return send(res, 200, await visits.visits(mm[1])); }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/notes(?:\/([\w-]+)(?:\/(history|restore))?)?$/.exec(p);
   if (mm) {
     const [, unid, id, sub] = mm;

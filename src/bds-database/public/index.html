@@ -159,8 +159,12 @@ textarea{width:100%;min-height:96px;font:inherit}
   /* ---------- patient ---------- */
   function renderPatient() {
     var j = S.pt, p = j.patient, h = '<div class="card ph"><h1>' + esc(p.label.name) + '</h1><p>' + esc([p.dob && "DOB " + p.dob + " (" + p.age + " years)", p.gender].filter(Boolean).join(" · ")) + '</p><p>' + esc([p.label.id && "ID " + p.label.id, p.label.plan, p.acc && "Acc " + p.acc].filter(Boolean).join(" · ")) + '</p></div>';
-    h += '<div class="tabs">' + (j.notes !== null ? '<button class="btn" data-act="tab" data-t="notes" aria-pressed="' + (S.tab === "notes") + '">Clinical notes</button>' : "") + '<button class="btn" data-act="tab" data-t="imaging" aria-pressed="' + (S.tab === "imaging") + '">Imaging</button></div>';
-    if (S.tab === "notes" && j.notes !== null) {
+    h += '<div class="tabs">' + (j.notes !== null ? '<button class="btn" data-act="tab" data-t="notes" aria-pressed="' + (S.tab === "notes") + '">Clinical notes</button>' : "") + (can("visits") ? '<button class="btn" data-act="tab" data-t="visits" aria-pressed="' + (S.tab === "visits") + '">Visits</button>' : "") + '<button class="btn" data-act="tab" data-t="imaging" aria-pressed="' + (S.tab === "imaging") + '">Imaging</button></div>';
+    if (S.tab === "visits" && can("visits")) {
+      h += S.visits === undefined || S.visitsFor !== p.unid ? '<p class="empty">Loading visits from eMD…</p>' : S.visitsErr ? '<div class="card ph"><p class="bad">' + esc(S.visitsErr) + '</p></div>' : S.visits.length ? S.visits.map(function (v) {
+        return '<div class="sec">' + esc(dmy(v.date)) + '</div><div class="card note">' + v.entries.map(function (e) { return '<p class="txt" style="margin:0 0 6px"><b>' + esc(e.code) + '</b> ' + esc(e.text) + '<span class="meta">' + (e.type ? '<span class="chip">' + esc(e.type) + "</span>" : "") + (e.icd ? "<span>ICD " + esc(e.icd) + "</span>" : "") + (e.doctor ? "<span>" + esc(e.doctor) + "</span>" : "") + "</span></p>"; }).join("") + "</div>";
+      }).join("") + '<p class="hint">Read from eMD. Billing and medical aid claims are handled in eMD.</p>' : '<p class="empty">eMD shows no visits for this patient.</p>';
+    } else if (S.tab === "notes" && j.notes !== null) {
       if (can("notes.write")) h += '<div class="card note"><textarea id="newnote" placeholder="Write a clinical note…" maxlength="20000"></textarea><div class="dl-actions"><button class="btn primary" data-act="addnote">Save note</button></div></div>';
       h += j.notes.length ? j.notes.slice().reverse().map(function (n) {
         return '<div class="card note"><p class="txt">' + esc(n.text) + '</p><div class="meta"><span>' + esc(n.byName) + " · " + fmt(n.at) + '</span>' + (n.edits ? '<button class="btn" data-act="hist" data-id="' + n.id + '">Edited ' + n.edits + "×</button>" : "") +
@@ -245,7 +249,7 @@ textarea{width:100%;min-height:96px;font:inherit}
     if (a === "cmode") { S.cal.mode = t.dataset.m; return loadCal(); }
     if (a === "calopen") { if (t.dataset.k !== "patient") return toast("This booking has no patient name in eMD's calendar."); S.view = "home"; S.q = t.dataset.t; S.rows = null; render(); return doSearch(S.q); }
     if (a === "caltest") { var rr = $("#calres"); rr.className = "hint"; rr.textContent = "Testing…"; var td = iso(new Date()); return api("api/calendar?from=" + td + "&to=" + td).then(function (j) { rr.className = "hint ok"; rr.textContent = "Calendar reachable: " + j.doctors.length + " doctor(s), " + j.events.length + " appointment(s) today."; }).catch(function (e) { rr.className = "hint bad"; rr.textContent = e.message; }); }
-    if (a === "tab") { S.tab = t.dataset.t; return render(); }
+    if (a === "tab") { S.tab = t.dataset.t; if (S.tab === "visits" && S.visitsFor !== S.pt.patient.unid) { var pu = S.pt.patient.unid; S.visits = undefined; S.visitsErr = ""; api("api/patients/" + pu + "/visits").then(function (j) { S.visits = j.visits; }).catch(function (e) { S.visitsErr = e.message; }).then(function () { S.visitsFor = pu; if (S.view === "patient") render(); }); } return render(); }
     if (a === "addnote") { var v = $("#newnote").value; if (!v.trim()) return toast("Write something first.", true); return api("api/patients/" + S.pt.patient.unid + "/notes", "POST", { text: v }).then(function () { toast("Note saved."); return refreshPatient(); }).catch(fail); }
     if (a === "editnote") return noteDialog(S.pt.notes.filter(function (n) { return n.id === id; })[0]);
     if (a === "hist") return histDialog(id);

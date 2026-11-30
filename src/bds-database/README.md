@@ -7,4 +7,5 @@ Patient details are **read live from eMD** (read-only search, never copied). Thi
 - eMD login: entered once in Settings (admin), stored only in `<data>/emd.json` (0600), never returned by the API. "Test eMD connection" signs in from the Umbrel.
 - Only the eMD patient *search* is requested; full patient records are never opened (that triggers eMD's benefit checks). Requests are one at a time, 0.8 s apart, searches cached 60 s.
 - Deletes only hide into a bin (admin restores). `<data>/audit.log` records who did what, never patient details.
+- Calendar (all roles) and Visits (admin and assistant only, it holds diagnoses) are read-only views of eMD services: `cal.js` (node.e-md.co.za:3011, no sign-in) and `visits.js` (:3031 timeline with a server-side read token). DOB, age and gender come from the SA ID number (`idinfo.js`).
 - Tests: `node test-server.js` (fake eMD, no real system contacted).
