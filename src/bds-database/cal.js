@@ -22,7 +22,7 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
   async function doctors() {
     if (docs && Date.now() - docsAt < 600e3) return docs; const c = cfg();
     const j = await get(hostOf(c) + "/api/doctors/doctorcal/" + encodeURIComponent(dbOf(c)), c);
-    docs = (Array.isArray(j) ? j : []).filter(d => d && /^[0-9A-Fa-f]{20,40}$/.test(String(d.refunid))).map(d => ({ id: String(d.refunid), name: String(d.dr_namefull || ((d.dr_title || "") + " " + (d.dr_surname || ""))).replace(/\s+/g, " ").trim(), title: String(d.dr_title || "").slice(0, 20), full: String(d.dr_namefull || "").slice(0, 80), slot: Number(d.prefs && d.prefs.dr_time_slot) || 30, remind: String((d.prefs && d.prefs.sms_reminder_val) || ""), surname: String(d.dr_surname || "").slice(0, 60) })); docsAt = Date.now(); return docs;
+    docs = (Array.isArray(j) ? j : []).filter(d => d && /^[0-9A-Fa-f]{20,40}$/.test(String(d.refunid))).map(d => ({ id: String(d.refunid), name: String(d.dr_namefull || ((d.dr_title || "") + " " + (d.dr_surname || ""))).replace(/\s+/g, " ").trim(), title: String(d.dr_title || "").slice(0, 20), full: String(d.dr_namefull || "").slice(0, 80), slot: Number(d.prefs && d.prefs.dr_time_slot) || 30, remind: String((d.prefs && d.prefs.sms_reminder_val) || ""), noCancelSms: !!(d.prefs && String(d.prefs.disable_cancellation_sms) === "1"), surname: String(d.dr_surname || "").slice(0, 60) })); docsAt = Date.now(); return docs;
   }
   const pad = n => (n < 10 ? "0" : "") + n;
   const wall = (iso, shiftH) => { const d = new Date(new Date(iso).getTime() + shiftH * 3600e3); return isNaN(d) ? "" : d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()) + "T" + pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()); };
@@ -66,6 +66,44 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
     if (!r.ok) throw fail(502, "eMD did not accept the answer (" + r.status + "). Nothing was changed here.");
     raw.delete(id); cache.clear(); return { ok: true, status: word };
   }
+  // Cancel or move an existing appointment the way eMD's own calendar does: the same entry is posted back (same form and id), cancelled ones marked Cancelled + deleted, moved ones with the new start/end.
+  async function fresh(id) {
+    id = String(id || ""); if (!/^[\w\-]{1,60}$/.test(id)) throw fail(400, "That appointment is not valid.");
+    const hit = raw.get(id); if (!hit) throw fail(409, "Reload the calendar first, then try again.");
+    const c = cfg(), d = (await doctors()).find(z => z.id === hit.doc) || {};
+    const s = new Date(Date.parse(hit.x.start) - 86400e3), e = new Date(Date.parse(hit.x.start) + 2 * 86400e3);
+    const j = await get(hostOf(c) + "/api/doctors/calevents/" + hit.doc + "?start=" + encodeURIComponent(s.toDateString()) + "&end=" + encodeURIComponent(e.toDateString()) + "&show_cancelled=true&ts=" + Date.now(), c);
+    const cur = (Array.isArray(j) ? j : []).find(z => z && String(z.id) === id);
+    if (!cur) throw fail(409, "This appointment is no longer in eMD. Reload the calendar.");
+    if (/^(cancelled|declined)$/i.test(String(cur.appointment_status || "")) || cur.deleted) throw fail(409, "This appointment was already cancelled. Reload the calendar.");
+    if (/^pending$/i.test(String(cur.appointment_status || ""))) throw fail(409, "This is an online booking request: accept or decline it instead.");
+    if (!/^[\w]{3,40}$/.test(String(cur.form || ""))) throw fail(502, "eMD sent an appointment in an unexpected shape.");
+    return { id, cur, c, d };
+  }
+  async function send(c, cur, id, out) {
+    let r; try { r = await doFetch(hostOf(c) + "/api/posts/calevents/" + encodeURIComponent(dbOf(c)) + "/" + encodeURIComponent(cur.form) + "/" + encodeURIComponent(id), { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" }, body: JSON.stringify(out) }); } catch { throw fail(502, "Could not reach the eMD calendar from the Umbrel."); }
+    if (!r.ok) throw fail(502, "eMD did not accept the change (" + r.status + "). Nothing was changed here.");
+    raw.delete(id); cache.clear();
+  }
+  async function cancel(id, b) {
+    const { cur, c, d } = await fresh(id); b = b || {}; id = String(id);
+    const w = wall(cur.start, shiftOf(c)), canSms = !!cur.sms_cell_num && !d.noCancelSms && !!b.sms;
+    const out = { ...cur, appointment_status: "Cancelled", deleted: new Date().toISOString(), sms_send_now: canSms, sms_msg: canSms ? "Your appointment with doctor " + (d.full || d.name) + " on " + w.slice(0, 10) + " " + w.slice(11, 16) + " was cancelled." : null };
+    await send(c, cur, id, out); return { ok: true, texted: canSms };
+  }
+  async function move(id, b) {
+    const { cur, c, d } = await fresh(id); b = b || {}; id = String(id);
+    const date = String(b.date || ""), time = String(b.time || ""); let mins = Math.round(Number(b.minutes));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw fail(400, "Pick a valid date and time.");
+    if (!Number.isFinite(mins)) mins = Math.round((Date.parse(cur.end) - Date.parse(cur.start)) / 60e3);
+    if (!Number.isFinite(mins) || mins < 5 || mins > 480) throw fail(400, "The length must be between 5 minutes and 8 hours.");
+    const [Y, M, D] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number), a = new Date(Date.UTC(Y, M - 1, D, h, mi) - shiftOf(c) * 3600e3);
+    if (isNaN(a) || h > 23 || mi > 59) throw fail(400, "Pick a valid date and time.");
+    const z = new Date(a.getTime() + mins * 60e3), h12 = h % 12 || 12, when = ord(D) + " " + MONF[M - 1] + " " + Y + " @ " + h12 + ":" + pad(mi) + ":00 " + (h < 12 ? "AM" : "PM"), canSms = !!cur.sms_cell_num && !!b.sms, why = String(b.reason || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60);
+    let msg = "Appointment rescheduled with: " + (d.full || d.name) + " on " + when; if (why) msg += ". Reason: " + why; if (msg.length >= 160) msg = msg.slice(0, 160);
+    const out = { ...cur, start: a.toISOString(), end: z.toISOString(), sms_send_now: canSms, sms_msg: msg };
+    await send(c, cur, id, out); return { ok: true, texted: canSms };
+  }
   // A new appointment, saved the way eMD's own calendar saves one: a "VisitNew" entry with id 0, posted to eMD's calendar service. The patient's contact details are read from eMD, never typed here.
   const MONF = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   async function create(b) {
@@ -89,5 +127,5 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
     cache.clear(); return { ok: true, name: out.patient_name };
   }
   const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
-  return { events, doctors, respond, create, doctorLabel };
+  return { events, doctors, respond, create, cancel, move, doctorLabel };
 };

@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.5.0"
+version: "0.5.1"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Calendar legend and icons now match eMD; an Online Bookings section appears when there are pending requests; and, with the new permissions, people can accept or decline online bookings (eMD texts the patient), make a new appointment by clicking a spot on the calendar, and add a brand-new patient to eMD (private or with a medical aid from eMD's list) while booking. Admins tick these in Settings > Access."
+releaseNotes: "Open an appointment to Reschedule it (new date, time and length) or Cancel it, with an optional SMS to the patient, the same as eMD does; a new permission in Settings > Access controls it. Before: Calendar legend and icons now match eMD; an Online Bookings section appears when there are pending requests; and, with the new permissions, people can accept or decline online bookings (eMD texts the patient), make a new appointment by clicking a spot on the calendar, and add a brand-new patient to eMD (private or with a medical aid from eMD's list) while booking. Admins tick these in Settings > Access."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
