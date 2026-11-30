@@ -62,5 +62,32 @@ const fake = http.createServer((req, res) => {
   });
   await ok("bad record IDs are refused", async () => { assert.strictEqual((await call("GET", "/api/patients/../../etc", null, T.admin)).s, 404); assert.strictEqual((await call("POST", "/api/patients/zz/notes", { text: "x" }, T.admin)).s, 404); });
   await ok("audit log has no patient details", async () => { const a = fs.readFileSync(path.join(process.env.DATA_DIR, "audit.log"), "utf8"); assert.ok(a.includes("note.add") && !a.includes("Sensitive") && !a.includes("8001015009087")); });
+  await ok("DOB and gender come from the SA ID", async () => { const i = require("./idinfo"); const x = i("8001015009087", new Date(2026, 10, 30)); assert.deepStrictEqual(x, { dob: "01/01/1980", age: 46, gender: "Male" }); assert.strictEqual(i("8001014009088", new Date(2026, 10, 30)).gender, "Female"); assert.strictEqual(i("1234567890123"), null); assert.strictEqual(i("AB123"), null); const r = await call("GET", "/api/search?q=test", null, T.rec); assert.strictEqual(r.j.rows[0].dob, "01/01/1980"); });
+  await ok("calendar: reads doctors and events, validates dates, applies the time shift", async () => {
+    assert.strictEqual((await call("GET", "/api/calendar?from=x&to=y", null, T.rec)).s, 400);
+    assert.strictEqual((await call("GET", "/api/calendar?from=2026-01-01&to=2026-12-31", null, T.rec)).s, 400);
+    assert.strictEqual((await call("GET", "/api/calendar?from=2026-12-04&to=2026-12-04")).s, 401);
+    const urls = [], fk = async u => { urls.push(u); return { ok: true, json: async () => (u.includes("doctorcal") ? [{ refunid: "D2A84A824CEF2BA842258B5E0", dr_namefull: "Dr Test" }] : [{ id: "1", start: "2026-12-04T08:00:00.000Z", end: "2026-12-04T08:45:00.000Z", title: "Appointment", appointment_status: "Accepted", entry_type: 1 }, { id: "2", start: "2026-12-05T08:00:00.000Z", end: "2026-12-05T09:00:00.000Z", title: "Out of range", entry_type: 0 }]) }; };
+    const cal = require("./cal")({ dataDir: process.env.DATA_DIR, fetchImpl: fk }), r = await cal.events("2026-12-04", "2026-12-04");
+    assert.strictEqual(r.events.length, 1); assert.strictEqual(r.events[0].start, "2026-12-04T08:00"); assert.strictEqual(r.events[0].kind, "booking"); assert.ok(urls.every(u => u.startsWith("https://node.e-md.co.za:3011/")));
+    fs.writeFileSync(path.join(process.env.DATA_DIR, "emd.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR, "emd.json"), "utf8")), calShift: 2 }));
+    const r2 = await require("./cal")({ dataDir: process.env.DATA_DIR, fetchImpl: fk }).events("2026-12-04", "2026-12-04"); assert.strictEqual(r2.events[0].start, "2026-12-04T10:00");
+  });
+  await ok("visits: receptionist refused, shaped from the timeline, token never returned", async () => {
+    const fk = async (u) => ({ ok: true, json: async () => (u.includes("/auth/token/") ? { token: "SECRETTOKEN", roles: "x" } : [{ date: "2025-Sep-9", entries: [{ enttype: "Claim", cdata: { description: "8101\nAcute pain" }, icd: "R52.0", patDr: "Dr Test", entbody: "x" }] }, { date: "2026-Feb-27", entries: [{ enttype: "Quote", cdata: { description: "Plain text" }, icd: "", patDr: "Dr Test" }] }]) });
+    const v = require("./visits")({ fetchImpl: fk }), r = await v.visits(UNID); assert.deepStrictEqual(r.visits.map(x => x.date), ["2026-02-27", "2025-09-09"]); assert.strictEqual(r.visits[1].entries[0].code, "8101"); assert.strictEqual(r.visits[1].entries[0].text, "Acute pain"); assert.ok(!JSON.stringify(r).includes("SECRET"));
+    assert.strictEqual((await call("GET", `/api/patients/${UNID}/visits`, null, T.rec)).s, 403);
+    assert.strictEqual((await call("GET", `/api/patients/${"C".repeat(32)}/visits`, null, T.assistant)).s, 404);
+  });
+  await ok("access checklist: admin changes who can do what, write needs read, admin keeps everything", async () => {
+    assert.strictEqual((await call("GET", "/api/access", null, T.assistant)).s, 403); assert.strictEqual((await call("PUT", "/api/access", { assistant: [] }, T.rec)).s, 403);
+    const before = await call("GET", `/api/patients/${UNID}`, null, T.rec); assert.strictEqual(before.j.notes, null);
+    const r = await call("PUT", "/api/access", { assistant: ["search", "img.read"], receptionist: ["search", "calendar", "notes.write", "img.read", "bogus"] }, T.admin); assert.deepStrictEqual(r.j.roles.receptionist, ["search", "calendar", "notes.read", "notes.write", "img.read"]);
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/notes`, { text: "front desk note" }, T.rec)).s, 201, "receptionist now writes notes");
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/notes`, { text: "x" }, T.assistant)).s, 403, "assistant lost notes");
+    assert.strictEqual((await call("GET", `/api/patients/${UNID}/visits`, null, T.assistant)).s, 403);
+    assert.strictEqual((await call("GET", "/api/info", null, T.admin)).j.me.perms.includes("settings"), true);
+    await call("PUT", "/api/access", { assistant: ["search", "calendar", "visits", "notes.read", "notes.write", "img.read", "img.write"], receptionist: ["search", "calendar", "img.read", "img.write"] }, T.admin);
+  });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
