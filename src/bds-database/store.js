@@ -7,7 +7,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const UNID = /^[0-9A-F]{32}$/, ID = /^[A-Za-z0-9_-]{12,24}$/;
 const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ").trim().slice(0, n);
 const MIME = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic", "image/heif": "heif", "application/pdf": "pdf" };
-const IMG_TYPES = ["X-ray (bitewing)", "X-ray (periapical)", "Panoramic (OPG)", "CBCT", "Intra-oral photo", "Extra-oral photo", "Scan", "Document", "Other"];
+const IMG_TYPES = ["X-ray (bitewing)", "X-ray (periapical)", "Panoramic (OPG)", "CBCT", "Intra-oral photo", "Extra-oral photo", "Scan", "Document", "ID document", "Medical aid card", "Headshot", "Other"];
 
 module.exports = function makeStore(dataDir) {
   const ROOT = path.join(dataDir, "patients"); fs.mkdirSync(ROOT, { recursive: true });
@@ -20,8 +20,13 @@ module.exports = function makeStore(dataDir) {
 
   function upsertPatient(row) {                    // row comes from a live eMD search done by the server, never from the browser
     const d = dir(row.unid), f = path.join(d, "patient.json"), cur = rj(f, null);
-    const p = { unid: row.unid, label: { name: clean(row.name, 120), id: clean(row.id, 40), plan: clean(row.plan, 80) }, acc: clean(row.acc, 30), file: clean(row.file, 30), createdAt: cur ? cur.createdAt : now(), updatedAt: now() };
+    const p = { unid: row.unid, label: { name: clean(row.name, 120), id: clean(row.id, 40), plan: clean(row.plan, 80) }, acc: clean(row.acc, 30), file: clean(row.file, 30), createdAt: cur ? cur.createdAt : now(), updatedAt: now() }; if (cur && cur.address) p.address = cur.address;      // kept when the patient is opened again
     wj(f, p); return p;
+  }
+  function setAddress(unid, a) {      // the address typed in New patient; eMD's quick form has no address, so it is kept here with the notes
+    const f = path.join(dir(unid), "patient.json"), cur = rj(f, null); if (!cur) return null;
+    const o = { street: clean(a && a.street, 120), suburb: clean(a && a.suburb, 80), city: clean(a && a.city, 80), code: clean(a && a.code, 10) };
+    if (o.street || o.suburb || o.city || o.code) { cur.address = o; wj(f, cur); } return cur;
   }
   const patient = unid => rj(path.join(dir(unid), "patient.json"), null);
   function listPatients(all) {
@@ -119,5 +124,5 @@ module.exports = function makeStore(dataDir) {
   }
   const bin = () => { const out = []; for (const p of listPatients(true)) { for (const n of notesOf(p.unid).notes) if (n.deleted) out.push({ kind: "note", unid: p.unid, patient: p.label.name, id: n.id, text: n.text.slice(0, 80), deleted: n.deleted }); for (const i of imgOf(p.unid).items) if (i.deleted) out.push({ kind: "image", unid: p.unid, patient: p.label.name, id: i.id, text: i.name, deleted: i.deleted }); for (const c of chartOf(p.unid).items) if (c.deleted) out.push({ kind: "chart", unid: p.unid, patient: p.label.name, id: c.id, text: "Tooth " + c.tooth + " · " + c.label, deleted: c.deleted }); } return out; };
 
-  return { upsertPatient, patient, listPatients, recentList, touchRecent, clearRecent, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, CONDITIONS, IMG_TYPES, MIME, UNID };
+  return { upsertPatient, setAddress, patient, listPatients, recentList, touchRecent, clearRecent, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, CONDITIONS, IMG_TYPES, MIME, UNID };
 };

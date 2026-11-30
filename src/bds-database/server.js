@@ -129,7 +129,7 @@ const remember = rows => { const t = Date.now(); for (const r of rows) lastSeen.
 
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
-  if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
+  if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
   if (p === "/api/prefs" && m === "PUT") {
@@ -156,7 +156,7 @@ async function api(req, res, p, user, url) {
   if (p === "/api/automember/lookup" && m === "POST") {      // ask the scheme: the members are kept here and the page only sends back which ones to create
     need(user, "patients.create"); const b = await J(), r = await emd.autoLookup(b, cal.doctorLabel(String(b.doctorId || ""))), token = require("crypto").randomBytes(12).toString("hex");
     for (const [k, v] of autoMem) if (Date.now() - v.t > 900e3) autoMem.delete(k); autoMem.set(token, { t: Date.now(), user: user.id || user.name || "", members: r.members });
-    audit(user, "automember.lookup"); return send(res, 200, { token, members: r.members.map((x, i) => ({ i, label: x.label })), message: r.message });
+    audit(user, "automember.lookup"); return send(res, 200, { token, members: r.members.map((x, i) => ({ i, label: x.label, dep: x.dep || "", first: x.first || "", last: x.last || "", gender: x.gender || "", id: x.id || "" })), message: r.message });
   }
   if (p === "/api/calendar/appointment" && m === "POST") {
     need(user, "calendar.new"); const b = await J(); let unid = String(b.unid || "").toUpperCase();
@@ -172,17 +172,17 @@ async function api(req, res, p, user, url) {
     }
     if (b.newPatient) {      // a patient eMD does not have yet: create them in eMD first (the same two steps eMD's own quick form takes), then book
       need(user, "patients.create"); const np = b.newPatient, first = String(np.first || "").trim(), last = String(np.last || "").trim(), idn = String(np.id || "").trim();
-      const near = idn.length >= 6 ? await emd.search(idn) : [], same = near.find(r => String(r.id || "").replace(/\s/g, "") === idn.replace(/\s/g, ""));
+      const isDob = np.idType === "dob" || /^\d{6}$/.test(idn), near = !isDob && idn.length >= 6 ? await emd.search(idn) : [], same = near.find(r => String(r.id || "").replace(/\s/g, "") === idn.replace(/\s/g, ""));
       if (same) throw Object.assign(new Error(same.name + " is already in eMD with that ID number. Pick them in the patient search instead."), { status: 409 });
       const dl = cal.doctorLabel(String(b.doctorId || "")), when = (d, t, add) => { const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), +t.slice(0, 2), +t.slice(3, 5) + (add || 0))); return x.getUTCFullYear() + "-" + String(x.getUTCMonth() + 1).padStart(2, "0") + "-" + String(x.getUTCDate()).padStart(2, "0") + " " + String(x.getUTCHours()).padStart(2, "0") + ":" + String(x.getUTCMinutes()).padStart(2, "0"); };
       await emd.createPatient(np, dl, when(String(b.date || ""), String(b.time || "00:00")), when(String(b.date || ""), String(b.time || "00:00"), Math.round(Number(b.minutes)) || 30), String(b.doctorId || ""));
       audit(user, "patient.create");
       const key = (last + " " + first).trim(), found = (await emd.search(idn.length >= 6 ? idn : key)).filter(r => { const nm = String(r.name || "").toLowerCase(); return nm.includes(first.toLowerCase()) && nm.includes(last.toLowerCase()) && (!idn || String(r.id || "").replace(/\s/g, "") === idn.replace(/\s/g, "")); });
       if (found.length !== 1) throw Object.assign(new Error("The patient was saved in eMD, but I could not tell which record is new. Book the appointment in eMD, and do not add the patient again."), { status: 502 });
-      remember(found); unid = String(found[0].unid || "").toUpperCase();
+      remember(found); unid = String(found[0].unid || "").toUpperCase(); try { store.upsertPatient(found[0]); store.setAddress(unid, np.address); } catch {}      // so the ID and medical aid card photos can be filed straight away
     }
     let r; try { r = await cal.create({ ...b, unid }); } catch (e) { if (b.auto) throw Object.assign(new Error("The patient was created in eMD, but the appointment was not saved (" + e.message + "). Find them in the patient search and book again; do not create them twice."), { status: e.status || 502 }); throw e; }
-    audit(user, "appointment.new", unid, { when: String(b.date || "") + " " + String(b.time || "") }); return send(res, 200, r);
+    audit(user, "appointment.new", unid, { when: String(b.date || "") + " " + String(b.time || "") }); return send(res, 200, { ...r, unid });
   }
   if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })), recent: store.recentList().map(x => ({ unid: x.unid, name: String(x.name || ""), id: String(x.id || ""), plan: String(x.plan || ""), at: Number(x.at) || 0, by: String(x.by || "") })) }); }
   if (p === "/api/recent/clear" && m === "POST") { need(user, "settings"); store.clearRecent(); audit(user, "recent.clear"); return send(res, 200, { ok: true }); }

@@ -16,6 +16,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
   const load = () => { try { return JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { return {}; } };
   const save = o => { const t = FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(o), { mode: 0o600 }); fs.renameSync(t, FILE); };
   const baseOf = c => String(c.base || DEFAULT_BASE).replace(/\/+$/, "");
+  const webUrl = () => baseOf(load()) + DB + "/cloud?OpenForm";      // the official eMD web app
   function publicSettings() { const c = load(); return { calShift: c.calShift === undefined || c.calShift === "" ? 2 : Number(c.calShift) || 0, base: baseOf(c), username: c.username || "", hasPassword: !!c.password, configured: !!(c.username && c.password) }; }
   function setSettings({ base, username, password, calShift }) {
     const c = load();
@@ -101,17 +102,19 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     const nameRe = /^[A-Za-z\s]+$/, first = clean(p.first, 60), last = clean(p.last, 60), id = clean(p.id, 20), cell = clean(p.cell, 20), email = clean(p.email, 120), gen = p.gender === "Male" || p.gender === "Female" ? p.gender : "";
     if (!first || !last) throw fail(400, "Enter the patient's first name and surname.");
     if (!nameRe.test(first) || !nameRe.test(last)) throw fail(400, "eMD only accepts letters and spaces in a patient's name.");
-    if (id && !/^[0-9A-Za-z]{5,20}$/.test(id)) throw fail(400, "That ID number does not look right.");
+    if (!id) throw fail(400, "Enter the ID number, the birthday or the passport number.");
+    if (!/^[0-9A-Za-z]{5,20}$/.test(id)) throw fail(400, "That ID number does not look right.");
+    if (/^\d{6}$/.test(id)) { const yy = +id.slice(0, 2), mm = +id.slice(2, 4), dd = +id.slice(4, 6), dt = new Date(Date.UTC(2000 + yy, mm - 1, dd)); if (mm < 1 || mm > 12 || dd < 1 || dt.getUTCMonth() !== mm - 1) throw fail(400, "That birthday does not look right."); }   // a birthday is kept as the first six digits of an ID: yymmdd
     if (!gen) throw fail(400, "Pick the patient's gender.");
     if (cell && !/^[0-9+ ]{7,20}$/.test(cell)) throw fail(400, "That cell number does not look right.");
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, "That email address does not look right.");
     if (!doctorLabel) throw fail(409, "Reload the calendar first, then try again.");
-    const scheme = clean(p.scheme, 200), maNo = clean(p.maNumber, 30);
+    const scheme = clean(p.scheme, 200), maNo = clean(p.maNumber, 30); const dep = scheme ? clean(p.depCode, 2) || "00" : "00"; if (!/^\d{2}$/.test(dep)) throw fail(400, "The dependant code is two digits (00 for the main member).");
     if (scheme) {
       if (!(await schemes(doctorId)).some(x => x.v === scheme)) throw fail(400, "Pick the medical aid from eMD's list.");
       if (!/^[0-9A-Za-z][0-9A-Za-z\- ]{2,29}$/.test(maNo)) throw fail(400, "Enter the medical aid membership number (eMD needs it with a scheme).");
     }
-    const pairs = [["MEANCalStartDate", startWall || ""], ["MEANCalEndDate", endWall || ""], ["patNameFirst", first], ["patNameMiddle", ""], ["patNameLast", last], ["patNickName", ""], ["patMaidenName", ""], ["patIDNumber", id], ["patDoctor", clean(doctorLabel, 160)], ["selMA", scheme || "Private"], ["MANumber", scheme ? maNo : ""], ["patDependantCode", "00"], ["selGen", gen], ["patAccountNo", ""], ["patCellTel", cell], ["patEmail", email], ["patDepDependantCode", "01"]];
+    const pairs = [["MEANCalStartDate", startWall || ""], ["MEANCalEndDate", endWall || ""], ["patNameFirst", first], ["patNameMiddle", ""], ["patNameLast", last], ["patNickName", ""], ["patMaidenName", ""], ["patIDNumber", id], ["patDoctor", clean(doctorLabel, 160)], ["selMA", scheme || "Private"], ["MANumber", scheme ? maNo : ""], ["patDependantCode", dep], ["selGen", gen], ["patAccountNo", ""], ["patCellTel", cell], ["patEmail", email], ["patDepDependantCode", "01"]];
     const data = pairs.map(([k, v]) => k + " $~$ " + v).join(" $|$ ") + " $|$ ";
     return run(async () => {
       const c = load(); if (!c.username || !c.password) throw fail(409, "eMD is not connected yet. An admin can add the login in Settings.");
@@ -150,7 +153,14 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
       const tag = parts[i]; if (!/^<input\b/i.test(tag) || !/name\s*=\s*["']?mvAutoCreateMemberItem/i.test(tag)) continue;
       const v = /value\s*=\s*"([^"]*)"/i.exec(tag) || /value\s*=\s*'([^']*)'/i.exec(tag); if (!v) continue;
       const label = decode((parts[i + 1] || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 200);
-      out.push({ v: decode(v[1]), label: label || "Member " + (out.length + 1) });
+      const o = { v: decode(v[1]), label: label || "Member " + (out.length + 1) };
+      // what the scheme sends for each member (format seen in a real answer 30/11/2026): "01 : AB ANNA BETH SMITH (Female) ID: 0000000000000"
+      const d = /^(\d{2})\s*:\s*(.+?)\s*\((Male|Female)\)\s*(?:ID:\s*([0-9A-Za-z]+))?/i.exec(label);
+      if (d) {
+        const t = d[2].split(/\s+/).filter(Boolean), ini = t.length > 2 && t[0].length <= 4 && t[0] === t.slice(1, -1).map(x => x[0]).join("").toUpperCase() ? 1 : 0, given = t.slice(ini, -1), last = t[t.length - 1];
+        Object.assign(o, { dep: d[1], first: given.join(" ").slice(0, 60), last: String(last || "").slice(0, 60), gender: /^f/i.test(d[3]) ? "Female" : "Male", id: d[4] || "" });
+      }
+      out.push(o);
     }
     return out;
   }
@@ -187,5 +197,5 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     return out;
   }
   async function queue() { return parseQueue(await agent("ACLUserRoles=$$WebClient; [v3 Rollout] $$ ", "LoadVisitQueue", "", 40000)); }
-  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue };
+  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl };
 };
