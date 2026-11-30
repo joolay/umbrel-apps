@@ -79,5 +79,15 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual((await call("GET", `/api/patients/${UNID}/visits`, null, T.rec)).s, 403);
     assert.strictEqual((await call("GET", `/api/patients/${"C".repeat(32)}/visits`, null, T.assistant)).s, 404);
   });
+  await ok("access checklist: admin changes who can do what, write needs read, admin keeps everything", async () => {
+    assert.strictEqual((await call("GET", "/api/access", null, T.assistant)).s, 403); assert.strictEqual((await call("PUT", "/api/access", { assistant: [] }, T.rec)).s, 403);
+    const before = await call("GET", `/api/patients/${UNID}`, null, T.rec); assert.strictEqual(before.j.notes, null);
+    const r = await call("PUT", "/api/access", { assistant: ["search", "img.read"], receptionist: ["search", "calendar", "notes.write", "img.read", "bogus"] }, T.admin); assert.deepStrictEqual(r.j.roles.receptionist, ["search", "calendar", "notes.read", "notes.write", "img.read"]);
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/notes`, { text: "front desk note" }, T.rec)).s, 201, "receptionist now writes notes");
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/notes`, { text: "x" }, T.assistant)).s, 403, "assistant lost notes");
+    assert.strictEqual((await call("GET", `/api/patients/${UNID}/visits`, null, T.assistant)).s, 403);
+    assert.strictEqual((await call("GET", "/api/info", null, T.admin)).j.me.perms.includes("settings"), true);
+    await call("PUT", "/api/access", { assistant: ["search", "calendar", "visits", "notes.read", "notes.write", "img.read", "img.write"], receptionist: ["search", "calendar", "img.read", "img.write"] }, T.admin);
+  });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

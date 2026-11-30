@@ -64,6 +64,7 @@ textarea{width:100%;min-height:96px;font:inherit}
 .im .th img{width:100%;height:100%;object-fit:cover}.im b{font-size:.85rem;display:block}.im small{color:var(--muted)}
 .view{max-width:min(96vw,900px)!important}.view img,.view iframe{width:100%;max-height:70vh;object-fit:contain;border:0;border-radius:10px;background:#000}.view iframe{height:70vh;background:#fff}
 .tm{font-weight:700;min-width:3.4rem;font-variant-numeric:tabular-nums}.tm small{display:block;font-weight:400;color:var(--muted)}.chip.bad{color:var(--danger)}
+table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table.acc td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--glass-line)}table.acc th:first-child,table.acc td:first-child{text-align:left;width:42%}table.acc input{width:20px;height:20px}
 .ok{color:var(--ok,#15803d)}.bad{color:var(--danger)}
 </style>
 </head>
@@ -215,10 +216,22 @@ textarea{width:100%;min-height:96px;font:inherit}
       h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>eMD connection</h2><p class="hint">Patient details are read live from eMD (read-only) and are not copied here. The login is stored only on this Umbrel and is never shown again.</p>' +
         '<form id="emdf"><label>eMD address<input type="url" name="base" value="' + esc(e.base) + '" autocapitalize="none"></label><label>Username<input type="text" name="username" autocomplete="off" autocapitalize="none" value="' + esc(e.username) + '"></label><label>Password' + (e.hasPassword ? " (saved, leave empty to keep)" : "") + '<input type="password" name="password" autocomplete="new-password"></label>' +
         '<label>Calendar time shift in hours (leave 0 unless appointment times look wrong)<input type="number" name="calShift" step="1" min="-12" max="12" value="' + esc(e.calShift || 0) + '"></label><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="emdtest">Test eMD connection</button><button class="btn" type="button" data-act="caltest">Test calendar</button>' + (e.hasPassword ? '<button class="btn" type="button" data-act="emdclear">Remove login</button>' : "") + '</div><p class="hint" id="emdres" style="margin-top:10px"></p><p class="hint" id="calres"></p></form></div>' +
+        '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Access</h2><p class="hint">Tick what each role may do. Admin always has everything. Changes apply the next time that person opens the app.</p><div id="accbox"><button class="btn" data-act="access">Show access settings</button></div></div>' +
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Bin</h2><p class="hint">Deleted notes and images wait here until an admin restores them.</p><div id="binbox"><button class="btn" data-act="bin">Show the bin</button></div></div>';
     }
     h += '<div class="card" style="padding:14px"><h2>Account</h2><p class="hint">Signed in as ' + esc(S.me.name || S.me.email) + " (" + esc(ROLE[S.me.role] || "") + ').</p><div class="row"><button class="btn" data-act="qa">Quick Access (PIN or pattern)</button><button class="btn" data-act="pwchange">Change password</button><button class="btn" data-act="out">Sign out</button></div></div></div>';
     $("#main").innerHTML = h;
+  }
+  function accessShow() {
+    api("api/access").then(function (j) {
+      S.acc = j; $("#accbox").innerHTML = '<table class="acc"><thead><tr><th>Feature</th><th>Assistant</th><th>Receptionist</th><th>Admin</th></tr></thead><tbody>' + j.features.map(function (f) {
+        return "<tr><td>" + esc(f.label) + "</td>" + ["assistant", "receptionist"].map(function (r) { return '<td><input type="checkbox" data-r="' + r + '" data-k="' + f.key + '" aria-label="' + esc(f.label) + " for " + r + '"' + (j.roles[r].indexOf(f.key) >= 0 ? " checked" : "") + "></td>"; }).join("") + '<td><input type="checkbox" checked disabled aria-label="Admin always"></td></tr>';
+      }).join("") + '</tbody></table><p class="hint">Restoring from the bin and the eMD login are always admin only.</p><div class="row"><button class="btn primary" data-act="accsave">Save access</button></div>';
+    }).catch(fail);
+  }
+  function accessSave() {
+    var body = { assistant: [], receptionist: [] }; [].forEach.call(document.querySelectorAll("#accbox input[data-r]"), function (c) { if (c.checked) body[c.dataset.r].push(c.dataset.k); });
+    api("api/access", "PUT", body).then(function () { toast("Access saved."); accessShow(); }).catch(fail);
   }
   function binShow() {
     api("api/bin").then(function (j) {
@@ -259,6 +272,8 @@ textarea{width:100%;min-height:96px;font:inherit}
     if (a === "emdtest") { var r = $("#emdres"); r.className = "hint"; r.textContent = "Testing…"; return api("api/settings/emd/test", "POST").then(function (j) { r.className = "hint " + (j.ok ? "ok" : "bad"); r.textContent = j.message + (j.ok ? " (" + j.ms + " ms)" : ""); }).catch(fail); }
     if (a === "emdclear") { if (confirm("Remove the saved eMD login from this Umbrel?")) api("api/settings/emd", "DELETE").then(function (j) { S.emd = j; render(); toast("Login removed."); }).catch(fail); return; }
     if (a === "bin") return binShow();
+    if (a === "access") return accessShow();
+    if (a === "accsave") return accessSave();
     if (a === "restore") return api("api/patients/" + t.dataset.u + "/" + (t.dataset.k === "note" ? "notes" : "imaging") + "/" + id + "/restore", "POST").then(function () { toast("Restored."); binShow(); }).catch(fail);
     if (a === "pwchange") return pwDialog();
     if (a === "qa") return QA && QA.manage();
@@ -268,7 +283,9 @@ textarea{width:100%;min-height:96px;font:inherit}
     if (e.target.id === "sform") { e.preventDefault(); doSearch($("#q").value); }
     if (e.target.id === "emdf") { e.preventDefault(); var f = e.target; api("api/settings/emd", "PUT", { base: f.base.value, username: f.username.value, password: f.password.value, calShift: f.calShift.value }).then(function (j) { S.emd = j; render(); toast("Saved."); }).catch(fail); }
   });
-  document.addEventListener("change", function (e) { if (e.target.id === "file" && e.target.files[0]) { var f = e.target.files[0]; e.target.value = ""; if (f.size > 40 * 1024 * 1024) return toast("That file is over 40 MB.", true); uploadDialog(f); } });
+  document.addEventListener("change", function (e) {
+    var c = e.target; if (c.dataset && c.dataset.r && c.dataset.k) { var pair = { "notes.write": "notes.read", "img.write": "img.read" }, rev = { "notes.read": "notes.write", "img.read": "img.write" }, box = function (k) { return document.querySelector('#accbox input[data-r="' + c.dataset.r + '"][data-k="' + k + '"]'); };
+      if (c.checked && pair[c.dataset.k]) box(pair[c.dataset.k]).checked = true; if (!c.checked && rev[c.dataset.k]) box(rev[c.dataset.k]).checked = false; } if (e.target.id === "file" && e.target.files[0]) { var f = e.target.files[0]; e.target.value = ""; if (f.size > 40 * 1024 * 1024) return toast("That file is over 40 MB.", true); uploadDialog(f); } });
   $("#settings").addEventListener("click", function () { go(S.view === "settings" ? "home" : "settings"); });
   $("#back").addEventListener("click", function () { go("home"); });
   $("#logout").addEventListener("click", signOut);

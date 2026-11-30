@@ -99,12 +99,25 @@ async function accountRoutes(req, res, p) {
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
-const PERMS = {
-  admin: ["search", "calendar", "visits", "notes.read", "notes.write", "img.read", "img.write", "settings", "bin"],
-  assistant: ["search", "calendar", "visits", "notes.read", "notes.write", "img.read", "img.write"],
-  receptionist: ["search", "calendar", "img.read", "img.write"]
-};
-const can = (u, k) => (PERMS[u.role] || []).includes(k);
+/* Who may do what. Admin always has everything. For Assistant and Receptionist the admin ticks features in Settings > Access (saved in <data>/access.json);
+   until then these defaults apply. A write permission always needs its read permission. */
+const FEATURES = [
+  ["search", "Search and open patients"], ["calendar", "See the calendar"], ["visits", "See visit history"],
+  ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"]
+];
+const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
+const DEFAULTS = { assistant: KEYS.slice(), receptionist: ["search", "calendar", "img.read", "img.write"] };
+const ACCESS_FILE = path.join(DATA_DIR, "access.json");
+let accessCache = null, accessSig = "";
+function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); return KEYS.filter(k => set.has(k)); }
+function access() {
+  try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); accessCache = { assistant: normalise(j.assistant), receptionist: normalise(j.receptionist) }; accessSig = sg; } }
+  catch { accessCache = null; accessSig = ""; }
+  return accessCache || { assistant: DEFAULTS.assistant, receptionist: DEFAULTS.receptionist };
+}
+function saveAccess(b) { const a = { assistant: normalise(b && b.assistant), receptionist: normalise(b && b.receptionist) }; fs.mkdirSync(DATA_DIR, { recursive: true }); const t = ACCESS_FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(a)); fs.renameSync(t, ACCESS_FILE); accessCache = null; return access(); }
+const permsOf = role => (role === "admin" ? KEYS.concat(ADMIN_ONLY) : access()[role] || []);
+const can = (u, k) => permsOf(u.role).includes(k);
 const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };
 const PREF_KEYS = { theme: ["light", "dark", ""] };
 
@@ -115,7 +128,9 @@ const remember = rows => { const t = Date.now(); for (const r of rows) lastSeen.
 
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
-  if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: PERMS[user.role] || [] }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, imageTypes: store.IMG_TYPES });
+  if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, imageTypes: store.IMG_TYPES });
+  if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
+  if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
   if (p === "/api/prefs" && m === "PUT") {
     const b = await J(), next = { ...(user.prefs || {}) }; for (const [k, t] of Object.entries(PREF_KEYS)) if (k in b && t.includes(b[k])) next[k] = b[k];
     accounts.setPrefs(user.id, next); return send(res, 200, { ok: true, prefs: next });

@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Date of birth, age and gender on patients (from the ID number). New read-only Calendar from eMD (day and week) and a Visits tab with the patient's visit history from eMD (assistants and admins)."
+releaseNotes: "Date of birth, age and gender (from the ID number). Read-only Calendar and Visits tab from eMD. Settings > Access: an admin ticks which features Assistants and Receptionists may use."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
