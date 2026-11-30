@@ -8,7 +8,7 @@ const HOST = "https://node.e-md.co.za:3011", DBPATH = "emd/dr76/emdd7680a.nsf";
 const fail = (status, message) => Object.assign(new Error(message), { status });
 module.exports = function makeCal({ dataDir, fetchImpl }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a)), FILE = path.join(dataDir, "emd.json");
-  let docs = null, docsAt = 0, last = 0; const cache = new Map();
+  let docs = null, docsAt = 0, last = 0; const cache = new Map(), raw = new Map();   // raw: the last eMD copy of each appointment, kept only so an online booking can be accepted or declined
   const cfg = () => { try { return JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { return {}; } };
   const hostOf = c => (/^https:\/\/node\.e-md\.co\.za(:\d+)?$/.test(c.calHost || "") ? c.calHost : HOST), dbOf = c => (/^[\w\/.\-]{3,80}$/.test(c.calDb || "") ? c.calDb : DBPATH);
   const shiftOf = c => { const n = c.calShift === undefined || c.calShift === "" ? 2 : Number(c.calShift); return Number.isFinite(n) && Math.abs(n) <= 12 ? n : 2; };   // eMD sends UTC clock times; South Africa is UTC+2 all year
@@ -22,7 +22,7 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
   async function doctors() {
     if (docs && Date.now() - docsAt < 600e3) return docs; const c = cfg();
     const j = await get(hostOf(c) + "/api/doctors/doctorcal/" + encodeURIComponent(dbOf(c)), c);
-    docs = (Array.isArray(j) ? j : []).filter(d => d && /^[0-9A-Fa-f]{20,40}$/.test(String(d.refunid))).map(d => ({ id: String(d.refunid), name: String(d.dr_namefull || ((d.dr_title || "") + " " + (d.dr_surname || ""))).replace(/\s+/g, " ").trim() })); docsAt = Date.now(); return docs;
+    docs = (Array.isArray(j) ? j : []).filter(d => d && /^[0-9A-Fa-f]{20,40}$/.test(String(d.refunid))).map(d => ({ id: String(d.refunid), name: String(d.dr_namefull || ((d.dr_title || "") + " " + (d.dr_surname || ""))).replace(/\s+/g, " ").trim(), title: String(d.dr_title || "").slice(0, 20), full: String(d.dr_namefull || "").slice(0, 80), slot: Number(d.prefs && d.prefs.dr_time_slot) || 30, remind: String((d.prefs && d.prefs.sms_reminder_val) || ""), surname: String(d.dr_surname || "").slice(0, 60) })); docsAt = Date.now(); return docs;
   }
   const pad = n => (n < 10 ? "0" : "") + n;
   const wall = (iso, shiftH) => { const d = new Date(new Date(iso).getTime() + shiftH * 3600e3); return isNaN(d) ? "" : d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()) + "T" + pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()); };
@@ -35,13 +35,59 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
     for (const d of await doctors()) {
       const s = new Date(a).toDateString(), e = new Date(b + 86400e3).toDateString();      // toDateString() of the UTC dates is how eMD's own calendar asks
       const j = await get(hostOf(c) + "/api/doctors/calevents/" + d.id + "?start=" + encodeURIComponent(s) + "&end=" + encodeURIComponent(e) + "&show_cancelled=false&ts=" + Date.now(), c);
-      for (const x of Array.isArray(j) ? j : []) { const st = wall(x.start, shift), en = wall(x.end, shift); if (!st) continue;
+      for (const x of Array.isArray(j) ? j : []) { if (x && x.id != null) raw.set(String(x.id), { x, doc: d.id }); const st = wall(x.start, shift), en = wall(x.end, shift); if (!st) continue;
         const t = (v, n) => String(v == null || typeof v === "object" ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n), unid = /^[0-9A-Fa-f]{32}$/.test(String(x.pat_refunid || "")) ? String(x.pat_refunid).toUpperCase() : "", ma = x.medical_aid && typeof x.medical_aid === "object" ? x.medical_aid : {};
         out.push({ id: t(x.id, 40), start: st, end: en, title: t(x.patient_name || x.title, 120), status: t(x.appointment_status, 40), kind: unid ? "patient" : "booking", unid, doctor: d.name, doctorId: d.id,
-          phone: t(x.sms_cell_num, 20), notes: t(x.notes, 500), plan: [t(ma.scheme, 60), t(ma.option, 60)].filter(Boolean).join(" · "), acc: t(x.acc_num, 30), verified: x.MVResponseValid === "1", visit: x.form === "VisitNew" ? "New visit" : x.form === "VisitRecon" ? "Recon visit" : "", dep: t(x.dep_num, 4) !== "00" ? t(x.dep_num, 4) : "", id13: /^\d{13}$/.test(t(x.pat_idnumber, 20)) ? t(x.pat_idnumber, 20) : "" }); }
+          phone: t(x.sms_cell_num, 20), notes: t(x.notes, 500), plan: [t(ma.scheme, 60), t(ma.option, 60)].filter(Boolean).join(" · "), acc: t(x.acc_num, 30), verified: x.MVResponseValid === "1", notified: !!x.sms_unid, online: x.online_booking_ind === "1" || /^pending$/i.test(t(x.appointment_status, 40)), complaint: t(x.complaint, 200), virtual: t(x.type, 4) === "3", visit: x.form === "VisitNew" ? "New visit" : x.form === "VisitRecon" ? "Recon visit" : "", dep: t(x.dep_num, 4) !== "00" ? t(x.dep_num, 4) : "", id13: /^\d{13}$/.test(t(x.pat_idnumber, 20)) ? t(x.pat_idnumber, 20) : "" }); }
     }
     out.sort((p, q) => p.start.localeCompare(q.start)); const v = { doctors: docs, events: out.filter(x => x.start.slice(0, 10) >= from && x.start.slice(0, 10) <= to) };
-    cache.set(key, { t: Date.now(), v }); if (cache.size > 50) cache.clear(); return v;
+    cache.set(key, { t: Date.now(), v }); if (cache.size > 50) cache.clear(); if (raw.size > 3000) raw.clear(); return v;
   }
-  return { events, doctors };
+  // Accept or decline an online booking exactly as eMD's own calendar does: the appointment is posted back to eMD's calendar service with the new status and the same SMS to the patient.
+  const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th")), MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  async function respond(id, action) {
+    id = String(id || ""); if (!/^[\w\-]{1,60}$/.test(id)) throw fail(400, "That booking is not valid.");
+    if (action !== "accept" && action !== "decline") throw fail(400, "Choose accept or decline.");
+    const hit = raw.get(id); if (!hit) throw fail(409, "Reload the calendar first, then try again.");
+    const c = cfg(), d = (await doctors()).find(z => z.id === hit.doc) || {};
+    // read the appointment fresh from eMD: it must still be a pending online booking (someone may have answered it in eMD already)
+    const s = new Date(Date.parse(hit.x.start) - 86400e3), e = new Date(Date.parse(hit.x.start) + 2 * 86400e3);
+    const j = await get(hostOf(c) + "/api/doctors/calevents/" + hit.doc + "?start=" + encodeURIComponent(s.toDateString()) + "&end=" + encodeURIComponent(e.toDateString()) + "&show_cancelled=true&ts=" + Date.now(), c);
+    const cur = (Array.isArray(j) ? j : []).find(z => z && String(z.id) === id);
+    if (!cur || !(cur.online_booking_ind === "1" || /^pending$/i.test(String(cur.appointment_status || ""))) || !/^pending$/i.test(String(cur.appointment_status || ""))) throw fail(409, "This booking was already answered. Reload the calendar.");
+    if (String(cur.type) === "3") throw fail(409, "Virtual consult bookings need a conference link: answer them in eMD.");
+    if (!/^[\w]{3,40}$/.test(String(cur.form || ""))) throw fail(502, "eMD sent a booking in an unexpected shape.");
+    const w = wall(cur.start, shiftOf(c)), when = parseInt(w.slice(8, 10), 10) ? ord(parseInt(w.slice(8, 10), 10)) + " " + MON[parseInt(w.slice(5, 7), 10) - 1] + " " + w.slice(0, 4) + " @ " + w.slice(11, 16) : "",
+      who = ((d.title || "") + " " + (d.surname || "")).trim(), word = action === "accept" ? "Accepted" : "Declined",
+      sms = action === "accept" ? "Your booking request with " + who + " on " + when + " has been Accepted" : "Your booking request with " + who + " on " + when + " could not be confirmed, please select a different time slot or contact the practice";
+    const out = { ...cur, appointment_status: word, onlinebookingind: "1", sms_msg: sms, sms_send_now: true };
+    if (action === "accept") out.type = "0"; else out.deleted = new Date().toISOString();
+    let r; try { r = await doFetch(hostOf(c) + "/api/posts/calevents/" + encodeURIComponent(dbOf(c)) + "/" + encodeURIComponent(cur.form) + "/" + encodeURIComponent(id), { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" }, body: JSON.stringify(out) }); } catch { throw fail(502, "Could not reach the eMD calendar from the Umbrel."); }
+    if (!r.ok) throw fail(502, "eMD did not accept the answer (" + r.status + "). Nothing was changed here.");
+    raw.delete(id); cache.clear(); return { ok: true, status: word };
+  }
+  // A new appointment, saved the way eMD's own calendar saves one: a "VisitNew" entry with id 0, posted to eMD's calendar service. The patient's contact details are read from eMD, never typed here.
+  const MONF = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  async function create(b) {
+    b = b || {}; const unid = String(b.unid || "").toUpperCase(), date = String(b.date || ""), time = String(b.time || ""), mins = Math.round(Number(b.minutes));
+    if (!/^[0-9A-F]{32}$/.test(unid)) throw fail(400, "Pick a patient first.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw fail(400, "Pick a valid date and time.");
+    if (!Number.isFinite(mins) || mins < 5 || mins > 480) throw fail(400, "The length must be between 5 minutes and 8 hours.");
+    const c = cfg(), shift = shiftOf(c), d = (await doctors()).find(z => z.id === String(b.doctorId || ""));
+    if (!d) throw fail(400, "Pick a doctor.");
+    const pat = await get(hostOf(c) + "/api/doctors/patcall/" + encodeURIComponent(dbOf(c)) + "/" + unid, c);
+    if (!pat || String(pat.patunid || "").toUpperCase() !== unid) throw fail(404, "eMD could not find that patient.");
+    const [Y, M, D] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number), a = new Date(Date.UTC(Y, M - 1, D, h, mi) - shift * 3600e3);
+    if (isNaN(a) || h > 23 || mi > 59) throw fail(400, "Pick a valid date and time.");
+    const z = new Date(a.getTime() + mins * 60e3), t = (v, n) => String(v == null || typeof v === "object" ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
+    const h12 = h % 12 || 12, when = ord(D) + " " + MONF[M - 1] + " " + Y + " @ " + h12 + ":" + pad(mi) + ":00 " + (h < 12 ? "AM" : "PM"), first = t(pat.firstname, 60), last = t(pat.lastname, 60), complaint = t(b.complaint, 200);
+    const out = { id: 0, form: "VisitNew", type: "0", title: "Appointment", calendarentry: "1", cal_online_ind: "1", deleted: "", appointment_status: "Accepted", entry_type: 0, start: a.toISOString(), end: z.toISOString(),
+      dr_name: d.full || d.name, doctor_refunid: d.id, dr_id: "", pat_refunid: unid, patient_name: (first + " " + last).trim(), patient_firstname: first, patient_lastname: last, patient_lastfirst: last + ", " + first, patient_email: t(pat.patemail, 120), sms_cell_num: t(pat.cell_num, 20), dep_num: t(pat.patdepnum, 4),
+      complaint, notes: complaint, location: "Consultation Room", sms: false, sms_schedule: "days", sms_reminder_val: d.remind || "", sms_send_now: !!b.sms, sms_msg: "Reminder for your appointment with Dr. " + (d.full || d.name) + " on " + when, email_send_now_calendar: false, recurring: false, onlinebookingind: "", onlinebooking_virtual_ind: "" };
+    let r; try { r = await doFetch(hostOf(c) + "/api/posts/calevents/" + encodeURIComponent(dbOf(c)) + "/VisitNew/0", { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" }, body: JSON.stringify(out) }); } catch { throw fail(502, "Could not reach the eMD calendar from the Umbrel."); }
+    if (!r.ok) throw fail(502, "eMD did not accept the appointment (" + r.status + "). Nothing was saved.");
+    cache.clear(); return { ok: true, name: out.patient_name };
+  }
+  const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
+  return { events, doctors, respond, create, doctorLabel };
 };
