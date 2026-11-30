@@ -3,10 +3,12 @@
 // codes live here, in <data>/users.json, and nothing is shared with PocketBase or the JoolzApp Dashboard (only the look comes from the shared Glass template).
 // The JAB dashboard (server.js) and JAB Admin (admin.js) run from the same image and mount the same data folder, so both use this one file:
 // every change re-reads it under a small lock and writes it back whole (temp file + rename), so the two programs never overwrite each other.
-// Roles, highest first: admin > editor > member > viewonly (the same hierarchy as the rest of the JoolzApp family, but JAB's own people).
+// Roles: admin, assistant, receptionist (the practice's own three roles). Older files with editor/member/viewonly are mapped on read:
+// editor -> assistant, member and viewonly -> receptionist.
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 
-const ROLES = ["admin", "editor", "member", "viewonly"];
+const ROLES = ["admin", "assistant", "receptionist"];
+const LEGACY = { editor: "assistant", member: "receptionist", viewonly: "receptionist" };
 const KINDS = { pin4: /^\d{4}$/, pin6: /^\d{6}$/, pattern: /^p:(?!.*(\d).*\1)[0-8]{4,9}$/ };      // a pattern joins 4 to 9 different dots
 const TTL = 90 * 86400e3;                                                                          // signed in until 90 days after last use (cookie is renewed as you use the app)
 const MAX_DEVICES = 10, MAX_FAILS = 5, MIN_GAP_MS = 700;
@@ -37,6 +39,7 @@ module.exports = function makeAccounts({ dataDir, now = Date.now }) {
       if (!cache || s !== sig) { cache = JSON.parse(fs.readFileSync(USERS, "utf8")); sig = s; }
     } catch (e) { if (e.code !== "ENOENT") throw e; cache = { v: 1, users: [] }; sig = ""; }
     if (!Array.isArray(cache.users)) cache.users = [];
+    for (const u of cache.users) if (LEGACY[u.role]) u.role = LEGACY[u.role];
     return cache;
   }
   function mutate(fn) {

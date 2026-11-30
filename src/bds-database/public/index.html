@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BDS Database</title>
+<meta name="theme-color" content="#0e7490">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BDS">
+<script src="jz.js"></script>
+<style>
+/* Brand tokens (see templates/glass/README.md) */
+:root{--accent:#0e7490;--accent-2:#22d3ee;--accent-t:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#67e8f9;--accent-2:#cffafe;--accent-t:#04323d}}
+:root[data-theme="dark"]{--accent:#67e8f9;--accent-2:#cffafe;--accent-t:#04323d}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+.chip{display:inline-block;font-size:.72rem;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--glass-strong);border:1px solid var(--glass-line);color:var(--muted)}
+.chip.warn{color:var(--warn)}
+.empty{text-align:center;color:var(--muted);padding:40px 10px}
+.bar{position:fixed;left:0;right:0;bottom:calc(14px + var(--safe-b,env(safe-area-inset-bottom,0px)));display:flex;justify-content:center;gap:10px;z-index:40;pointer-events:none}
+.bar>*{pointer-events:auto}
+.pill{font:inherit;font-weight:700;border:0;border-radius:99px;padding:12px 22px;cursor:pointer;color:var(--accent-t);background:linear-gradient(145deg,var(--accent),var(--accent-2));box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 40%,transparent)}
+.pill.alt{color:var(--text);background:var(--glass-strong);border:1px solid var(--glass-line);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.hint{color:var(--muted);font-size:.85rem;margin:0 0 10px}
+.set{max-width:640px;margin:0 auto}
+.set h2{margin:0 0 4px;font-size:1.05rem}
+.set label{display:grid;gap:4px;font-size:.85rem;color:var(--muted);margin:10px 0}
+.set input[type=text],.set input[type=email],.set input[type=url]{width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row input{flex:1;min-width:160px}
+dialog{max-width:460px;width:calc(100% - 28px);padding:18px;color:var(--text)}
+dialog::backdrop{background:rgba(10,10,20,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+dialog h2{margin:0 0 6px}
+dialog label{display:grid;gap:4px;font-size:.85rem;color:var(--muted);margin:10px 0}
+dialog input[type=text],dialog input[type=url],dialog input[type=password],dialog select{width:100%}
+.chk{display:flex!important;grid-template-columns:none!important;align-items:center;gap:8px!important;color:var(--text)!important}
+.chk input{width:auto}
+.dl-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--text);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:.9rem;z-index:60;max-width:90vw}
+.toast.err{background:var(--danger);color:#fff}
+.wrap{max-width:980px;margin:0 auto;padding:14px 14px 100px}
+h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02em}
+.sbox{display:flex;gap:8px;margin:0 0 14px}.sbox input{flex:1;min-width:0}
+.list{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:8px}
+.pt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font:inherit;color:var(--text);padding:12px 14px;cursor:pointer}
+.pt b{display:block}.pt small{color:var(--muted)}.pt .sp{flex:1;min-width:0}
+.sec{font-weight:700;font-size:.8rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:18px 2px 8px}
+.ph{padding:14px;margin:0 0 12px}.ph h1{margin:0 0 2px;font-size:1.3rem}.ph p{margin:0;color:var(--muted);font-size:.9rem}
+.tabs{display:flex;gap:6px;margin:0 0 12px}.tabs button{flex:1}
+.tabs button[aria-pressed="true"]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);border-color:transparent}
+.note{padding:12px 14px;margin:0 0 10px}.note .txt{white-space:pre-wrap;word-break:break-word;margin:0 0 8px}
+.meta{color:var(--muted);font-size:.8rem;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.meta button{font:inherit;font-size:.8rem;padding:2px 8px}
+textarea{width:100%;min-height:96px;font:inherit}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:600px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media (min-width:1024px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.im{padding:8px;cursor:pointer;text-align:left;font:inherit;color:var(--text)}
+.im .th{aspect-ratio:4/3;border-radius:10px;background:var(--glass-strong);display:grid;place-items:center;overflow:hidden;margin-bottom:6px;color:var(--muted)}
+.im .th img{width:100%;height:100%;object-fit:cover}.im b{font-size:.85rem;display:block}.im small{color:var(--muted)}
+.view{max-width:min(96vw,900px)!important}.view img,.view iframe{width:100%;max-height:70vh;object-fit:contain;border:0;border-radius:10px;background:#000}.view iframe{height:70vh;background:#fff}
+.ok{color:var(--ok,#15803d)}.bad{color:var(--danger)}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <button class="tb-btn" data-home hidden aria-label="Home" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M10 20v-5.5h4V20"/></svg></button>
+  <button class="tb-btn" id="back" hidden aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+  <div class="brand"><span>BDS Database</span></div>
+  <span class="tb-gap"></span>
+  <button class="tb-btn" data-pwa-install hidden aria-label="Install app" title="Install app"><svg viewBox="0 0 24 24"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5 17v2.5h14V17"/></svg></button>
+  <button class="tb-btn" data-settings id="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg></button>
+  <button class="tb-btn" data-theme-toggle aria-label="Switch theme"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg></button>
+  <button id="logout" data-logout hidden>Sign out</button>
+</header>
+<main class="wrap" id="main" aria-live="polite"><p class="empty">Loading…</p></main>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast" hidden></div>
+<script>
+(function () {
+  "use strict";
+  var TOKEN = "gd.token", HEAD = "x-gd-token";
+  var S = { me: null, emd: null, types: [], view: "home", rows: null, q: "", recent: [], pt: null, tab: "notes", busy: false };
+  var $ = function (s) { return document.querySelector(s); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var can = function (k) { return !!(S.me && S.me.perms.indexOf(k) >= 0); };
+  function tok() { try { return sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN) || ""; } catch (e) { return ""; } }
+  function api(path, method, body, raw) {
+    var h = {}; if (tok()) h[HEAD] = tok();
+    if (raw) h["content-type"] = raw.type; else if (body) h["content-type"] = "application/json";
+    return fetch(path, { method: method || "GET", headers: h, body: raw ? raw : (body ? JSON.stringify(body) : undefined), cache: "no-store" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.message || "Something went wrong (" + r.status + ")"); e.status = r.status; e.code = j.code; throw e; } return j; });
+    });
+  }
+  function toast(m, bad) { var t = $("#toast"); t.textContent = m; t.className = "toast" + (bad ? " err" : ""); t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(function () { t.hidden = true; }, 3600); }
+  var fail = function (e) { if (e.status === 401) location.reload(); else toast(e.message, true); };
+  var ROLE = { admin: "Admin", assistant: "Assistant", receptionist: "Receptionist" };
+  var z2 = function (n) { return (n < 10 ? "0" : "") + n; };
+  var fmt = function (iso) { var d = new Date(iso); return isNaN(d) ? "" : z2(d.getDate()) + "/" + z2(d.getMonth() + 1) + "/" + d.getFullYear() + " " + z2(d.getHours()) + ":" + z2(d.getMinutes()); };
+  var dmy = function (s) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? m[3] + "/" + m[2] + "/" + m[1] : s; };
+  var dlg = $("#dlg"), onOk = null;
+  function open(html, ok) { dlg.innerHTML = html; onOk = ok || null; if (!dlg.open) dlg.showModal(); var f = dlg.querySelector("[autofocus]"); if (f) f.focus(); }
+  dlg.addEventListener("close", function () { if (dlg.returnValue === "ok" && onOk) { var f = onOk; onOk = null; f(dlg.querySelector("form")); } dlg.returnValue = ""; });
+  dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+
+  /* ---------- home: live eMD search + the patients with notes or images here ---------- */
+  function rowBtn(r) { return '<li><button type="button" class="pt card" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + '</b><small>' + esc([r.id && "ID " + r.id, r.plan, r.acc].filter(Boolean).join(" · ")) + '</small></span>' + (r.local ? '<span class="chip">Has notes or images</span>' : "") + '</button></li>'; }
+  function renderHome() {
+    var h = '<h1 class="t">Patients</h1><form class="sbox" id="sform"><input type="search" id="q" placeholder="Name, ID number or account number" autocomplete="off" value="' + esc(S.q) + '"><button class="btn primary" type="submit">' + (S.busy ? "Searching…" : "Search") + '</button></form>';
+    if (S.emd && !S.emd.configured) h += '<div class="card ph"><p>eMD is not connected yet. ' + (can("settings") ? 'Add the login in Settings.' : 'Ask an admin to add the eMD login in Settings.') + '</p></div>';
+    if (S.rows) h += '<div class="sec">From eMD (live)</div>' + (S.rows.length ? '<ul class="list">' + S.rows.map(rowBtn).join("") + '</ul>' : '<p class="empty">Nobody matched that search.</p>');
+    h += '<div class="sec">Patients with notes or images saved here</div>' + (S.recent.length ? '<ul class="list">' + S.recent.map(function (p) { return rowBtn({ unid: p.unid, name: p.label.name, id: p.label.id, plan: p.label.plan, acc: p.acc }).replace('</button>', '<span class="chip">' + p.notes + ' notes · ' + p.images + ' images</span></button>'); }).join("") + '</ul>' : '<p class="empty">Nothing saved yet. Search for a patient and open them to start.</p>');
+    $("#main").innerHTML = h;
+  }
+  function loadRecent() { return api("api/patients").then(function (j) { S.recent = j.patients; }); }
+  function doSearch(q) {
+    S.q = q; if (q.trim().length < 3) return toast("Type at least 3 letters or digits.", true);
+    S.busy = true; renderHome(); api("api/search?q=" + encodeURIComponent(q.trim())).then(function (j) { S.rows = j.rows; }).catch(function (e) { S.rows = null; fail(e); }).then(function () { S.busy = false; if (S.view === "home") renderHome(); });
+  }
+  function openPatient(u) {
+    api("api/patients", "POST", { unid: u }).then(function () { return api("api/patients/" + u); }).then(function (j) { S.pt = j; S.view = "patient"; if (!can("notes.read") || S.tab === "notes" && j.notes === null) S.tab = j.notes === null ? "imaging" : S.tab; render(); window.scrollTo(0, 0); }).catch(fail);
+  }
+
+  /* ---------- patient ---------- */
+  function renderPatient() {
+    var j = S.pt, p = j.patient, h = '<div class="card ph"><h1>' + esc(p.label.name) + '</h1><p>' + esc([p.label.id && "ID " + p.label.id, p.label.plan, p.acc && "Acc " + p.acc].filter(Boolean).join(" · ")) + '</p></div>';
+    h += '<div class="tabs">' + (j.notes !== null ? '<button class="btn" data-act="tab" data-t="notes" aria-pressed="' + (S.tab === "notes") + '">Clinical notes</button>' : "") + '<button class="btn" data-act="tab" data-t="imaging" aria-pressed="' + (S.tab === "imaging") + '">Imaging</button></div>';
+    if (S.tab === "notes" && j.notes !== null) {
+      if (can("notes.write")) h += '<div class="card note"><textarea id="newnote" placeholder="Write a clinical note…" maxlength="20000"></textarea><div class="dl-actions"><button class="btn primary" data-act="addnote">Save note</button></div></div>';
+      h += j.notes.length ? j.notes.slice().reverse().map(function (n) {
+        return '<div class="card note"><p class="txt">' + esc(n.text) + '</p><div class="meta"><span>' + esc(n.byName) + " · " + fmt(n.at) + '</span>' + (n.edits ? '<button class="btn" data-act="hist" data-id="' + n.id + '">Edited ' + n.edits + "×</button>" : "") +
+          (can("notes.write") ? '<button class="btn" data-act="editnote" data-id="' + n.id + '">Edit</button>' : "") + (can("notes.write") && n.canDelete ? '<button class="btn" data-act="delnote" data-id="' + n.id + '">Delete</button>' : "") + "</div></div>";
+      }).join("") : '<p class="empty">No clinical notes yet.</p>';
+    } else {
+      if (can("img.write")) h += '<div class="row" style="margin:0 0 12px"><label class="btn primary" style="cursor:pointer">Add image or PDF<input type="file" id="file" accept="image/*,application/pdf" hidden></label><span class="hint" style="margin:0">Photos, X-rays and PDFs up to 40 MB.</span></div>';
+      h += j.imaging.length ? '<div class="grid">' + j.imaging.slice().sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (i) {
+        var base = "api/patients/" + p.unid + "/imaging/" + i.id + "/file";
+        return '<button type="button" class="im card" data-act="view" data-id="' + i.id + '"><div class="th">' + (i.mime === "application/pdf" || /hei[cf]/.test(i.ext) ? esc(i.ext.toUpperCase()) : '<img loading="lazy" alt="" src="' + base + '">') + '</div><b>' + esc(i.type) + '</b><small>' + esc(i.date) + (i.tags ? " · " + esc(i.tags) : "") + '</small></button>';
+      }).join("") + "</div>" : '<p class="empty">No imaging yet.</p>';
+    }
+    $("#main").innerHTML = h;
+  }
+  function refreshPatient() { return api("api/patients/" + S.pt.patient.unid).then(function (j) { S.pt = j; render(); }); }
+  function imgDialog(i) {
+    var u = "api/patients/" + S.pt.patient.unid + "/imaging/" + i.id, isPdf = i.mime === "application/pdf";
+    var opts = S.types.map(function (t) { return '<option' + (t === i.type ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("");
+    open('<form method="dialog" class="view"><h2>' + esc(i.type) + '</h2>' + (isPdf ? '<iframe src="' + u + '/file" title="PDF"></iframe>' : /hei[cf]/.test(i.ext) ? '<p class="hint">This format cannot be previewed in the browser.</p><a class="btn" href="' + u + '/file" download>Download</a>' : '<img alt="" src="' + u + '/file">') +
+      (can("img.write") ? '<label>Type<select name="type">' + opts + '</select></label><label>Date<input type="date" name="date" value="' + esc(i.date) + '"></label><label>Tooth or area<input type="text" name="tags" maxlength="120" value="' + esc(i.tags) + '" placeholder="e.g. UL6, lower right"></label><label>Note<input type="text" name="note" maxlength="500" value="' + esc(i.note) + '"></label>' : '<p class="hint">' + esc(dmy(i.date)) + (i.tags ? " · " + esc(i.tags) : "") + (i.note ? " · " + esc(i.note) : "") + '</p>') +
+      '<p class="hint">Added by ' + esc(i.byName) + " · " + fmt(i.at) + '</p><div class="dl-actions">' + (can("img.write") && i.canDelete ? '<button class="btn" type="button" data-act="delimg" data-id="' + i.id + '">Delete</button>' : "") + '<button class="btn" value="cancel">Close</button>' + (can("img.write") ? '<button class="btn primary" value="ok">Save details</button>' : "") + '</div></form>', function (f) {
+        api(u, "PUT", { type: f.type.value, date: f.date.value, tags: f.tags.value, note: f.note.value }).then(function () { toast("Saved."); return refreshPatient(); }).catch(fail);
+      });
+  }
+  function uploadDialog(file) {
+    var opts = S.types.map(function (t) { return "<option>" + esc(t) + "</option>"; }).join(""), today = new Date().toISOString().slice(0, 10);
+    open('<form method="dialog"><h2>Add to ' + esc(S.pt.patient.label.name) + '</h2><p class="hint">' + esc(file.name) + " (" + Math.round(file.size / 1024) + ' KB)</p><label>Type<select name="type">' + opts + '</select></label><label>Date taken<input type="date" name="date" value="' + today + '"></label><label>Tooth or area<input type="text" name="tags" maxlength="120" placeholder="e.g. UL6, lower right"></label><label>Note<input type="text" name="note" maxlength="500"></label><div class="dl-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Upload</button></div></form>', function (f) {
+      var q = "?name=" + encodeURIComponent(file.name) + "&type=" + encodeURIComponent(f.type.value) + "&date=" + f.date.value + "&tags=" + encodeURIComponent(f.tags.value) + "&note=" + encodeURIComponent(f.note.value);
+      toast("Uploading…"); api("api/patients/" + S.pt.patient.unid + "/imaging" + q, "POST", null, file.slice(0, file.size, file.type || "application/octet-stream")).then(function () { toast("Saved."); return refreshPatient(); }).catch(fail);
+    });
+  }
+  function noteDialog(n) {
+    open('<form method="dialog"><h2>Edit note</h2><label>Note<textarea name="t" maxlength="20000" autofocus>' + esc(n.text) + '</textarea></label><p class="hint">The earlier wording is kept in the note\'s history.</p><div class="dl-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Save</button></div></form>', function (f) {
+      api("api/patients/" + S.pt.patient.unid + "/notes/" + n.id, "PUT", { text: f.t.value }).then(function () { toast("Saved."); return refreshPatient(); }).catch(fail);
+    });
+  }
+  function histDialog(id) {
+    api("api/patients/" + S.pt.patient.unid + "/notes/" + id + "/history").then(function (j) {
+      open('<form method="dialog"><h2>Earlier versions</h2>' + j.edits.slice().reverse().map(function (e) { return '<div class="card note"><p class="txt">' + esc(e.text) + '</p><div class="meta">' + esc(e.byName) + " · " + fmt(e.at) + '</div></div>'; }).join("") + '<div class="dl-actions"><button class="btn" value="cancel">Close</button></div></form>');
+    }).catch(fail);
+  }
+
+  /* ---------- settings ---------- */
+  function renderSettings() {
+    var h = '<div class="set">';
+    if (can("settings")) {
+      var e = S.emd;
+      h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>eMD connection</h2><p class="hint">Patient details are read live from eMD (read-only) and are not copied here. The login is stored only on this Umbrel and is never shown again.</p>' +
+        '<form id="emdf"><label>eMD address<input type="url" name="base" value="' + esc(e.base) + '" autocapitalize="none"></label><label>Username<input type="text" name="username" autocomplete="off" autocapitalize="none" value="' + esc(e.username) + '"></label><label>Password' + (e.hasPassword ? " (saved, leave empty to keep)" : "") + '<input type="password" name="password" autocomplete="new-password"></label>' +
+        '<div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="emdtest">Test eMD connection</button>' + (e.hasPassword ? '<button class="btn" type="button" data-act="emdclear">Remove login</button>' : "") + '</div><p class="hint" id="emdres" style="margin-top:10px"></p></form></div>' +
+        '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Bin</h2><p class="hint">Deleted notes and images wait here until an admin restores them.</p><div id="binbox"><button class="btn" data-act="bin">Show the bin</button></div></div>';
+    }
+    h += '<div class="card" style="padding:14px"><h2>Account</h2><p class="hint">Signed in as ' + esc(S.me.name || S.me.email) + " (" + esc(ROLE[S.me.role] || "") + ').</p><div class="row"><button class="btn" data-act="qa">Quick Access (PIN or pattern)</button><button class="btn" data-act="pwchange">Change password</button><button class="btn" data-act="out">Sign out</button></div></div></div>';
+    $("#main").innerHTML = h;
+  }
+  function binShow() {
+    api("api/bin").then(function (j) {
+      $("#binbox").innerHTML = j.items.length ? '<ul class="team" style="list-style:none;padding:0;display:grid;gap:6px">' + j.items.map(function (i) { return '<li class="card" style="padding:8px 12px;display:flex;gap:8px;justify-content:space-between;align-items:center"><span>' + esc(i.kind) + " · " + esc(i.patient) + "<br><small>" + esc(i.text) + " · deleted by " + esc(i.deleted.byName) + '</small></span><button class="btn" data-act="restore" data-k="' + i.kind + '" data-u="' + i.unid + '" data-id="' + i.id + '">Restore</button></li>'; }).join("") + "</ul>" : '<p class="hint">The bin is empty.</p>';
+    }).catch(fail);
+  }
+
+  function render() {
+    $("#back").hidden = S.view === "home"; $("#settings").setAttribute("aria-pressed", String(S.view === "settings"));
+    if (S.view === "settings") renderSettings(); else if (S.view === "patient" && S.pt) renderPatient(); else renderHome();
+  }
+  function go(v) { S.view = v; if (v === "home") loadRecent().then(render, render); else render(); window.scrollTo(0, 0); }
+  function setTok(t) { try { var inLocal = localStorage.getItem(TOKEN) !== null; (inLocal ? localStorage : sessionStorage).setItem(TOKEN, t); if (inLocal) sessionStorage.removeItem(TOKEN); } catch (e) {} }
+  function pwDialog() {
+    open('<form method="dialog"><h2>Change your password</h2><label>Current password<input type="password" name="cur" autocomplete="current-password" required></label><label>New password (at least 8 characters)<input type="password" name="pw" autocomplete="new-password" minlength="8" required></label><label>New password again<input type="password" name="pw2" autocomplete="new-password" required></label><div class="dl-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Change</button></div></form>', function (f) {
+      if (f.pw.value !== f.pw2.value) return toast("The two new passwords do not match.", true);
+      api("api/account/password", "POST", { current: f.cur.value, password: f.pw.value }).then(function (j) { if (j.token) setTok(j.token); toast("Password changed."); }).catch(fail);
+    });
+  }
+  var QA = null;
+  function signOut() { api("api/account/logout", "POST").catch(function () {}).then(function () { try { sessionStorage.removeItem(TOKEN); localStorage.removeItem(TOKEN); } catch (e) {} location.reload(); }); }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-act]"); if (!t) return; var a = t.dataset.act, id = t.dataset.id;
+    if (a === "open") return openPatient(t.dataset.u);
+    if (a === "tab") { S.tab = t.dataset.t; return render(); }
+    if (a === "addnote") { var v = $("#newnote").value; if (!v.trim()) return toast("Write something first.", true); return api("api/patients/" + S.pt.patient.unid + "/notes", "POST", { text: v }).then(function () { toast("Note saved."); return refreshPatient(); }).catch(fail); }
+    if (a === "editnote") return noteDialog(S.pt.notes.filter(function (n) { return n.id === id; })[0]);
+    if (a === "hist") return histDialog(id);
+    if (a === "delnote") { if (confirm("Delete this note? An admin can restore it from the bin.")) api("api/patients/" + S.pt.patient.unid + "/notes/" + id, "DELETE").then(function () { toast("Moved to the bin."); return refreshPatient(); }).catch(fail); return; }
+    if (a === "view") return imgDialog(S.pt.imaging.filter(function (i) { return i.id === id; })[0]);
+    if (a === "delimg") { if (confirm("Delete this image? An admin can restore it from the bin.")) api("api/patients/" + S.pt.patient.unid + "/imaging/" + id, "DELETE").then(function () { dlg.close(); toast("Moved to the bin."); return refreshPatient(); }).catch(fail); return; }
+    if (a === "emdtest") { var r = $("#emdres"); r.className = "hint"; r.textContent = "Testing…"; return api("api/settings/emd/test", "POST").then(function (j) { r.className = "hint " + (j.ok ? "ok" : "bad"); r.textContent = j.message + (j.ok ? " (" + j.ms + " ms)" : ""); }).catch(fail); }
+    if (a === "emdclear") { if (confirm("Remove the saved eMD login from this Umbrel?")) api("api/settings/emd", "DELETE").then(function (j) { S.emd = j; render(); toast("Login removed."); }).catch(fail); return; }
+    if (a === "bin") return binShow();
+    if (a === "restore") return api("api/patients/" + t.dataset.u + "/" + (t.dataset.k === "note" ? "notes" : "imaging") + "/" + id + "/restore", "POST").then(function () { toast("Restored."); binShow(); }).catch(fail);
+    if (a === "pwchange") return pwDialog();
+    if (a === "qa") return QA && QA.manage();
+    if (a === "out") return signOut();
+  });
+  document.addEventListener("submit", function (e) {
+    if (e.target.id === "sform") { e.preventDefault(); doSearch($("#q").value); }
+    if (e.target.id === "emdf") { e.preventDefault(); var f = e.target; api("api/settings/emd", "PUT", { base: f.base.value, username: f.username.value, password: f.password.value }).then(function (j) { S.emd = j; render(); toast("Saved."); }).catch(fail); }
+  });
+  document.addEventListener("change", function (e) { if (e.target.id === "file" && e.target.files[0]) { var f = e.target.files[0]; e.target.value = ""; if (f.size > 40 * 1024 * 1024) return toast("That file is over 40 MB.", true); uploadDialog(f); } });
+  $("#settings").addEventListener("click", function () { go(S.view === "settings" ? "home" : "settings"); });
+  $("#back").addEventListener("click", function () { go("home"); });
+  $("#logout").addEventListener("click", signOut);
+  window.addEventListener("jz-theme", function (e) { api("api/prefs", "PUT", { theme: e.detail }).catch(function () {}); });
+
+  QA = window.JZQuick ? JZQuick({ app: "bds", name: "BDS Database", request: function (m, p, b) { return api(p, m, b); } }) : null;
+  api("api/info").then(function (j) {
+    S.me = j.me; S.emd = j.emd; S.types = j.imageTypes;
+    if (window.JZBar) JZBar.setUser({ name: j.me.name || j.me.email || "" });
+    var th = (j.me.prefs || {}).theme; if (window.JZTheme && (th === "light" || th === "dark")) JZTheme.set(th, true);
+    return loadRecent();
+  }).then(function () { render(); if (QA) QA.offer(); }).catch(function (e) { if (e.status === 401 || e.status === 403) location.reload(); else $("#main").innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
+})();
+</script>
+</body>
+</html>

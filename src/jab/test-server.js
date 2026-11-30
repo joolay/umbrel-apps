@@ -41,21 +41,21 @@ let n = 0; const ok = (name, f) => f().then(() => { n++; }, (e) => { console.err
     assert.strictEqual((await D("GET", "api/jab")).s, 401);
     const j = await D("GET", "api/jab", null, tok); assert.strictEqual(j.s, 200); assert.ok(j.j.config.apps.length >= 1);
   });
-  await ok("roles: member sees no adminOnly apps and cannot edit", async () => {
-    await A("POST", "api/users", { email: "m@x.co", name: "Mem", role: "member", password: "memberpass1" });
+  await ok("roles: receptionist sees no adminOnly apps and cannot edit", async () => {
+    await A("POST", "api/users", { email: "m@x.co", name: "Mem", role: "receptionist", password: "memberpass1" });
     const c = (await D("GET", "api/jab", null, tok)).j.config || (await D("GET", "api/jab", null, tok)).j;
     const body = { ...c, apps: [...c.apps, { id: "secret", name: "Secret", url: "/s", adminOnly: true }] };
     assert.strictEqual((await D("PUT", "api/jab", body, tok)).s, 200);
     ed = (await D("POST", "api/account/login", { email: "m@x.co", password: "memberpass1" })).j.token;
     const mj = (await D("GET", "api/jab", null, ed)).j, apps = (mj.config || mj).apps;
     assert.ok(!apps.some((a) => a.id === "secret"), "adminOnly hidden from members");
-    assert.ok([401, 403].includes((await D("PUT", "api/jab", body, ed)).s), "member cannot save");
+    assert.ok([401, 403].includes((await D("PUT", "api/jab", body, ed)).s), "receptionist cannot save");
   });
   await ok("last admin cannot be removed, disabled or demoted", async () => {
     const id = (await A("GET", "api/overview")).j.users.find((u) => u.email === "a@x.co").id;
     assert.ok((await A("DELETE", "api/users/" + id)).s >= 400);
     assert.ok((await A("PATCH", "api/users/" + id, { disabled: true })).s >= 400);
-    assert.ok((await A("PATCH", "api/users/" + id, { role: "member" })).s >= 400);
+    assert.ok((await A("PATCH", "api/users/" + id, { role: "receptionist" })).s >= 400);
   });
   await ok("sign out everywhere kills old tokens; reset password works", async () => {
     const id = (await A("GET", "api/overview")).j.users.find((u) => u.email === "m@x.co").id;

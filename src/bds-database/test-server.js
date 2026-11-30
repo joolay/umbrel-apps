@@ -1,0 +1,66 @@
+"use strict";
+// node test-server.js: runs BDS Database against a fake eMD (no real eMD is ever contacted).
+const assert = require("assert"), http = require("http"), fs = require("fs"), os = require("os"), path = require("path");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bds-")); process.env.DATA_DIR = path.join(tmp, "data"); process.env.JAB_DIR = path.join(tmp, "jab");
+const UNID = "A".repeat(32), UNID2 = "B".repeat(32);
+const row = (u, n, id) => `<tr><td onclick="softDeleteFile('${u}')"><i title="Patient">person</i> ${n}</a></p><p>ID: ${id}</p><p>Discovery</p><p>Med Aid#: 123</p><p>ZJ000001</p><p>F-77</p></td></tr>`
+  .replace('<tr><td onclick="softDeleteFile(\'' + u + '\')"><i title="Patient">person</i>', '<a href="#" onclick="softDeleteFile(\'' + u + '\')"><i class="material-icons" title="Patient">person</i>');
+let loggedIn = 0, searches = 0;
+const fake = http.createServer((req, res) => {
+  if (req.method === "POST" && req.url.startsWith("/names.nsf")) { let b = ""; req.on("data", c => b += c); req.on("end", () => { if (/Password=good/.test(b)) { loggedIn++; res.writeHead(302, { "set-cookie": "DomAuthSessId=abc; Path=/", location: "/" }); } else res.writeHead(200); res.end("<form action='names.nsf?Login'><input name=\"Password\"></form>"); }); return; }
+  if (req.url.includes("(LoadData)")) { if (!/DomAuthSessId=abc/.test(req.headers.cookie || "")) { res.writeHead(200); return res.end("<form action='names.nsf?Login'></form>"); } searches++; res.writeHead(200); return res.end(row(UNID, "Test Patient", "8001015009087") + row(UNID2, "Other Person", "7505055009083")); }
+  res.writeHead(200); res.end("<html>cloud</html>");
+});
+(async () => {
+  await new Promise(r => fake.listen(0, "127.0.0.1", r)); const fport = fake.address().port;
+  const { server, accounts } = require("./server");
+  await new Promise(r => server.listen(0, "127.0.0.1", r)); const port = server.address().port;
+  const call = async (m, p, body, tok, raw) => { const h = { "x-gd-token": tok || "" }; let b; if (raw) { b = raw.buf; h["content-type"] = raw.mime; } else if (body) { b = JSON.stringify(body); h["content-type"] = "application/json"; } const r = await fetch(`http://127.0.0.1:${port}${p}`, { method: m, headers: h, body: b }); const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch {} return { s: r.status, j, t, h: r.headers }; };
+  let n = 0; const ok = async (name, fn) => { await fn(); n++; };
+  for (const [email, role] of [["a@x.co", "admin"], ["s@x.co", "assistant"], ["r@x.co", "receptionist"]]) accounts.create({ email, name: role, role, password: "longenough1" });
+  const T = {}; for (const [k, e] of [["admin", "a@x.co"], ["assistant", "s@x.co"], ["rec", "r@x.co"]]) T[k] = (await call("POST", "/api/account/login", { email: e, password: "longenough1" })).j.token;
+  await ok("sign-in is required", async () => { assert.strictEqual((await call("GET", "/api/info")).s, 401); assert.strictEqual((await call("GET", "/api/search?q=test")).s, 401); });
+  await ok("only an admin sets up eMD; the password is never returned", async () => {
+    assert.strictEqual((await call("PUT", "/api/settings/emd", { username: "x", password: "good" }, T.assistant)).s, 403);
+    const r = await call("PUT", "/api/settings/emd", { base: "http://bad", username: "u" }, T.admin); assert.strictEqual(r.s, 400);
+    fs.mkdirSync(process.env.DATA_DIR, { recursive: true }); fs.writeFileSync(path.join(process.env.DATA_DIR, "emd.json"), JSON.stringify({ base: "http://127.0.0.1:" + fport, username: "Dr Test", password: "good" }));
+    const i = await call("GET", "/api/info", null, T.admin); assert.ok(i.j.emd.hasPassword && !JSON.stringify(i.j).includes("good"));
+    assert.ok(!("username" in (await call("GET", "/api/info", null, T.rec)).j.emd), "non-admins see no eMD details");
+  });
+  await ok("test connection signs in", async () => { const r = await call("POST", "/api/settings/emd/test", null, T.admin); assert.ok(r.j.ok, r.t); assert.strictEqual((await call("POST", "/api/settings/emd/test", null, T.rec)).s, 403); });
+  await ok("live search, short query refused, results cached", async () => {
+    assert.strictEqual((await call("GET", "/api/search?q=ab", null, T.rec)).s, 400);
+    const r = await call("GET", "/api/search?q=test", null, T.rec); assert.strictEqual(r.j.rows.length, 2, r.t); assert.strictEqual(r.j.rows[0].unid, UNID); assert.strictEqual(r.j.rows[0].id, "8001015009087");
+    const before = searches; await call("GET", "/api/search?q=test", null, T.rec); assert.strictEqual(searches, before, "second identical search comes from the cache");
+  });
+  await ok("opening needs a search first; label comes from eMD", async () => {
+    assert.strictEqual((await call("POST", "/api/patients", { unid: "C".repeat(32) }, T.rec)).s, 409);
+    const r = await call("POST", "/api/patients", { unid: UNID, label: { name: "HACK" } }, T.rec); assert.strictEqual(r.j.patient.label.name, "Test Patient");
+  });
+  await ok("notes: assistant writes, receptionist cannot read or write, edits keep history", async () => {
+    const a = await call("POST", `/api/patients/${UNID}/notes`, { text: "Sensitive tooth 26" }, T.assistant); assert.strictEqual(a.s, 201); const id = a.j.note.id;
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/notes`, { text: "x" }, T.rec)).s, 403);
+    assert.strictEqual((await call("GET", `/api/patients/${UNID}`, null, T.rec)).j.notes, null);
+    assert.strictEqual((await call("PUT", `/api/patients/${UNID}/notes/${id}`, { text: "Sensitive tooth 26, cold test positive" }, T.assistant)).s, 200);
+    const h = await call("GET", `/api/patients/${UNID}/notes/${id}/history`, null, T.assistant); assert.strictEqual(h.j.edits.length, 1); assert.strictEqual(h.j.edits[0].text, "Sensitive tooth 26");
+    const g = await call("GET", `/api/patients/${UNID}`, null, T.assistant); assert.strictEqual(g.j.notes.length, 1);
+    assert.strictEqual((await call("DELETE", `/api/patients/${UNID}/notes/${id}`, null, T.assistant)).s, 200);
+    assert.strictEqual((await call("GET", `/api/patients/${UNID}`, null, T.assistant)).j.notes.length, 0);
+    assert.strictEqual((await call("GET", "/api/bin", null, T.assistant)).s, 403);
+    assert.strictEqual((await call("GET", "/api/bin", null, T.admin)).j.items.length, 1);
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/notes/${id}/restore`, null, T.assistant)).s, 403);
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/notes/${id}/restore`, null, T.admin)).s, 200);
+  });
+  await ok("imaging: receptionist adds and reads, type is checked, delete goes to the bin", async () => {
+    const png = Buffer.from("89504e470d0a1a0a0000", "hex");
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/imaging?name=a.exe`, null, T.rec, { buf: png, mime: "application/x-msdownload" })).s, 415);
+    const r = await call("POST", `/api/patients/${UNID}/imaging?name=opg.png&type=${encodeURIComponent("Panoramic (OPG)")}&tags=UL6&date=2026-11-30`, null, T.rec, { buf: png, mime: "image/png" }); assert.strictEqual(r.s, 201, r.t);
+    const f = await fetch(`http://127.0.0.1:${port}/api/patients/${UNID}/imaging/${r.j.image.id}/file`, { headers: { "x-gd-token": T.rec } }); assert.strictEqual(f.status, 200); assert.strictEqual(f.headers.get("x-content-type-options"), "nosniff"); assert.strictEqual((await f.arrayBuffer()).byteLength, png.length);
+    assert.strictEqual((await call("DELETE", `/api/patients/${UNID}/imaging/${r.j.image.id}`, null, T.assistant)).s, 403, "only the uploader or an admin deletes");
+    assert.strictEqual((await call("DELETE", `/api/patients/${UNID}/imaging/${r.j.image.id}`, null, T.rec)).s, 200);
+    assert.strictEqual((await call("GET", `/api/patients/${UNID}`, null, T.rec)).j.imaging.length, 0);
+  });
+  await ok("bad record IDs are refused", async () => { assert.strictEqual((await call("GET", "/api/patients/../../etc", null, T.admin)).s, 404); assert.strictEqual((await call("POST", "/api/patients/zz/notes", { text: "x" }, T.admin)).s, 404); });
+  await ok("audit log has no patient details", async () => { const a = fs.readFileSync(path.join(process.env.DATA_DIR, "audit.log"), "utf8"); assert.ok(a.includes("note.add") && !a.includes("Sensitive") && !a.includes("8001015009087")); });
+  console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

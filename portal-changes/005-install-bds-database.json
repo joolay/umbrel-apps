@@ -1,0 +1,8 @@
+{
+  "id": "install-bds-database",
+  "title": "Install BDS Database",
+  "summary": "Adds BDS Database: live eMD patient look-up (read-only) plus clinical notes and imaging saved on the Umbrel. Signs in with JoolzApp Biz accounts. App Updater installs it once umbrelOS lists it. Also updates JoolzApp Biz and JAB Admin to 1.2.0 (roles become Admin, Assistant, Receptionist).",
+  "ops": [
+    { "op": "install-app", "id": "joolay-bds-database" }
+  ]
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BDS Database</title>
+<meta name="theme-color" content="#0e7490">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BDS">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="glass.css">
+<link rel="stylesheet" href="gate.css">
+<style>
+/* Brand tokens only (see templates/glass/README.md) */
+:root{--accent:#0e7490;--accent-2:#22d3ee;--accent-t:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#67e8f9;--accent-2:#cffafe;--accent-t:#04323d}}
+:root[data-theme="dark"]{--accent:#67e8f9;--accent-2:#cffafe;--accent-t:#04323d}
+</style>
+<script src="theme-global.js"></script>
+</head>
+<body>
+<main class="jz-card" id="card">
+  <img class="jz-logo" src="icon.svg" alt="">
+  <h1>BDS Database</h1>
+  <p class="jz-sub" id="sub">Sign in with your JoolzApp Biz account</p>
+  <div id="view"></div>
+</main>
+<script src="pwtoggle.js"></script>
+<script src="quick-ui.js"></script>
+<script src="gate.js"></script>
+<script>
+JZGate({ app: "bds", name: "BDS Database", account: "JoolzApp Biz", tokenKey: "gd.token", tokenHeader: "x-gd-token", clear: ["bds_prefs"], tagline: "Patient notes and imaging for Berea Dental Studio", welcome: false });
+</script>
+</body>
+</html>

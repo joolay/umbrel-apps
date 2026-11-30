@@ -78,12 +78,11 @@ dialog h2{margin:0 0 6px}
   var S = { d: null, view: "people" };
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
-  var ROLE = { admin: "Admin", editor: "Editor", member: "Member", viewonly: "View-only" };
+  var ROLE = { admin: "Admin", assistant: "Assistant", receptionist: "Receptionist" };
   var ROLE_HELP = {
     admin: "Everything: manages people, the dashboard and its apps.",
-    editor: "Can edit and confirm shared things in the practice apps.",
-    member: "Uses the apps; small edits are tagged for an editor to confirm.",
-    viewonly: "Can look at everything but change nothing shared."
+    assistant: "Clinical staff: reads patient details and saves clinical notes and imaging.",
+    receptionist: "Front desk: reads patient details and adds or uploads imaging, no clinical notes.",
   };
   function api(path, method, body) {
     return fetch(path, { method: method || "GET", headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }).then(function (r) {
@@ -145,7 +144,7 @@ dialog h2{margin:0 0 6px}
   function help(d) { var s = d.querySelector("select[name=role]"), p = d.querySelector(".rh"); function f() { p.textContent = ROLE_HELP[s.value]; } s.onchange = f; f(); }
   function addDialog() {
     var d = open('<form method="dialog"><h2>Add a person</h2><label>Name<input type="text" name="name" maxlength="60" required></label><label>Email (they sign in with this)<input type="email" name="email" autocapitalize="none" required></label>' +
-      '<label>Role<select name="role">' + roleOpts("member") + '</select></label><p class="hint rh"></p>' + pwField("n-pw") + '<p class="hint">Give them this password. They can change it themselves under Settings in JoolzApp Biz.</p><div class="dl-actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Add</button></div></form>', function (dd) {
+      '<label>Role<select name="role">' + roleOpts("receptionist") + '</select></label><p class="hint rh"></p>' + pwField("n-pw") + '<p class="hint">Give them this password. They can change it themselves under Settings in JoolzApp Biz.</p><div class="dl-actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Add</button></div></form>', function (dd) {
       var f = dd.querySelector("form");
       return api("api/users", "POST", { name: f.name.value, email: f.email.value, role: f.role.value, password: f.password.value }).then(function (j) { apply(j, "Added " + (f.name.value || f.email.value) + "."); }).catch(function (e) { failed(e); return false; });
     });
