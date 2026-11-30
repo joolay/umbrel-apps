@@ -12,7 +12,7 @@ module.exports = function makeVisits({ fetchImpl }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a)); let last = 0, chain = Promise.resolve(); const cache = new Map();
   async function get(url, headers) {
     const gap = 800 - (Date.now() - last); if (gap > 0) await new Promise(r => setTimeout(r, gap)); last = Date.now();
-    let r; try { r = await doFetch(url, { signal: AbortSignal.timeout(20000), headers: { "user-agent": "BDS-Database/1", ...(headers || {}) } }); } catch { throw fail(502, "Could not reach eMD's visit history from the Umbrel."); }
+    let r; try { r = await doFetch(url, { signal: AbortSignal.timeout(20000), headers: { "user-agent": "BDS-Database/1", origin: "https://emdmix001.e-md.co.za", referer: "https://emdmix001.e-md.co.za/", ...(headers || {}) } }); } catch { throw fail(502, "Could not reach eMD's visit history from the Umbrel."); }
     if (!r.ok) throw fail(502, "eMD's visit history answered " + r.status + ".");
     try { return await r.json(); } catch { throw fail(502, "eMD's visit history sent something unexpected."); }
   }
