@@ -124,7 +124,7 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
     });
   }
   function toast(m, bad) { var t = $("#toast"); t.textContent = m; t.className = "toast" + (bad ? " err" : ""); t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(function () { t.hidden = true; }, 3200); }
-  var ROLE = { admin: "Admin", editor: "Editor", member: "Member", viewonly: "View-only" };
+  var ROLE = { admin: "Admin", assistant: "Assistant", receptionist: "Receptionist" };
   var isAdmin = function () { return !!(S.me && S.me.isAdmin); };
 
   /* ---------- icons (24px line glyphs) ---------- */

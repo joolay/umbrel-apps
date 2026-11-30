@@ -1,0 +1,10 @@
+# BDS Database (Berea Dental Studio)
+
+Patient details are **read live from eMD** (read-only search, never copied). This app keeps only what is saved through it: clinical notes (with edit history) and imaging, keyed to the eMD record ID (UNID) plus a small label (name, ID number, plan).
+
+- People and roles are JoolzApp Biz (JAB) accounts: JAB's data folder is mounted at `/jab` and `accounts.js` is the same file as `src/jab/accounts.js` (keep equal).
+- Roles: **Admin** (everything, eMD settings, bin), **Assistant** (search, notes and imaging), **Receptionist** (search, imaging only; no clinical notes). One table: `PERMS` in `server.js`.
+- eMD login: entered once in Settings (admin), stored only in `<data>/emd.json` (0600), never returned by the API. "Test eMD connection" signs in from the Umbrel.
+- Only the eMD patient *search* is requested; full patient records are never opened (that triggers eMD's benefit checks). Requests are one at a time, 0.8 s apart, searches cached 60 s.
+- Deletes only hide into a bin (admin restores). `<data>/audit.log` records who did what, never patient details.
+- Tests: `node test-server.js` (fake eMD, no real system contacted).

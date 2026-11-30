@@ -1,0 +1,23 @@
+# BDS Database: live eMD patient look-up plus the notes and imaging saved through this app. Source: src/bds-database, built by .github/workflows/build-images.yml.
+# Sign-in uses JoolzApp Biz (JAB) accounts: JAB's data folder is mounted at /jab (read-write, like JAB Admin). Keep the image tag equal to `version` in umbrel-app.yml.
+# It declares no POCKETBASE_APP_ID: it uses no PocketBase and no JoolzApp account.
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-bds-database_web_1
+      APP_PORT: 3931
+      # No Umbrel login: the app locks itself behind JoolzApp Biz accounts.
+      PROXY_AUTH_ADD: "false"
+
+  web:
+    image: ghcr.io/joolay/bds-database:0.1.0
+    restart: on-failure
+    stop_grace_period: 10s
+    # Host port 3932 gives it the LAN / Tailscale-address routes like the other apps.
+    ports:
+      - "3932:3931"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${UMBREL_ROOT}/app-data/joolay-jab/data:/jab
+    environment:
+      - JOOLZAPP_DASHBOARD=hidden

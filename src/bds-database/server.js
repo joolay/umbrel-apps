@@ -1,0 +1,208 @@
+// BDS Database (Berea Dental Studio): live patient look-up in eMD (read-only) plus the clinical notes and imaging saved through this app. Zero-dependency Node server.
+// People, roles and passwords are JoolzApp Biz (JAB) accounts: JAB's data folder is mounted here (JAB_DIR) and accounts.js is the same file as src/jab/accounts.js (keep them equal).
+// Roles: admin = everything incl. eMD settings and the bin; assistant = search, read and write notes and imaging; receptionist = search, read and add imaging (no clinical notes).
+"use strict";
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
+const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
+const accounts = require("./accounts")({ dataDir: JAB_DIR });
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR });
+
+const PORT = +process.env.PORT || 3931;
+const PUBLIC_DIR = path.join(__dirname, "public");
+const MAX_BODY = 256 * 1024, MAX_IMAGE = 40 * 1024 * 1024;
+
+/* ---------- sessions: a signed token, sent as a header by the page and kept as a cookie too ---------- */
+function tokensOf(req) {
+  const out = [], h = String(req.headers["x-gd-token"] || "");
+  if (h) out.push(h);
+  const m = String(req.headers.cookie || "").match(/(?:^|;\s*)bds_token=([^;]+)/);
+  if (m && m[1] !== h) out.push(m[1]);
+  return out;
+}
+// "Remember me" keeps the sign-in until 90 days after you last used the app (the cookie is renewed as you use it); otherwise the cookie lasts until the browser closes.
+function setSessionCookie(req, res, token, remember) {
+  if (remember === undefined) remember = /(?:^|;\s*)bds_rem=1/.test(String(req.headers.cookie || ""));
+  const secure = String(req.headers["x-forwarded-proto"] || "").includes("https") ? "; Secure" : "", age = remember ? `; Max-Age=${90 * 86400}` : "";
+  res.setHeader("set-cookie", [`bds_token=${token}; Path=/; HttpOnly; SameSite=Lax${age}${secure}`, remember ? `bds_rem=1; Path=/; HttpOnly; SameSite=Lax${age}${secure}` : `bds_rem=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`]);
+}
+const clearSessionCookie = res => res.setHeader("set-cookie", ["bds_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0", "bds_rem=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"]);
+function currentUser(req) {
+  for (const t of tokensOf(req)) { const v = accounts.verify(t); if (v) { req._session = v; accounts.touch(v.user.id); return v.user; } }
+  return null;
+}
+const attempts = new Map();
+function throttled(req, key, max, windowMs) {
+  const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+  const k = key + ":" + ip, now = Date.now();
+  const a = (attempts.get(k) || []).filter(t => now - t < windowMs); a.push(now); attempts.set(k, a);
+  if (attempts.size > 2000) attempts.clear();
+  return a.length > max;
+}
+function readBody(req, max = MAX_BODY) {
+  return new Promise((ok, bad) => {
+    const chunks = []; let size = 0;
+    req.on("data", c => { size += c.length; if (size > max) { bad(new Error("too large")); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => ok(Buffer.concat(chunks))); req.on("error", bad);
+  });
+}
+const send = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
+const sendErr = (res, e) => send(res, e.status || 500, { code: e.status === 401 || e.status === 423 ? "bad_login" : "error", message: e.status ? e.message : "Something went wrong.", left: e.left });
+
+/* ---------- sign-in and account routes (the contract the shared gate and Quick Access screens expect) ---------- */
+async function accountRoutes(req, res, p) {
+  if (!p.startsWith("/api/account/")) return false;
+  try {
+    const body = req.method === "GET" ? {} : JSON.parse((await readBody(req)).toString() || "{}");
+    const issue = (u, remember) => { const token = accounts.mint(u.id); setSessionCookie(req, res, token, remember); return token; };
+    if (p === "/api/account/register") return send(res, 410, { code: "signup_moved", message: "Ask the practice admin to add you to JoolzApp Biz." }), true;
+    if (p === "/api/account/login" && req.method === "POST") {
+      if (body.quick && typeof body.quick === "object") {
+        if (throttled(req, "quick", 40, 600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again in a few minutes." }), true;
+        const u = accounts.qLogin(body.quick); send(res, 200, { token: issue(u, true), user: accounts.publicUser(u) }); return true;
+      }
+      if (throttled(req, "login", 10, 600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again in a few minutes." }), true;
+      const u = accounts.login(String(body.email || ""), String(body.password || ""));
+      send(res, 200, { token: issue(u, !!body.remember), user: accounts.publicUser(u) }); return true;
+    }
+    if (p === "/api/account/forgot" && req.method === "POST") {   // there is no email in JAB: the admin sets a new password in JAB Admin
+      if (throttled(req, "forgot", 5, 3600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again later." }), true;
+      send(res, 200, { ok: true, message: "Ask the practice admin to set a new password for you in JAB Admin." }); return true;
+    }
+    if (p === "/api/account/logout" && req.method === "POST") { clearSessionCookie(res); send(res, 200, { ok: true }); return true; }
+    const u = currentUser(req);
+    if (!u) return send(res, 401, { code: "signin_required", message: "Sign in to continue." }), true;
+    if (p === "/api/account/me" && req.method === "GET") {
+      setSessionCookie(req, res, accounts.mint(u.id));
+      send(res, 200, { user: { ...accounts.publicUser(u), portalUrl: "" } }); return true;
+    }
+    if (p === "/api/account/password" && req.method === "POST") {
+      if (throttled(req, "pw", 10, 600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again in a few minutes." }), true;
+      accounts.changeOwnPassword(u.id, String(body.current || ""), String(body.password || ""));
+      send(res, 200, { ok: true, token: issue(u) }); return true;   // every other sign-in was ended, this one carries on
+    }
+    // Quick Access: one PIN or pattern per person; each device that turns it on gets its own id and secret.
+    if (p === "/api/account/quick/status" && req.method === "GET") return send(res, 200, accounts.qStatus(u)), true;
+    if (p === "/api/account/quick" && req.method === "GET") return send(res, 200, { devices: accounts.qList(u) }), true;
+    if (p === "/api/account/quick" && req.method === "POST") return send(res, 201, accounts.qSetup(u.id, { kind: String(body.kind || ""), code: String(body.code || ""), label: String(body.label || "This device") })), true;
+    const m = /^\/api\/account\/quick\/([\w-]{22})$/.exec(p);
+    if (m && req.method === "DELETE") return send(res, 200, accounts.qRemove(u.id, m[1])), true;
+    send(res, 404, { code: "not_found" }); return true;
+  } catch (e) {
+    if (e && e.status) { sendErr(res, e); return true; }
+    throw e;
+  }
+}
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+
+const PERMS = {
+  admin: ["search", "notes.read", "notes.write", "img.read", "img.write", "settings", "bin"],
+  assistant: ["search", "notes.read", "notes.write", "img.read", "img.write"],
+  receptionist: ["search", "img.read", "img.write"]
+};
+const can = (u, k) => (PERMS[u.role] || []).includes(k);
+const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };
+const PREF_KEYS = { theme: ["light", "dark", ""] };
+
+/* Every open, search, save and delete is written to an audit log (who, what, which record), never the patient's details. */
+function audit(user, what, unid, extra) { try { fs.appendFileSync(path.join(DATA_DIR, "audit.log"), JSON.stringify({ at: new Date().toISOString(), user: user.email, role: user.role, what, unid: unid || undefined, ...(extra || {}) }) + "\n"); } catch {} }
+const lastSeen = new Map();     // UNID -> the live eMD row of the last search, so a saved label always comes from eMD, never from the browser
+const remember = rows => { const t = Date.now(); for (const r of rows) lastSeen.set(r.unid, { r, t }); if (lastSeen.size > 3000) for (const [k, v] of lastSeen) if (t - v.t > 3600e3) lastSeen.delete(k); };
+
+async function api(req, res, p, user, url) {
+  const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
+  if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: PERMS[user.role] || [] }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, imageTypes: store.IMG_TYPES });
+  if (p === "/api/prefs" && m === "PUT") {
+    const b = await J(), next = { ...(user.prefs || {}) }; for (const [k, t] of Object.entries(PREF_KEYS)) if (k in b && t.includes(b[k])) next[k] = b[k];
+    accounts.setPrefs(user.id, next); return send(res, 200, { ok: true, prefs: next });
+  }
+  if (p === "/api/search" && m === "GET") {
+    need(user, "search"); const q = url.searchParams.get("q") || "", rows = await emd.search(q); remember(rows); audit(user, "search");
+    const local = new Set(store.listPatients().map(x => x.unid));
+    return send(res, 200, { rows: rows.map(r => ({ ...r, local: local.has(r.unid) })) });
+  }
+  if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients() }); }
+  if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
+    need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || ""));
+    if (!seen && !store.patient(String(b.unid || ""))) return send(res, 409, { code: "search_again", message: "Search for the patient again, then open them." });
+    const pt = seen ? store.upsertPatient(seen.r) : store.patient(b.unid); audit(user, "open", pt.unid); return send(res, 200, { patient: pt });
+  }
+  let mm = /^\/api\/patients\/([0-9A-F]{32})$/.exec(p);
+  if (mm && m === "GET") {
+    need(user, "search"); const pt = store.patient(mm[1]); if (!pt) return send(res, 404, { code: "not_found", message: "No notes or images are saved for that patient yet." });
+    const nr = can(user, "notes.read"), ir = can(user, "img.read"), keep = x => !x.deleted;
+    audit(user, "view", pt.unid);
+    return send(res, 200, { patient: pt, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
+  }
+  mm = /^\/api\/patients\/([0-9A-F]{32})\/notes(?:\/([\w-]+)(?:\/(history|restore))?)?$/.exec(p);
+  if (mm) {
+    const [, unid, id, sub] = mm;
+    if (!id && m === "POST") { need(user, "notes.write"); const n = store.addNote(unid, user, (await J()).text); audit(user, "note.add", unid); return send(res, 201, { note: n }); }
+    if (id && !sub && m === "PUT") { need(user, "notes.write"); const n = store.editNote(unid, user, id, (await J()).text); audit(user, "note.edit", unid); return send(res, 200, { note: n }); }
+    if (id && !sub && m === "DELETE") { need(user, "notes.write"); store.binNote(unid, user, id, true); audit(user, "note.bin", unid); return send(res, 200, { ok: true }); }
+    if (id && sub === "history" && m === "GET") { need(user, "notes.read"); const n = store.notesOf(unid).notes.find(x => x.id === id); return n ? send(res, 200, { edits: n.edits }) : send(res, 404, { code: "not_found" }); }
+    if (id && sub === "restore" && m === "POST") { need(user, "bin"); store.binNote(unid, user, id, false); audit(user, "note.restore", unid); return send(res, 200, { ok: true }); }
+  }
+  mm = /^\/api\/patients\/([0-9A-F]{32})\/imaging(?:\/([\w-]+)(?:\/(file|restore))?)?$/.exec(p);
+  if (mm) {
+    const [, unid, id, sub] = mm;
+    if (!id && m === "POST") {
+      need(user, "img.write"); const mime = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase(), q = url.searchParams;
+      const buf = await readBody(req, MAX_IMAGE), it = store.addImage(unid, user, { mime, name: q.get("name"), type: q.get("type"), date: q.get("date"), tags: q.get("tags"), note: q.get("note") }, buf);
+      audit(user, "image.add", unid); return send(res, 201, { image: it });
+    }
+    if (id && sub === "file" && m === "GET") {
+      need(user, "img.read"); const f = store.imageFile(unid, id); if (f.item.deleted) return send(res, 404, { code: "not_found" });
+      audit(user, "image.view", unid);
+      res.writeHead(200, { "content-type": f.item.mime, "content-length": f.item.size, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "content-disposition": 'inline; filename="' + f.item.id + "." + f.item.ext + '"' });
+      return fs.createReadStream(f.path).pipe(res);
+    }
+    if (id && !sub && m === "PUT") { need(user, "img.write"); return send(res, 200, { image: store.editImage(unid, id, await J()) }); }
+    if (id && !sub && m === "DELETE") { need(user, "img.write"); store.binImage(unid, user, id, true); audit(user, "image.bin", unid); return send(res, 200, { ok: true }); }
+    if (id && sub === "restore" && m === "POST") { need(user, "bin"); store.binImage(unid, user, id, false); audit(user, "image.restore", unid); return send(res, 200, { ok: true }); }
+  }
+  if (p === "/api/bin" && m === "GET") { need(user, "bin"); return send(res, 200, { items: store.bin() }); }
+  if (p === "/api/settings/emd" && m === "PUT") { need(user, "settings"); const b = await J(); const s = emd.setSettings({ base: b.base, username: b.username, password: b.password }); audit(user, "emd.settings"); return send(res, 200, s); }
+  if (p === "/api/settings/emd" && m === "DELETE") { need(user, "settings"); emd.clearSettings(); audit(user, "emd.clear"); return send(res, 200, emd.publicSettings()); }
+  if (p === "/api/settings/emd/test" && m === "POST") { need(user, "settings"); audit(user, "emd.test"); try { return send(res, 200, await emd.test()); } catch (e) { return send(res, 200, { ok: false, message: e.status ? e.message : "The test failed." }); } }
+  return send(res, 404, { code: "not_found" });
+}
+
+const server = http.createServer(async (req, res) => {
+  { const wh = res.writeHead;     // keep people signed in: renew the cookie (at most once an hour) while they use the app
+    res.writeHead = function (...a) {
+      const s = req._session;
+      if (s && !res.headersSent && !res.getHeader("set-cookie") && Date.now() - s.iat > 3600e3) setSessionCookie(req, res, accounts.mint(s.user.id));
+      return wh.apply(this, a);
+    }; }
+  try {
+    const url = new URL(req.url, "http://x"), p = decodeURIComponent(url.pathname);
+    if (p === "/healthz" || p === "/api/link") { res.writeHead(200, { "content-type": "text/plain" }); return res.end("ok"); }
+    const isPage = p === "/" || p === "/index.html", isData = p.startsWith("/api/") && !p.startsWith("/api/account/") && p !== "/api/app-config";
+    if (p === "/api/app-config") return send(res, 200, { accounts: true, signups: false, google: false, portalUrl: "", setup: accounts.count() === 0 });
+    if (await accountRoutes(req, res, p)) return;
+    let user = null;
+    if (isPage || isData) {
+      user = currentUser(req);
+      if (!user) {
+        if (isPage) { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); return fs.createReadStream(path.join(PUBLIC_DIR, "gate.html")).pipe(res); }
+        return send(res, 401, { code: "signin_required", message: "Sign in to continue." });
+      }
+      if (user.disabled) return send(res, 403, { code: "disabled", message: "This account is switched off." });
+    }
+    if (isData) return await api(req, res, p, user, url);
+    let f = p === "/" ? "/index.html" : p;
+    f = path.normalize(path.join(PUBLIC_DIR, f));
+    if (!f.startsWith(PUBLIC_DIR) || !fs.existsSync(f) || fs.statSync(f).isDirectory() || path.basename(f) === "gate.html") { res.writeHead(404); return res.end("Not found"); }
+    res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" });
+    fs.createReadStream(f).pipe(res);
+  } catch (e) {
+    if (!e.status) console.error(e);
+    if (!res.headersSent) send(res, e.status || 500, { code: "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
+  }
+});
+if (require.main === module) server.listen(PORT, () => console.log(`BDS Database running on http://0.0.0.0:${PORT}`));
+module.exports = { server, accounts, store, emd };
