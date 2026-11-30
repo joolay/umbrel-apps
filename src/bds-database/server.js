@@ -9,7 +9,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
-const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR });
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR });
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -100,9 +100,9 @@ async function accountRoutes(req, res, p) {
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
 const PERMS = {
-  admin: ["search", "notes.read", "notes.write", "img.read", "img.write", "settings", "bin"],
-  assistant: ["search", "notes.read", "notes.write", "img.read", "img.write"],
-  receptionist: ["search", "img.read", "img.write"]
+  admin: ["search", "calendar", "notes.read", "notes.write", "img.read", "img.write", "settings", "bin"],
+  assistant: ["search", "calendar", "notes.read", "notes.write", "img.read", "img.write"],
+  receptionist: ["search", "calendar", "img.read", "img.write"]
 };
 const can = (u, k) => (PERMS[u.role] || []).includes(k);
 const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };
@@ -125,6 +125,7 @@ async function api(req, res, p, user, url) {
     const local = new Set(store.listPatients().map(x => x.unid));
     return send(res, 200, { rows: rows.map(r => ({ ...r, ...(idInfo(r.id) || {}), local: local.has(r.unid) })) });
   }
+  if (p === "/api/calendar" && m === "GET") { need(user, "calendar"); audit(user, "calendar"); return send(res, 200, { ...(await cal.events(url.searchParams.get("from") || "", url.searchParams.get("to") || "")), emdUrl: emd.publicSettings().base + "/emd/dr76/emdd7680a.nsf/cloud?OpenForm" }); }
   if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })) }); }
   if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
     need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || ""));
@@ -166,7 +167,7 @@ async function api(req, res, p, user, url) {
     if (id && sub === "restore" && m === "POST") { need(user, "bin"); store.binImage(unid, user, id, false); audit(user, "image.restore", unid); return send(res, 200, { ok: true }); }
   }
   if (p === "/api/bin" && m === "GET") { need(user, "bin"); return send(res, 200, { items: store.bin() }); }
-  if (p === "/api/settings/emd" && m === "PUT") { need(user, "settings"); const b = await J(); const s = emd.setSettings({ base: b.base, username: b.username, password: b.password }); audit(user, "emd.settings"); return send(res, 200, s); }
+  if (p === "/api/settings/emd" && m === "PUT") { need(user, "settings"); const b = await J(); const s = emd.setSettings({ base: b.base, username: b.username, password: b.password, calShift: b.calShift }); audit(user, "emd.settings"); return send(res, 200, s); }
   if (p === "/api/settings/emd" && m === "DELETE") { need(user, "settings"); emd.clearSettings(); audit(user, "emd.clear"); return send(res, 200, emd.publicSettings()); }
   if (p === "/api/settings/emd/test" && m === "POST") { need(user, "settings"); audit(user, "emd.test"); try { return send(res, 200, await emd.test()); } catch (e) { return send(res, 200, { ok: false, message: e.status ? e.message : "The test failed." }); } }
   return send(res, 404, { code: "not_found" });

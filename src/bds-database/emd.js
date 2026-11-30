@@ -16,9 +16,10 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
   const load = () => { try { return JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { return {}; } };
   const save = o => { const t = FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(o), { mode: 0o600 }); fs.renameSync(t, FILE); };
   const baseOf = c => String(c.base || DEFAULT_BASE).replace(/\/+$/, "");
-  function publicSettings() { const c = load(); return { base: baseOf(c), username: c.username || "", hasPassword: !!c.password, configured: !!(c.username && c.password) }; }
-  function setSettings({ base, username, password }) {
+  function publicSettings() { const c = load(); return { calShift: Number(c.calShift) || 0, base: baseOf(c), username: c.username || "", hasPassword: !!c.password, configured: !!(c.username && c.password) }; }
+  function setSettings({ base, username, password, calShift }) {
     const c = load();
+    if (calShift !== undefined) { const n = Number(calShift); if (!Number.isFinite(n) || Math.abs(n) > 12) throw fail(400, "The calendar time shift is a number of hours between -12 and 12."); c.calShift = n; }
     if (base !== undefined) { const b = String(base).trim().replace(/\/+$/, ""); if (b && !/^https:\/\/[a-z0-9.\-]+(:\d+)?$/i.test(b)) throw fail(400, "The eMD address must start with https:// and have no path."); c.base = b || DEFAULT_BASE; }
     if (username !== undefined) c.username = String(username).trim().slice(0, 120);
     if (password) c.password = String(password).slice(0, 200);        // an empty password keeps the saved one
