@@ -36,6 +36,9 @@ const fake = http.createServer((req, res) => {
   await ok("opening needs a search first; label comes from eMD", async () => {
     assert.strictEqual((await call("POST", "/api/patients", { unid: "C".repeat(32) }, T.rec)).s, 409);
     const r = await call("POST", "/api/patients", { unid: UNID, label: { name: "HACK" } }, T.rec); assert.strictEqual(r.j.patient.label.name, "Test Patient");
+    const l = await call("GET", "/api/patients", null, T.rec); assert.strictEqual(l.j.patients.length, 0); assert.strictEqual(l.j.recent.length, 1); assert.strictEqual(l.j.recent[0].unid, UNID);      // opened only: in the person's recent list, not in the saved list
+    assert.strictEqual((await call("POST", "/api/recent/clear", null, T.rec)).s, 403); assert.strictEqual((await call("GET", "/api/patients", null, T.assistant)).j.recent.length, 1);      // the list is practice-wide, only an admin clears it
+    assert.strictEqual((await call("POST", "/api/recent/clear", null, T.admin)).s, 200); assert.strictEqual((await call("GET", "/api/patients", null, T.rec)).j.recent.length, 0);
   });
   await ok("notes: assistant writes, receptionist cannot read or write, edits keep history", async () => {
     const a = await call("POST", `/api/patients/${UNID}/notes`, { text: "Sensitive tooth 26" }, T.assistant); assert.strictEqual(a.s, 201); const id = a.j.note.id;

@@ -7,7 +7,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const UNID = /^[0-9A-F]{32}$/, ID = /^[A-Za-z0-9_-]{12,24}$/;
 const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ").trim().slice(0, n);
 const MIME = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic", "image/heif": "heif", "application/pdf": "pdf" };
-const IMG_TYPES = ["X-ray (bitewing)", "X-ray (periapical)", "Panoramic (OPG)", "CBCT", "Intra-oral photo", "Extra-oral photo", "Scan", "Document", "Other"];
+const IMG_TYPES = ["X-ray (bitewing)", "X-ray (periapical)", "Panoramic (OPG)", "CBCT", "Intra-oral photo", "Extra-oral photo", "Scan", "Document", "ID document", "Medical aid card", "Headshot", "Other"];
 
 module.exports = function makeStore(dataDir) {
   const ROOT = path.join(dataDir, "patients"); fs.mkdirSync(ROOT, { recursive: true });
@@ -20,20 +20,31 @@ module.exports = function makeStore(dataDir) {
 
   function upsertPatient(row) {                    // row comes from a live eMD search done by the server, never from the browser
     const d = dir(row.unid), f = path.join(d, "patient.json"), cur = rj(f, null);
-    const p = { unid: row.unid, label: { name: clean(row.name, 120), id: clean(row.id, 40), plan: clean(row.plan, 80) }, acc: clean(row.acc, 30), file: clean(row.file, 30), createdAt: cur ? cur.createdAt : now(), updatedAt: now() };
+    const p = { unid: row.unid, label: { name: clean(row.name, 120), id: clean(row.id, 40), plan: clean(row.plan, 80) }, acc: clean(row.acc, 30), file: clean(row.file, 30), createdAt: cur ? cur.createdAt : now(), updatedAt: now() }; if (cur && cur.address) p.address = cur.address;      // kept when the patient is opened again
     wj(f, p); return p;
   }
+  function setAddress(unid, a) {      // the address typed in New patient; eMD's quick form has no address, so it is kept here with the notes
+    const f = path.join(dir(unid), "patient.json"), cur = rj(f, null); if (!cur) return null;
+    const o = { street: clean(a && a.street, 120), suburb: clean(a && a.suburb, 80), city: clean(a && a.city, 80), code: clean(a && a.code, 10) };
+    if (o.street || o.suburb || o.city || o.code) { cur.address = o; wj(f, cur); } return cur;
+  }
   const patient = unid => rj(path.join(dir(unid), "patient.json"), null);
-  function listPatients() {
+  function listPatients(all) {
     const out = [];
     for (const u of fs.readdirSync(ROOT)) if (UNID.test(u)) {
       const p = rj(path.join(ROOT, u, "patient.json"), null); if (!p) continue;
-      const n = rj(path.join(ROOT, u, "notes.json"), { notes: [] }).notes.filter(x => !x.deleted).length, i = rj(path.join(ROOT, u, "imaging.json"), { items: [] }).items.filter(x => !x.deleted).length;
-      out.push({ ...p, notes: n, images: i });
+      const n = rj(path.join(ROOT, u, "notes.json"), { notes: [] }).notes.filter(x => !x.deleted).length, i = rj(path.join(ROOT, u, "imaging.json"), { items: [] }).items.filter(x => !x.deleted).length, c = rj(path.join(ROOT, u, "chart.json"), { items: [] }).items.filter(x => !x.deleted).length;
+      if (!all && !n && !i && !c) continue;      // opened only: it belongs in the person's recent list, not here
+      out.push({ ...p, notes: n, images: i, chart: c });
     }
     return out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   }
 
+  /* ---- practice-wide recently opened list (everyone sees the same one) ---- */
+  const RECENT = path.join(dataDir, "recent.json");
+  const recentList = () => { const l = rj(RECENT, []); return Array.isArray(l) ? l.filter(x => x && UNID.test(String(x.unid || ""))) : []; };
+  function touchRecent(pt, user) { const l = recentList().filter(x => x.unid !== pt.unid); l.unshift({ unid: pt.unid, name: pt.label.name, id: pt.label.id, plan: pt.label.plan, at: Date.now(), by: user.name || user.email || "" }); wj(RECENT, l.slice(0, 30)); }
+  const clearRecent = () => wj(RECENT, []);
   /* ---- notes: each edit keeps the old text; delete only hides ---- */
   const notesFile = u => path.join(dir(u), "notes.json");
   const notesOf = u => rj(notesFile(u), { notes: [] });
@@ -111,7 +122,7 @@ module.exports = function makeStore(dataDir) {
     if (on) { if (user.role !== "admin" && e.by !== user.id) throw fail(403, "You can only delete entries you made."); e.deleted = { at: now(), ...who(user) }; } else e.deleted = null;
     wj(chartFile(unid), d); return e;
   }
-  const bin = () => { const out = []; for (const p of listPatients()) { for (const n of notesOf(p.unid).notes) if (n.deleted) out.push({ kind: "note", unid: p.unid, patient: p.label.name, id: n.id, text: n.text.slice(0, 80), deleted: n.deleted }); for (const i of imgOf(p.unid).items) if (i.deleted) out.push({ kind: "image", unid: p.unid, patient: p.label.name, id: i.id, text: i.name, deleted: i.deleted }); for (const c of chartOf(p.unid).items) if (c.deleted) out.push({ kind: "chart", unid: p.unid, patient: p.label.name, id: c.id, text: "Tooth " + c.tooth + " · " + c.label, deleted: c.deleted }); } return out; };
+  const bin = () => { const out = []; for (const p of listPatients(true)) { for (const n of notesOf(p.unid).notes) if (n.deleted) out.push({ kind: "note", unid: p.unid, patient: p.label.name, id: n.id, text: n.text.slice(0, 80), deleted: n.deleted }); for (const i of imgOf(p.unid).items) if (i.deleted) out.push({ kind: "image", unid: p.unid, patient: p.label.name, id: i.id, text: i.name, deleted: i.deleted }); for (const c of chartOf(p.unid).items) if (c.deleted) out.push({ kind: "chart", unid: p.unid, patient: p.label.name, id: c.id, text: "Tooth " + c.tooth + " · " + c.label, deleted: c.deleted }); } return out; };
 
-  return { upsertPatient, patient, listPatients, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, CONDITIONS, IMG_TYPES, MIME, UNID };
+  return { upsertPatient, setAddress, patient, listPatients, recentList, touchRecent, clearRecent, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, CONDITIONS, IMG_TYPES, MIME, UNID };
 };
