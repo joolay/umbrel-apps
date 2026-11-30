@@ -43,6 +43,10 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
     out.sort((p, q) => p.start.localeCompare(q.start)); const v = { doctors: docs, events: out.filter(x => x.start.slice(0, 10) >= from && x.start.slice(0, 10) <= to) };
     cache.set(key, { t: Date.now(), v }); if (cache.size > 50) cache.clear(); if (raw.size > 3000) raw.clear(); return v;
   }
+  // eMD's own calendar calls this after every save: it pushes the calendar service's copy into the practice database. Without it an entry is saved but never reaches eMD.
+  async function sync(c) {
+    try { await doFetch(hostOf(c) + "/api/posts/sync/" + encodeURIComponent(dbOf(c)), { signal: AbortSignal.timeout(30000), headers: { "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" } }); return true; } catch { return false; }
+  }
   // Accept or decline an online booking exactly as eMD's own calendar does: the appointment is posted back to eMD's calendar service with the new status and the same SMS to the patient.
   const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th")), MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   async function respond(id, action) {
@@ -64,7 +68,7 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
     if (action === "accept") out.type = "0"; else out.deleted = new Date().toISOString();
     let r; try { r = await doFetch(hostOf(c) + "/api/posts/calevents/" + encodeURIComponent(dbOf(c)) + "/" + encodeURIComponent(cur.form) + "/" + encodeURIComponent(id), { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" }, body: JSON.stringify(out) }); } catch { throw fail(502, "Could not reach the eMD calendar from the Umbrel."); }
     if (!r.ok) throw fail(502, "eMD did not accept the answer (" + r.status + "). Nothing was changed here.");
-    raw.delete(id); cache.clear(); return { ok: true, status: word };
+    raw.delete(id); cache.clear(); await sync(c); return { ok: true, status: word };
   }
   // Cancel or move an existing appointment the way eMD's own calendar does: the same entry is posted back (same form and id), cancelled ones marked Cancelled + deleted, moved ones with the new start/end.
   async function fresh(id) {
@@ -83,7 +87,7 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
   async function send(c, cur, id, out) {
     let r; try { r = await doFetch(hostOf(c) + "/api/posts/calevents/" + encodeURIComponent(dbOf(c)) + "/" + encodeURIComponent(cur.form) + "/" + encodeURIComponent(id), { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" }, body: JSON.stringify(out) }); } catch { throw fail(502, "Could not reach the eMD calendar from the Umbrel."); }
     if (!r.ok) throw fail(502, "eMD did not accept the change (" + r.status + "). Nothing was changed here.");
-    raw.delete(id); cache.clear();
+    raw.delete(id); cache.clear(); await sync(c);
   }
   async function cancel(id, b) {
     const { cur, c, d } = await fresh(id); b = b || {}; id = String(id);
@@ -124,7 +128,7 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
       complaint, notes: complaint, location: "Consultation Room", sms: false, sms_schedule: "days", sms_reminder_val: d.remind || "", sms_send_now: !!b.sms, sms_msg: "Reminder for your appointment with Dr. " + (d.full || d.name) + " on " + when, email_send_now_calendar: false, recurring: false, onlinebookingind: "", onlinebooking_virtual_ind: "" };
     let r; try { r = await doFetch(hostOf(c) + "/api/posts/calevents/" + encodeURIComponent(dbOf(c)) + "/VisitNew/0", { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" }, body: JSON.stringify(out) }); } catch { throw fail(502, "Could not reach the eMD calendar from the Umbrel."); }
     if (!r.ok) throw fail(502, "eMD did not accept the appointment (" + r.status + "). Nothing was saved.");
-    cache.clear(); return { ok: true, name: out.patient_name };
+    cache.clear(); await sync(c); return { ok: true, name: out.patient_name };
   }
   const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
   return { events, doctors, respond, create, cancel, move, doctorLabel };
