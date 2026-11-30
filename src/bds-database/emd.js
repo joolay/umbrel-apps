@@ -141,6 +141,44 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
       }
     });
   }
+  // Medical aid checks for a patient eMD already has: the same agent eMD's own "Patient Benefit" screen calls (read from UIScripts.js 30/11/2026).
+  // loadInd: Initialize (who the aid is and which checks the scheme offers), MemberValidation, BenefitCheckAuto, DiscoverySavings (+ ReqAmt). The last three ask the scheme live.
+  const decodeAll = v => decode(String(v).replace(/&nbsp;/g, " ")).replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
+  function htmlLines(html) {
+    // eMD's answers are loosely nested <p>/<div> pieces: cut at every block boundary, keep each piece's own colour, then glue the pieces that belong together
+    const raw = String(html || "").replace(/<\/t[dh]>/gi, "\u0002").split(/<\/?(?:p|div|tr|li|h\d|table|tbody|thead)\b[^>]*>|<br\s*\/?>/i), pieces = [];
+    for (const b of raw) {
+      const t = decodeAll(b.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").replace(/(?:\s*\u0002\s*)+/g, " · ").replace(/^(?: · )+|(?: · )+$/g, "").trim();
+      if (!t || /^Click to view results\.?$/i.test(t)) continue;
+      pieces.push({ t: t.replace(/^.*?Click to view results\.?\s*/i, ""), head: /<u>/i.test(b), tone: /<font[^>]*color\s*=\s*["']?(?:green|#0*8000|#00ff00)|text-success/i.test(b) ? "ok" : /<font[^>]*color\s*=\s*["']?(?:red|#f00|#ff0000)|text-danger/i.test(b) ? "bad" : "" });
+    }
+    const out = [];
+    for (let i = 0; i < pieces.length; i++) {
+      const x = pieces[i], last = out[out.length - 1];
+      if (/designed only to inform you/i.test(x.t) || (x.head && /^Disclaimer\s*:?$/i.test(x.t))) continue;      // the scheme's long legal disclaimer is replaced by a short note in the app
+      if (!x.head && last && !last.head && /^(?:\(?(?:Male|Female)\)?$|ID:|.*valid and active)/i.test(x.t)) { last.t += " · " + x.t.trim(); last.tone = last.tone || x.tone; continue; }
+      if (!x.head && /\S\s*:$/.test(x.t) && x.t.length < 40 && pieces[i + 1] && !pieces[i + 1].head && !/\S\s*:$/.test(pieces[i + 1].t)) { const n = pieces[++i]; out.push({ t: x.t.replace(/\s*:$/, "") + ": " + n.t, tone: x.tone || n.tone, head: false }); continue; }
+      out.push({ t: x.t.replace(/\s*:$/, "").slice(0, 400), tone: x.tone, head: x.head });
+    }
+    for (const x of out) if (!x.tone) { if (/(?:unable to|technical error|not (?:enough|valid|covered|active|eligible)|insufficient|reject|declin|fail|invalid|error)/i.test(x.t)) x.tone = "bad"; else if (/(?:status messages|status|result)\s*:\s*success\b|valid and active|\bapproved\b|enough .*funds available/i.test(x.t)) x.tone = "ok"; }
+    return out.map(x => ({ t: x.t, tone: x.tone, head: !!x.head }));
+  }
+  function parseAid(t) {
+    const parts = {}; for (const seg of String(t).trim().split("$|$")) { const i = seg.indexOf("$~$"); if (i > 0) parts[seg.slice(0, i).trim()] = seg.slice(i + 3); }
+    const body = parts.patientBenefitAllBody || "", pv = []; const re = /<p\b[^>]*>([\s\S]*?)<\/p>/gi; let m; while ((m = re.exec(body))) pv.push(decodeAll(m[1].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim());
+    const get = k => { const i = pv.findIndex(x => x.toLowerCase().replace(/:$/, "") === k); return i >= 0 ? pv[i + 1] || "" : ""; };
+    const actions = []; if (/patBenefitMemValidation/.test(body)) actions.push("validate"); if (/patBenefitCk(?:Auto)?\b/.test(body)) actions.push("benefit"); if (/patBenefitDiscSavingCk/.test(body)) actions.push("savings");
+    const lines = []; for (const k of Object.keys(parts)) if (k !== "patientBenefitAllBody" && k !== "BenefitPatFullname" && k !== "patientBenefitAllActions") lines.push(...htmlLines(parts[k]));
+    return { name: decodeAll((parts.BenefitPatFullname || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim(), admin: get("medical admin"), plan: get("medical aid"), number: get("medical aid no"), actions, lines };
+  }
+  async function aid(unid, mode, amount) {
+    if (!/^[0-9A-F]{32}$/.test(unid)) throw fail(400, "That is not a valid eMD record ID.");
+    const ind = { info: "Initialize", validate: "MemberValidation", benefit: "BenefitCheckAuto", savings: "DiscoverySavings" }[mode]; if (!ind) throw fail(400, "Unknown check.");
+    let extra = ""; if (mode === "savings") { const a = Number(amount); if (!Number.isFinite(a) || a <= 0 || a > 1e6) throw fail(400, "Enter the amount to check, more than 0."); extra = "ReqAmt=" + a.toFixed(2) + " $$ "; }
+    const t = await agent("patUNID=" + unid + " $$ loadInd=" + ind + " $$ " + extra, "LoadPatientBenifitAll", "", mode === "info" ? 30000 : 90000);
+    const r = parseAid(t); if (mode !== "info" && !r.lines.length) r.lines.push({ t: "The scheme did not send an answer. Try again in a moment, or check in eMD.", tone: "bad" });
+    return r;
+  }
   async function autoSchemes(q) {
     q = clean(q, 60); if (q.length < 3) return [];
     const t = await agent("AltMedAidView=True $$ ", "autoCompleteMedAid", q, 20000); let j; try { j = JSON.parse(t); } catch { return []; }
@@ -197,5 +235,5 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     return out;
   }
   async function queue() { return parseQueue(await agent("ACLUserRoles=$$WebClient; [v3 Rollout] $$ ", "LoadVisitQueue", "", 40000)); }
-  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl };
+  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid };
 };

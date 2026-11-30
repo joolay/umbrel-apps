@@ -110,5 +110,13 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual((await call("POST", `${P}/${a.j.entry.id}/restore`, null, T.assistant)).s, 403);
     assert.strictEqual((await call("POST", `${P}/${a.j.entry.id}/restore`, null, T.admin)).s, 200);
   });
+  await ok("medical aid checks", async () => {      // permission and the parser (the scheme itself is only asked live from the real app)
+    const emd = require("./emd")({ dataDir: process.env.DATA_DIR });
+    const info = "BenefitPatFullname$~$ANNA TESTER$|$patientBenefitAllBody$~$<p>Medical Admin:</p><p>TESTSCHEME</p><p>Medical Aid:</p><p>TESTPLAN</p><p>Medical Aid No:</p><p>123456</p><p><button Class=\"patBenefitMemValidation\">v</button><button Class=\"patBenefitCkAuto\">b</button></p>";
+    const r = emd.parseAid(info); assert.strictEqual(r.plan, "TESTPLAN"); assert.strictEqual(r.number, "123456"); assert.deepStrictEqual(r.actions, ["validate", "benefit"]);
+    const v = emd.parseAid('patBenefitCkResult$~$<div class="panel"><p>00 : A TESTER</p><p>Female</p><p><font color="green"> valid and active</font></p></div>'); assert.strictEqual(v.lines[0].tone, "ok"); assert.ok(/00 : A TESTER/.test(v.lines[0].t) && /Female · valid and active/.test(v.lines[0].t));
+    assert.strictEqual((await call("GET", `/api/patients/${"B".repeat(32)}/aid`, null, T.admin)).s, 404);      // only for a patient opened from a search
+    assert.strictEqual((await call("POST", `/api/patients/${UNID}/aid`, { action: "nope" }, T.admin)).s, 400);
+  });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
