@@ -79,6 +79,27 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
 .srf{display:flex;gap:6px;flex-wrap:wrap}.srf label{display:flex!important;align-items:center;gap:4px!important;padding:6px 10px;border:1px solid var(--glass-line);border-radius:10px;color:var(--text)!important}.srf input{width:auto}
 .ent{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:10px 12px;margin:0 0 8px}.ent .sp{min-width:0;flex:1}.ent b{display:block}.ent .hint{display:block}
 .chip.st-planned{color:var(--warn)}.chip.st-done{color:var(--ok)}
+
+.calbar{margin:0 0 12px;justify-content:space-between;flex-wrap:wrap}.docs{margin:0 0 10px;gap:6px;flex-wrap:wrap}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.d0{--dc:var(--accent)}.d1{--dc:#7c5cd6}.d2{--dc:#d9822b}.d3{--dc:#2f9e6b}.dot{background:var(--dc)}
+.grid-wrap{overflow-x:auto;border:1px solid var(--glass-line);border-radius:16px;background:var(--glass)}
+.cg{min-width:calc(46px + var(--n)*92px)}.gh,.gb{display:grid;grid-template-columns:46px repeat(var(--n),minmax(0,1fr))}
+.gh{position:sticky;top:0;border-bottom:1px solid var(--glass-line)}.gh div{text-align:center;padding:6px 0;border-left:1px solid var(--glass-line)}.gh small{display:block;color:var(--muted);font-size:.7rem;letter-spacing:.06em;text-transform:uppercase}.gh b{font-size:1.1rem}.gh .today b{background:var(--accent);color:var(--accent-t);border-radius:99px;padding:1px 9px}
+.gt{position:relative}.gt span{position:absolute;right:6px;transform:translateY(-50%);font-size:.7rem;color:var(--muted);font-variant-numeric:tabular-nums}.gt span:first-child{transform:none}
+.gc{position:relative;border-left:1px solid var(--glass-line)}.gc.today{background:color-mix(in srgb,var(--accent) 6%,transparent)}.gc i{position:absolute;left:0;right:0;border-top:1px solid var(--glass-line)}.gc i.hf{border-top-style:dotted;opacity:.6}
+.off{position:absolute;left:0;right:0;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--glass-line) 6px 7px);opacity:.7;pointer-events:none}
+.now{position:absolute;left:0;right:0;border-top:2px solid #e5484d;z-index:2}.now::before{content:"";position:absolute;left:-4px;top:-5px;width:8px;height:8px;border-radius:50%;background:#e5484d}
+.ev{position:absolute;box-sizing:border-box;border:0;border-left:4px solid var(--dc,var(--accent));border-radius:8px;padding:2px 6px;text-align:left;font:inherit;font-size:.75rem;line-height:1.25;overflow:hidden;cursor:pointer;color:var(--text);background:color-mix(in srgb,var(--dc,var(--accent)) 20%,var(--bg));z-index:1}
+.ev b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ev small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.pd{border-left-color:#f5a524;background:color-mix(in srgb,#f5a524 22%,var(--bg))}.ev.nk{border-left-color:#e5484d;background:color-mix(in srgb,#e5484d 18%,var(--bg));text-decoration:line-through}
+.ev.bk{border-left-color:var(--muted);background:repeating-linear-gradient(135deg,var(--glass-strong) 0 6px,transparent 6px 12px);color:var(--muted)}
+.mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--glass-line);border-radius:16px;overflow:hidden;background:var(--glass)}
+.mh{padding:6px 4px;text-align:center;font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--glass-line)}
+.md{min-height:78px;padding:4px;border:0;border-right:1px solid var(--glass-line);border-bottom:1px solid var(--glass-line);background:none;font:inherit;color:var(--text);text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}.md:nth-child(7n+7){border-right:0}
+.md b{font-weight:500;font-size:.85rem}.md.other b{color:var(--muted);opacity:.6}.md.today{background:color-mix(in srgb,var(--warn) 14%,transparent)}.md.today b{color:var(--accent);font-weight:700}
+.mp{display:block;font-size:.66rem;line-height:1.3;padding:0 4px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:color-mix(in srgb,var(--accent) 20%,var(--bg))}.mp.pd{background:color-mix(in srgb,#f5a524 25%,var(--bg))}.mp.nk{background:color-mix(in srgb,#e5484d 20%,var(--bg))}.mp.bk{background:var(--glass-strong);color:var(--muted)}.kv{display:flex;gap:10px;justify-content:space-between;padding:6px 0;border-top:1px solid var(--glass-line);font-size:.9rem}.kv span{color:var(--muted)}.kv b{font-weight:600;text-align:right;word-break:break-word}.mv{display:inline-block;margin-right:4px;font-size:.62rem;line-height:1;padding:2px 3px;border-radius:99px;background:var(--ok);color:#fff}
+.more{font-size:.66rem;color:var(--muted)}
+@media (max-width:600px){.md{min-height:62px}.mp{font-size:.6rem;padding:0 2px}}
 </style>
 </head>
 <body>
@@ -130,29 +151,92 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   var parseIso = function (s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); };
   var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   var dayLabel = function (s) { var d = parseIso(s); return DAYS[d.getDay()] + " " + z2(d.getDate()) + "/" + z2(d.getMonth() + 1) + "/" + d.getFullYear(); };
-  function calRange() { var c = S.cal, d = parseIso(c.date); if (c.mode === "day") return [c.date, c.date]; var a = new Date(d); a.setDate(d.getDate() - ((d.getDay() + 6) % 7)); var b = new Date(a); b.setDate(a.getDate() + 6); return [iso(a), iso(b)]; }
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], DS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  var mondayOf = function (d) { var a = new Date(d); a.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return a; };
+  function calRange() {
+    var c = S.cal, d = parseIso(c.date);
+    if (c.mode === "day") return [c.date, c.date];
+    if (c.mode === "week" || c.mode === "list") { var a = mondayOf(d), b = new Date(a); b.setDate(a.getDate() + 6); return [iso(a), iso(b)]; }
+    var f = mondayOf(new Date(d.getFullYear(), d.getMonth(), 1)), l = new Date(d.getFullYear(), d.getMonth() + 1, 0), e = mondayOf(l); e.setDate(e.getDate() + 6); return [iso(f), iso(e)];
+  }
   function loadCal() { var r = calRange(); S.cal.err = ""; S.cal.data = null; renderCal(); api("api/calendar?from=" + r[0] + "&to=" + r[1]).then(function (j) { S.cal.data = j; }).catch(function (e) { if (e.status === 401) return location.reload(); S.cal.err = e.message; }).then(function () { if (S.view === "calendar") renderCal(); }); }
+  var mins = function (t) { return +t.slice(11, 13) * 60 + +t.slice(14, 16); };
+  function evClass(e) { return e.kind === "booking" ? "bk" : /not kept|cancel/i.test(e.status) ? "nk" : /submit|pending|request/i.test(e.status) ? "pd" : "ok"; }
+  function docColor(c, name) { var l = (c.data.doctors || []).map(function (d) { return d.name; }), i = Math.max(0, l.indexOf(name)); return i; }
+  function calTitle(c, r) {
+    var d = parseIso(c.date);
+    if (c.mode === "month") return MONTHS[d.getMonth()] + " " + d.getFullYear();
+    if (c.mode === "day") return dayLabel(c.date);
+    var a = parseIso(r[0]), b = parseIso(r[1]); return a.getDate() + " " + MONTHS[a.getMonth()].slice(0, 3) + " to " + b.getDate() + " " + MONTHS[b.getMonth()].slice(0, 3) + " " + b.getFullYear();
+  }
+  function lanes(list) {                                   // side-by-side columns for overlapping appointments
+    var out = [], cols = [];
+    list.slice().sort(function (p, q) { return p.start.localeCompare(q.start) || q.end.localeCompare(p.end); }).forEach(function (e) {
+      var s0 = mins(e.start), e0 = Math.max(mins(e.end || e.start), s0 + 20), i = 0;
+      while (cols[i] && cols[i] > s0) i++;
+      cols[i] = e0; out.push({ e: e, lane: i, s0: s0, e0: e0 });
+    });
+    out.forEach(function (o) { var n = 1; out.forEach(function (p) { if (p.s0 < o.e0 && p.e0 > o.s0) n = Math.max(n, p.lane + 1); }); o.n = n; });
+    out.forEach(function (o) { var n = o.n; out.forEach(function (p) { if (p.s0 < o.e0 && p.e0 > o.s0) n = Math.max(n, p.n); }); o.n = n; });
+    return out;
+  }
+  function evBlock(o, c, top0, px) {
+    var e = o.e, h = Math.max(22, (o.e0 - o.s0) * px), w = 100 / o.n, tall = h > 30, rich = h > 62;
+    return '<button type="button" class="ev ' + evClass(e) + ' d' + (docColor(c, e.doctor) % 4) + '" data-act="evt" data-i="' + e.idx + '" style="top:' + ((o.s0 - top0) * px) + "px;height:" + h + "px;left:calc(" + (o.lane * w) + "% + 1px);width:calc(" + w + '% - 2px)"><b>' + (e.verified ? '<span class="mv" title="Medical aid verified">✓</span>' : "") + esc(e.title) + "</b>" + (tall ? "<small>" + esc(e.start.slice(11, 16) + "–" + e.end.slice(11, 16)) + (e.status && h > 58 ? " · " + esc(e.status) : "") + "</small>" : "") + (rich && e.phone ? "<small>" + esc(e.phone) + "</small>" : "") + (rich && e.notes ? "<small>" + esc(e.notes) + "</small>" : "") + "</button>";
+  }
+  function gridHtml(c, r, days, byDay) {
+    var all = c.data.events, lo = 7 * 60, hi = 18 * 60, px = 1.1;   // px per minute (66 px per hour)
+    all.forEach(function (e) { lo = Math.min(lo, Math.floor(mins(e.start) / 60) * 60); hi = Math.max(hi, Math.ceil(mins(e.end || e.start) / 60) * 60); });
+    var hrs = []; for (var m = lo; m < hi; m += 60) hrs.push(m);
+    var today = iso(new Date()), now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), H = (hi - lo) * px;
+    var head = '<div class="gh"><span></span>' + days.map(function (k) { var d = parseIso(k); return '<div class="' + (k === today ? "today" : "") + '"><small>' + DS[(d.getDay() + 6) % 7] + "</small><b>" + d.getDate() + "</b></div>"; }).join("") + "</div>";
+    var gut = '<div class="gt" style="height:' + H + 'px">' + hrs.map(function (m) { return '<span style="top:' + ((m - lo) * px) + 'px">' + z2(m / 60) + ":00</span>"; }).join("") + "</div>";
+    var cols = days.map(function (k) {
+      var lines = hrs.map(function (m) { return '<i style="top:' + ((m - lo) * px) + 'px"></i><i class="hf" style="top:' + ((m - lo + 30) * px) + 'px"></i>'; }).join(""), wk = parseIso(k).getDay(), off = wk === 0 ? '<u class="off" style="top:0;height:' + H + 'px"></u>' : wk === 6 ? '<u class="off" style="top:' + ((13 * 60 - lo) * px) + "px;height:" + Math.max(0, (hi - 13 * 60) * px) + 'px"></u>' : "";
+      var nowl = k === today && nm >= lo && nm <= hi ? '<s class="now" style="top:' + ((nm - lo) * px) + 'px"></s>' : "";
+      return '<div class="gc' + (k === today ? " today" : "") + '" style="height:' + H + 'px">' + lines + off + lanes(byDay[k] || []).map(function (o) { return evBlock(o, c, lo, px); }).join("") + nowl + "</div>";
+    }).join("");
+    return '<div class="grid-wrap"><div class="cg" style="--n:' + days.length + '">' + head + '<div class="gb">' + gut + cols + "</div></div></div>";
+  }
+  function monthHtml(c, r, byDay) {
+    var today = iso(new Date()), cur = parseIso(c.date).getMonth(), d = parseIso(r[0]), h = '<div class="mg">' + DS.map(function (x) { return "<div class=\"mh\">" + x + "</div>"; }).join("");
+    for (var i = 0; i < 42; i++) {
+      var k = iso(d), l = byDay[k] || [], last = parseIso(r[1]);
+      if (d > last) break;
+      h += '<button type="button" class="md' + (k === today ? " today" : "") + (d.getMonth() !== cur ? " other" : "") + '" data-act="cday" data-d="' + k + '"><b>' + d.getDate() + "</b>" + l.slice(0, 3).map(function (e) { return '<span class="mp ' + evClass(e) + '">' + esc(e.start.slice(11, 16) + " " + e.title) + "</span>"; }).join("") + (l.length > 3 ? '<span class="more">+' + (l.length - 3) + " more</span>" : "") + "</button>";
+      d.setDate(d.getDate() + 1);
+    }
+    return h + "</div>";
+  }
+  function listHtml(c, days, byDay) {
+    var multi = c.data.doctors && c.data.doctors.length > 1, any = false, h = "";
+    days.forEach(function (k) { var l = byDay[k] || []; if (!l.length) return; any = true; h += '<div class="sec">' + dayLabel(k) + " · " + l.length + '</div><ul class="list">' + l.map(function (e) {
+      return '<li><button type="button" class="pt card" data-act="evt" data-i="' + e.idx + '"><span class="tm">' + esc(e.start.slice(11, 16)) + "<small>" + esc(e.end.slice(11, 16)) + '</small></span><span class="sp"><b>' + esc(e.title) + "</b><small>" + esc([e.kind === "booking" ? "Booking" : "", e.phone, e.plan, e.visit, multi ? e.doctor : "", e.notes].filter(Boolean).join(" · ")) + "</small></span>" + (e.status ? '<span class="chip ' + (evClass(e) === "nk" ? "bad" : "") + '">' + esc(e.status) + "</span>" : "") + "</button></li>"; }).join("") + "</ul>"; });
+    return any ? h : '<p class="empty">Nothing booked in this period.</p>';
+  }
   function renderCal() {
-    var c = S.cal, r = calRange(), h = mainTabs() + '<div class="row" style="margin:0 0 12px;justify-content:space-between"><div class="row"><button class="btn" data-act="cprev" aria-label="Previous">&lsaquo;</button><button class="btn" data-act="ctoday">Today</button><button class="btn" data-act="cnext" aria-label="Next">&rsaquo;</button></div><div class="row"><button class="btn" data-act="cmode" data-m="day" aria-pressed="' + (c.mode === "day") + '">Day</button><button class="btn" data-act="cmode" data-m="week" aria-pressed="' + (c.mode === "week") + '">Week</button></div></div>';
-    h += '<h1 class="t">' + (c.mode === "day" ? dayLabel(c.date) : dayLabel(r[0]).split(" ").slice(1).join(" ") + " to " + dayLabel(r[1]).split(" ").slice(1).join(" ")) + '</h1>';
-    if (c.err) h += '<div class="card ph"><p class="bad">' + esc(c.err) + '</p></div>';
+    var c = S.cal, r = calRange(), h = mainTabs() + '<div class="row calbar"><div class="row"><button class="btn" data-act="cprev" aria-label="Previous">&lsaquo;</button><button class="btn" data-act="ctoday">Today</button><button class="btn" data-act="cnext" aria-label="Next">&rsaquo;</button></div><div class="row">' + [["day", "Day"], ["week", "Week"], ["month", "Month"], ["list", "List"]].map(function (x) { return '<button class="btn" data-act="cmode" data-m="' + x[0] + '" aria-pressed="' + (c.mode === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div></div>";
+    h += '<h1 class="t">' + esc(calTitle(c, r)) + "</h1>";
+    if (c.err) h += '<div class="card ph"><p class="bad">' + esc(c.err) + "</p></div>";
     else if (!c.data) h += '<p class="empty">Loading the calendar…</p>';
     else {
-      var multi = c.data.doctors && c.data.doctors.length > 1, ev = c.data.events, days = {};
-      ev.forEach(function (e) { (days[e.start.slice(0, 10)] = days[e.start.slice(0, 10)] || []).push(e); });
-      var keys = c.mode === "day" ? [c.date] : Object.keys(days).sort();
-      if (!ev.length) h += '<p class="empty">Nothing booked ' + (c.mode === "day" ? "on this day" : "this week") + '.</p>';
-      keys.forEach(function (k) {
-        if (!(days[k] || []).length) return;
-        if (c.mode === "week") h += '<div class="sec">' + dayLabel(k) + " · " + days[k].length + "</div>";
-        h += '<ul class="list">' + days[k].map(function (e) {
-          var st = { "Appointment Not Kept": "bad" }[e.status] || "";
-          return '<li><button type="button" class="pt card" data-act="calopen" data-t="' + esc(e.title) + '" data-k="' + e.kind + '"><span class="tm">' + esc(e.start.slice(11, 16)) + "<small>" + esc(e.end.slice(11, 16)) + '</small></span><span class="sp"><b>' + esc(e.title) + '</b><small>' + esc([e.kind === "booking" ? "Booking" : "", multi ? e.doctor : ""].filter(Boolean).join(" · ")) + '</small></span>' + (e.status ? '<span class="chip ' + st + '">' + esc(e.status) + "</span>" : "") + "</button></li>";
-        }).join("") + "</ul>";
-      });
+      var byDay = {}, days = [], d = parseIso(r[0]), end = parseIso(r[1]);
+      c.data.events.forEach(function (e, i) { e.idx = i; (byDay[e.start.slice(0, 10)] = byDay[e.start.slice(0, 10)] || []).push(e); });
+      for (; d <= end; d.setDate(d.getDate() + 1)) days.push(iso(d));
+      var docs = c.data.doctors || [];
+      if (docs.length > 1) h += '<div class="row docs">' + docs.map(function (x, i) { return '<span class="chip"><i class="dot d' + (i % 4) + '"></i>' + esc(x.name) + "</span>"; }).join("") + "</div>";
+      h += c.mode === "month" ? monthHtml(c, r, byDay) : c.mode === "list" ? listHtml(c, days, byDay) : gridHtml(c, r, c.mode === "day" ? [c.date] : days.slice(0, 7), byDay);
+      h += '<div class="legend"><span><i style="background:var(--accent)"></i>Booked</span><span><i style="background:#f5a524"></i>Pending</span><span><i style="background:#e5484d"></i>Not kept</span><span><i style="background:var(--muted)"></i>Blocked time / booking</span></div>';
       h += '<p class="hint">Read from eMD. To book or change an appointment, use eMD: <a href="' + esc(c.data.emdUrl) + '" target="_blank" rel="noopener">Open eMD</a> (then tap Calendar).</p>';
     }
     $("#main").innerHTML = h;
+  }
+  function evDialog(i) {
+    var e = S.cal.data.events[i], row = function (k, v) { return v ? '<div class="kv"><span>' + k + "</span><b>" + esc(v) + "</b></div>" : ""; };
+    open('<form method="dialog" class="evd"><h2>' + esc(e.title) + '</h2><p class="hint" style="margin:0 0 8px">' + esc(dayLabel(e.start.slice(0, 10))) + " · " + esc(e.start.slice(11, 16) + " to " + e.end.slice(11, 16)) + "</p>" +
+      '<div class="meta" style="margin:0 0 10px">' + (e.status ? '<span class="chip ' + (evClass(e) === "nk" ? "bad" : "") + '">' + esc(e.status) + "</span>" : "") + '<span class="chip">' + (e.kind === "booking" ? "Booking / blocked time" : "Patient appointment") + "</span>" + (e.verified ? '<span class="chip ok">Medical aid verified</span>' : "") + "</div>" +
+      row("Phone", e.phone) + row("Medical aid", e.plan) + row("Account", e.acc) + row("Visit", e.visit) + row("Dependant", e.dep) + row("Doctor", e.doctor) + row("Notes", e.notes) +
+      '<div class="dl-actions"><button class="btn" value="cancel">Close</button>' + (e.unid && can("search") ? '<button class="btn primary" type="button" data-act="calpat" data-u="' + e.unid + '">Open patient</button>' : e.kind === "patient" ? '<button class="btn primary" type="button" data-act="calopen" data-t="' + esc(e.title) + '" data-k="patient">Find patient</button>' : "") + "</div></form>");
   }
   function renderHome() {
     var h = mainTabs() + '<form class="sbox" id="sform"><input type="search" id="q" placeholder="Name, ID number or account number" autocomplete="off" value="' + esc(S.q) + '"><button class="btn primary" type="submit">' + (S.busy ? "Searching…" : "Search") + '</button></form>';
@@ -305,7 +389,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
       var e = S.emd;
       h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>eMD connection</h2><p class="hint">Patient details are read live from eMD (read-only) and are not copied here. The login is stored only on this Umbrel and is never shown again.</p>' +
         '<form id="emdf"><label>eMD address<input type="url" name="base" value="' + esc(e.base) + '" autocapitalize="none"></label><label>Username<input type="text" name="username" autocomplete="off" autocapitalize="none" value="' + esc(e.username) + '"></label><label>Password' + (e.hasPassword ? " (saved, leave empty to keep)" : "") + '<input type="password" name="password" autocomplete="new-password"></label>' +
-        '<label>Calendar time shift in hours (leave 0 unless appointment times look wrong)<input type="number" name="calShift" step="1" min="-12" max="12" value="' + esc(e.calShift || 0) + '"></label><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="emdtest">Test eMD connection</button><button class="btn" type="button" data-act="caltest">Test calendar</button>' + (e.hasPassword ? '<button class="btn" type="button" data-act="emdclear">Remove login</button>' : "") + '</div><p class="hint" id="emdres" style="margin-top:10px"></p><p class="hint" id="calres"></p></form></div>' +
+        '<label>Calendar time shift in hours (eMD sends UTC clock times; 2 is South Africa)<input type="number" name="calShift" step="1" min="-12" max="12" value="' + esc(e.calShift || 0) + '"></label><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="emdtest">Test eMD connection</button><button class="btn" type="button" data-act="caltest">Test calendar</button>' + (e.hasPassword ? '<button class="btn" type="button" data-act="emdclear">Remove login</button>' : "") + '</div><p class="hint" id="emdres" style="margin-top:10px"></p><p class="hint" id="calres"></p></form></div>' +
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Access</h2><p class="hint">Tick what each role may do. Admin always has everything. Changes apply the next time that person opens the app.</p><div id="accbox"><button class="btn" data-act="access">Show access settings</button></div></div>' +
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Bin</h2><p class="hint">Deleted notes, chart entries and images wait here until an admin restores them.</p><div id="binbox"><button class="btn" data-act="bin">Show the bin</button></div></div>';
     }
@@ -353,9 +437,12 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (a === "cdel") { if (confirm("Delete this entry? An admin can restore it from the bin.")) api("api/patients/" + S.pt.patient.unid + "/chart/" + id, "DELETE").then(function () { dlg.close(); toast("Moved to the bin."); return refreshPatient(); }).catch(fail); return; }
     if (a === "open") return openPatient(t.dataset.u);
     if (a === "main") return go(t.dataset.v);
-    if (a === "cprev" || a === "cnext") { var d = parseIso(S.cal.date); d.setDate(d.getDate() + (a === "cnext" ? 1 : -1) * (S.cal.mode === "week" ? 7 : 1)); S.cal.date = iso(d); return loadCal(); }
+    if (a === "cprev" || a === "cnext") { var d = parseIso(S.cal.date); var sg = a === "cnext" ? 1 : -1; if (S.cal.mode === "month") d = new Date(d.getFullYear(), d.getMonth() + sg, 1); else d.setDate(d.getDate() + sg * (S.cal.mode === "day" ? 1 : 7)); S.cal.date = iso(d); return loadCal(); }
     if (a === "ctoday") { S.cal.date = iso(new Date()); return loadCal(); }
     if (a === "cmode") { S.cal.mode = t.dataset.m; return loadCal(); }
+    if (a === "cday") { S.cal.date = t.dataset.d; S.cal.mode = "day"; return loadCal(); }
+    if (a === "evt") return evDialog(+t.dataset.i);
+    if (a === "calpat") { dlg.close(); return openPatient(t.dataset.u); }
     if (a === "calopen") { if (t.dataset.k !== "patient") return toast("This booking has no patient name in eMD's calendar."); S.view = "home"; S.q = t.dataset.t; S.rows = null; render(); return doSearch(S.q); }
     if (a === "caltest") { var rr = $("#calres"); rr.className = "hint"; rr.textContent = "Testing…"; var td = iso(new Date()); return api("api/calendar?from=" + td + "&to=" + td).then(function (j) { rr.className = "hint ok"; rr.textContent = "Calendar reachable: " + j.doctors.length + " doctor(s), " + j.events.length + " appointment(s) today."; }).catch(function (e) { rr.className = "hint bad"; rr.textContent = e.message; }); }
     if (a === "tab") { S.tab = t.dataset.t; if (S.tab === "visits" && S.visitsFor !== S.pt.patient.unid) { var pu = S.pt.patient.unid; S.visits = undefined; S.visitsErr = ""; api("api/patients/" + pu + "/visits").then(function (j) { S.visits = j.visits; }).catch(function (e) { S.visitsErr = e.message; }).then(function () { S.visitsFor = pu; if (S.view === "patient") render(); }); } return render(); }

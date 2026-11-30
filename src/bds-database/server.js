@@ -140,7 +140,7 @@ async function api(req, res, p, user, url) {
     const local = new Set(store.listPatients().map(x => x.unid));
     return send(res, 200, { rows: rows.map(r => ({ ...r, ...(idInfo(r.id) || {}), local: local.has(r.unid) })) });
   }
-  if (p === "/api/calendar" && m === "GET") { need(user, "calendar"); audit(user, "calendar"); return send(res, 200, { ...(await cal.events(url.searchParams.get("from") || "", url.searchParams.get("to") || "")), emdUrl: emd.publicSettings().base + "/emd/dr76/emdd7680a.nsf/cloud?OpenForm" }); }
+  if (p === "/api/calendar" && m === "GET") { need(user, "calendar"); audit(user, "calendar"); const cr = await cal.events(url.searchParams.get("from") || "", url.searchParams.get("to") || ""); remember(cr.events.filter(x => x.unid).map(x => ({ unid: x.unid, name: x.title, id: x.id13, plan: x.plan, acc: x.acc, file: "" }))); return send(res, 200, { doctors: cr.doctors, events: cr.events.map(x => { const { id13, ...o } = x; return o; }), emdUrl: emd.publicSettings().base + "/emd/dr76/emdd7680a.nsf/cloud?OpenForm" }); }
   if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })) }); }
   if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
     need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || ""));

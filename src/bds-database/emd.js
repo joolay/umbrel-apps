@@ -16,7 +16,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
   const load = () => { try { return JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { return {}; } };
   const save = o => { const t = FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(o), { mode: 0o600 }); fs.renameSync(t, FILE); };
   const baseOf = c => String(c.base || DEFAULT_BASE).replace(/\/+$/, "");
-  function publicSettings() { const c = load(); return { calShift: Number(c.calShift) || 0, base: baseOf(c), username: c.username || "", hasPassword: !!c.password, configured: !!(c.username && c.password) }; }
+  function publicSettings() { const c = load(); return { calShift: c.calShift === undefined || c.calShift === "" ? 2 : Number(c.calShift) || 0, base: baseOf(c), username: c.username || "", hasPassword: !!c.password, configured: !!(c.username && c.password) }; }
   function setSettings({ base, username, password, calShift }) {
     const c = load();
     if (calShift !== undefined) { const n = Number(calShift); if (!Number.isFinite(n) || Math.abs(n) > 12) throw fail(400, "The calendar time shift is a number of hours between -12 and 12."); c.calShift = n; }
