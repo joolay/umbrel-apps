@@ -172,5 +172,20 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
       const out = ids.map((u, i) => ({ unid: String(u).toUpperCase(), name: ((fn[i] || "") + " " + (ln[i] || "")).trim() })).filter(x => /^[0-9A-F]{32}$/.test(x.unid)); if (out.length) { cache.clear(); return out; } } }
     throw fail(502, "eMD did not confirm creating the patient. Check eMD before trying again, so nobody is entered twice.");
   }
-  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate };
+  // eMD's Visit Queue page (menu "Visit Queue"): the open visits per doctor. Read-only: the same list agent the page loads (LoadVisitQueue), parsed into rows.
+  const strip = h => decode(String(h || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+  function parseQueue(t) {
+    const out = [], body = String(t).split("$~$").slice(1).join("$~$") || String(t), docs = body.split(/<div\s+Class="panel-heading/i).slice(1);
+    for (const d of docs) {
+      const nm = /<strong>([^<]*)<\/strong>\s*\(([^)]*)\)/i.exec(d), doctor = nm ? strip(nm[1]) : "", role = nm ? strip(nm[2]) : "";
+      for (const row of d.split(/<p class='col-lg-12 col-md-6 col-sm-12 '/).slice(1)) {
+        const when = /<strong>(\d{4})\/(\d\d)\/(\d\d) (\d\d:\d\d)<\/strong><br>([^<]*)/.exec(row), u = /LoadInclusivePatientMain\('read', '([0-9A-Fa-f]{32})'/.exec(row); if (!when || !u) continue;
+        const name = /LoadInclusivePatientMain\('read'[^>]*>\s*<i[^>]*title="([^"]*)"[^>]*>[^<]*<\/i>\s*([^<]*)</.exec(row), id = /ID:\s*([^<]*)<\/p>\s*<p[^>]*>([^<]*)<\/p>/.exec(row), ma = /Medical Aid No:\s*([^<]*)</.exec(row), acc = /Acc No:\s*([^<]*)</.exec(row), mod = /Last modified:\s*([^<]*)</.exec(row), vis = /loadVisitinfo\('[0-9A-Fa-f]{32}',\s*'claimIndex','([0-9A-Fa-f]{32})'/.exec(row);
+        out.push({ unid: u[1].toUpperCase(), visit: vis ? vis[1].toUpperCase() : "", doctor, doctorRole: role, date: when[1] + "-" + when[2] + "-" + when[3], time: when[4], status: strip(when[5]), name: name ? strip(name[2]) : "", role: name ? strip(name[1]) : "", id: id ? strip(id[1]) : "", plan: id ? strip(id[2]) : "", member: ma ? strip(ma[1]) : "", acc: acc ? strip(acc[1]) : "", file: "", modified: mod ? strip(mod[1]) : "" });
+      }
+    }
+    return out;
+  }
+  async function queue() { return parseQueue(await agent("ACLUserRoles=$$WebClient; [v3 Rollout] $$ ", "LoadVisitQueue", "", 40000)); }
+  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue };
 };

@@ -102,15 +102,15 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 /* Who may do what. Admin always has everything. For Assistant and Receptionist the admin ticks features in Settings > Access (saved in <data>/access.json);
    until then these defaults apply. A write permission always needs its read permission. */
 const FEATURES = [
-  ["search", "Search and open patients"], ["calendar", "See the calendar"], ["calendar.book", "Accept or decline online bookings (texts the patient)"], ["calendar.new", "Make new appointments by clicking the calendar"], ["calendar.edit", "Cancel or move appointments (can text the patient)"], ["patients.create", "Create new patients in eMD (from a new appointment)"], ["visits", "See visit history"],
+  ["search", "Search and open patients"], ["queue", "See the visit queue"], ["calendar", "See the calendar"], ["calendar.book", "Accept or decline online bookings (texts the patient)"], ["calendar.new", "Make new appointments by clicking the calendar"], ["calendar.edit", "Cancel or move appointments (can text the patient)"], ["patients.create", "Create new patients in eMD (from a new appointment)"], ["visits", "See visit history"],
   ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"]
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
 const autoMem = new Map();
-const DEFAULTS = { assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "calendar", "img.read", "img.write"] };
+const DEFAULTS = { assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "calendar", "img.read", "img.write"] };
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
-function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
+function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("queue")) set.add("search"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
 function access() {
   try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); const up = l => (j.v >= 2 || !Array.isArray(l) || !l.includes("notes.write") ? l : l.concat(["chart.read", "chart.write"])); accessCache = { assistant: normalise(up(j.assistant)), receptionist: normalise(up(j.receptionist)) }; accessSig = sg; } }
   catch { accessCache = null; accessSig = ""; }
@@ -120,7 +120,7 @@ function saveAccess(b) { const a = { v: 2, assistant: normalise(b && b.assistant
 const permsOf = role => (role === "admin" ? KEYS.concat(ADMIN_ONLY) : access()[role] || []);
 const can = (u, k) => permsOf(u.role).includes(k);
 const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };
-const PREF_KEYS = { theme: ["light", "dark", ""] };
+const PREF_KEYS = { theme: ["light", "dark", ""], dockPos: ["left", "right", "bottom"], slotMins: ["5", "10", "15", "20", "30", "60"], apptMins: v => v === "" || (/^\d{1,3}$/.test(v) && +v >= 5 && +v <= 240), calStart: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), calEnd: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), dock: v => typeof v === "string" && /^(home|queue|calendar)(,(home|queue|calendar)){0,2}$/.test(v) && new Set(v.split(",")).size === v.split(",").length };
 
 /* Every open, search, save and delete is written to an audit log (who, what, which record), never the patient's details. */
 function audit(user, what, unid, extra) { try { fs.appendFileSync(path.join(DATA_DIR, "audit.log"), JSON.stringify({ at: new Date().toISOString(), user: user.email, role: user.role, what, unid: unid || undefined, ...(extra || {}) }) + "\n"); } catch {} }
@@ -133,7 +133,7 @@ async function api(req, res, p, user, url) {
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
   if (p === "/api/prefs" && m === "PUT") {
-    const b = await J(), next = { ...(user.prefs || {}) }; for (const [k, t] of Object.entries(PREF_KEYS)) if (k in b && t.includes(b[k])) next[k] = b[k];
+    const b = await J(), next = { ...(user.prefs || {}) }; for (const [k, t] of Object.entries(PREF_KEYS)) if (k in b && (typeof t === "function" ? t(b[k]) : t.includes(b[k]))) next[k] = b[k];
     accounts.setPrefs(user.id, next); return send(res, 200, { ok: true, prefs: next });
   }
   if (p === "/api/search" && m === "GET") {
@@ -146,6 +146,12 @@ async function api(req, res, p, user, url) {
   if (p === "/api/calendar/cancel" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.cancel(b.id, b); audit(user, "appointment.cancel", undefined, { event: String(b.id).slice(0, 60), texted: r.texted }); return send(res, 200, r); }
   if (p === "/api/calendar/move" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.move(b.id, b); audit(user, "appointment.move", undefined, { event: String(b.id).slice(0, 60), to: String(b.date || "") + " " + String(b.time || ""), texted: r.texted }); return send(res, 200, r); }
   if (p === "/api/calendar/booking" && m === "POST") { need(user, "calendar.book"); const b = await J(); const r = await cal.respond(b.id, b.action); audit(user, "booking." + b.action, undefined, { event: String(b.id).slice(0, 60) }); return send(res, 200, r); }
+  if (p === "/api/calendar/pending" && m === "GET") {      // online booking requests still waiting for an answer (today and the next two months), for the badge in the top bar
+    need(user, "calendar"); const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), a = new Date(Date.now() - 86400e3), z = new Date(Date.now() + 58 * 86400e3);
+    const j = await cal.events(iso(a), iso(z)), items = j.events.filter(e => /^pending$/i.test(e.status || "")).map(e => ({ id: e.id, title: e.title, start: e.start, doctor: e.doctor }));
+    return send(res, 200, { count: items.length, items: items.slice(0, 20) });
+  }
+  if (p === "/api/queue" && m === "GET") { need(user, "queue"); const rows = await emd.queue(); remember(rows); audit(user, "queue"); return send(res, 200, { rows, at: Date.now() }); }
   if (p === "/api/automember/schemes" && m === "GET") { need(user, "patients.create"); return send(res, 200, { schemes: await emd.autoSchemes(url.searchParams.get("q") || "") }); }
   if (p === "/api/automember/lookup" && m === "POST") {      // ask the scheme: the members are kept here and the page only sends back which ones to create
     need(user, "patients.create"); const b = await J(), r = await emd.autoLookup(b, cal.doctorLabel(String(b.doctorId || ""))), token = require("crypto").randomBytes(12).toString("hex");
@@ -178,11 +184,14 @@ async function api(req, res, p, user, url) {
     let r; try { r = await cal.create({ ...b, unid }); } catch (e) { if (b.auto) throw Object.assign(new Error("The patient was created in eMD, but the appointment was not saved (" + e.message + "). Find them in the patient search and book again; do not create them twice."), { status: e.status || 502 }); throw e; }
     audit(user, "appointment.new", unid, { when: String(b.date || "") + " " + String(b.time || "") }); return send(res, 200, r);
   }
-  if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })) }); }
+  if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })), recent: store.recentList().map(x => ({ unid: x.unid, name: String(x.name || ""), id: String(x.id || ""), plan: String(x.plan || ""), at: Number(x.at) || 0, by: String(x.by || "") })) }); }
+  if (p === "/api/recent/clear" && m === "POST") { need(user, "settings"); store.clearRecent(); audit(user, "recent.clear"); return send(res, 200, { ok: true }); }
   if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
     need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || ""));
     if (!seen && !store.patient(String(b.unid || ""))) return send(res, 409, { code: "search_again", message: "Search for the patient again, then open them." });
-    const pt = seen ? store.upsertPatient(seen.r) : store.patient(b.unid); audit(user, "open", pt.unid); return send(res, 200, { patient: pt });
+    const pt = seen ? store.upsertPatient(seen.r) : store.patient(b.unid); audit(user, "open", pt.unid);
+    store.touchRecent(pt, user);      // the practice-wide recently opened list
+    return send(res, 200, { patient: pt });
   }
   let mm = /^\/api\/patients\/([0-9A-F]{32})$/.exec(p);
   if (mm && m === "GET") {
