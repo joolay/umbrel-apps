@@ -8,6 +8,7 @@ const path = require("path");
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
+const idInfo = require("./idinfo");
 const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR });
 
 const PORT = +process.env.PORT || 3931;
@@ -122,9 +123,9 @@ async function api(req, res, p, user, url) {
   if (p === "/api/search" && m === "GET") {
     need(user, "search"); const q = url.searchParams.get("q") || "", rows = await emd.search(q); remember(rows); audit(user, "search");
     const local = new Set(store.listPatients().map(x => x.unid));
-    return send(res, 200, { rows: rows.map(r => ({ ...r, local: local.has(r.unid) })) });
+    return send(res, 200, { rows: rows.map(r => ({ ...r, ...(idInfo(r.id) || {}), local: local.has(r.unid) })) });
   }
-  if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients() }); }
+  if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })) }); }
   if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
     need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || ""));
     if (!seen && !store.patient(String(b.unid || ""))) return send(res, 409, { code: "search_again", message: "Search for the patient again, then open them." });
@@ -135,7 +136,7 @@ async function api(req, res, p, user, url) {
     need(user, "search"); const pt = store.patient(mm[1]); if (!pt) return send(res, 404, { code: "not_found", message: "No notes or images are saved for that patient yet." });
     const nr = can(user, "notes.read"), ir = can(user, "img.read"), keep = x => !x.deleted;
     audit(user, "view", pt.unid);
-    return send(res, 200, { patient: pt, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
+    return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/notes(?:\/([\w-]+)(?:\/(history|restore))?)?$/.exec(p);
   if (mm) {

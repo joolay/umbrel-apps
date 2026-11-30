@@ -1,7 +1,7 @@
 FROM node:22-alpine
 LABEL org.opencontainers.image.source=https://github.com/joolay/umbrel-apps
 WORKDIR /app
-COPY server.js accounts.js emd.js store.js package.json ./
+COPY server.js accounts.js emd.js store.js idinfo.js package.json ./
 COPY public ./public
 ENV PORT=3931 DATA_DIR=/data JAB_DIR=/jab NODE_ENV=production
 EXPOSE 3931

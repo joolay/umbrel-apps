@@ -108,12 +108,12 @@ textarea{width:100%;min-height:96px;font:inherit}
   dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
 
   /* ---------- home: live eMD search + the patients with notes or images here ---------- */
-  function rowBtn(r) { return '<li><button type="button" class="pt card" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + '</b><small>' + esc([r.id && "ID " + r.id, r.plan, r.acc].filter(Boolean).join(" · ")) + '</small></span>' + (r.local ? '<span class="chip">Has notes or images</span>' : "") + '</button></li>'; }
+  function rowBtn(r) { return '<li><button type="button" class="pt card" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + '</b><small>' + esc([r.id && "ID " + r.id, r.dob && "DOB " + r.dob + " (" + r.age + "y)", r.gender, r.plan, r.acc].filter(Boolean).join(" · ")) + '</small></span>' + (r.local ? '<span class="chip">Has notes or images</span>' : "") + '</button></li>'; }
   function renderHome() {
     var h = '<h1 class="t">Patients</h1><form class="sbox" id="sform"><input type="search" id="q" placeholder="Name, ID number or account number" autocomplete="off" value="' + esc(S.q) + '"><button class="btn primary" type="submit">' + (S.busy ? "Searching…" : "Search") + '</button></form>';
     if (S.emd && !S.emd.configured) h += '<div class="card ph"><p>eMD is not connected yet. ' + (can("settings") ? 'Add the login in Settings.' : 'Ask an admin to add the eMD login in Settings.') + '</p></div>';
     if (S.rows) h += '<div class="sec">From eMD (live)</div>' + (S.rows.length ? '<ul class="list">' + S.rows.map(rowBtn).join("") + '</ul>' : '<p class="empty">Nobody matched that search.</p>');
-    h += '<div class="sec">Patients with notes or images saved here</div>' + (S.recent.length ? '<ul class="list">' + S.recent.map(function (p) { return rowBtn({ unid: p.unid, name: p.label.name, id: p.label.id, plan: p.label.plan, acc: p.acc }).replace('</button>', '<span class="chip">' + p.notes + ' notes · ' + p.images + ' images</span></button>'); }).join("") + '</ul>' : '<p class="empty">Nothing saved yet. Search for a patient and open them to start.</p>');
+    h += '<div class="sec">Patients with notes or images saved here</div>' + (S.recent.length ? '<ul class="list">' + S.recent.map(function (p) { return rowBtn({ unid: p.unid, name: p.label.name, id: p.label.id, plan: p.label.plan, acc: p.acc, dob: p.dob, age: p.age, gender: p.gender }).replace('</button>', '<span class="chip">' + p.notes + ' notes · ' + p.images + ' images</span></button>'); }).join("") + '</ul>' : '<p class="empty">Nothing saved yet. Search for a patient and open them to start.</p>');
     $("#main").innerHTML = h;
   }
   function loadRecent() { return api("api/patients").then(function (j) { S.recent = j.patients; }); }
@@ -127,7 +127,7 @@ textarea{width:100%;min-height:96px;font:inherit}
 
   /* ---------- patient ---------- */
   function renderPatient() {
-    var j = S.pt, p = j.patient, h = '<div class="card ph"><h1>' + esc(p.label.name) + '</h1><p>' + esc([p.label.id && "ID " + p.label.id, p.label.plan, p.acc && "Acc " + p.acc].filter(Boolean).join(" · ")) + '</p></div>';
+    var j = S.pt, p = j.patient, h = '<div class="card ph"><h1>' + esc(p.label.name) + '</h1><p>' + esc([p.dob && "DOB " + p.dob + " (" + p.age + " years)", p.gender].filter(Boolean).join(" · ")) + '</p><p>' + esc([p.label.id && "ID " + p.label.id, p.label.plan, p.acc && "Acc " + p.acc].filter(Boolean).join(" · ")) + '</p></div>';
     h += '<div class="tabs">' + (j.notes !== null ? '<button class="btn" data-act="tab" data-t="notes" aria-pressed="' + (S.tab === "notes") + '">Clinical notes</button>' : "") + '<button class="btn" data-act="tab" data-t="imaging" aria-pressed="' + (S.tab === "imaging") + '">Imaging</button></div>';
     if (S.tab === "notes" && j.notes !== null) {
       if (can("notes.write")) h += '<div class="card note"><textarea id="newnote" placeholder="Write a clinical note…" maxlength="20000"></textarea><div class="dl-actions"><button class="btn primary" data-act="addnote">Save note</button></div></div>';

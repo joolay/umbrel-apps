@@ -62,5 +62,6 @@ const fake = http.createServer((req, res) => {
   });
   await ok("bad record IDs are refused", async () => { assert.strictEqual((await call("GET", "/api/patients/../../etc", null, T.admin)).s, 404); assert.strictEqual((await call("POST", "/api/patients/zz/notes", { text: "x" }, T.admin)).s, 404); });
   await ok("audit log has no patient details", async () => { const a = fs.readFileSync(path.join(process.env.DATA_DIR, "audit.log"), "utf8"); assert.ok(a.includes("note.add") && !a.includes("Sensitive") && !a.includes("8001015009087")); });
+  await ok("DOB and gender come from the SA ID", async () => { const i = require("./idinfo"); const x = i("8001015009087", new Date(2026, 10, 30)); assert.deepStrictEqual(x, { dob: "01/01/1980", age: 46, gender: "Male" }); assert.strictEqual(i("8001014009088", new Date(2026, 10, 30)).gender, "Female"); assert.strictEqual(i("1234567890123"), null); assert.strictEqual(i("AB123"), null); const r = await call("GET", "/api/search?q=test", null, T.rec); assert.strictEqual(r.j.rows[0].dob, "01/01/1980"); });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
