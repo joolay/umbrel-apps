@@ -240,7 +240,12 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   /* ---------- visit queue (eMD's Visit Queue page, read-only) ---------- */
   function loadQueue() { S.q2 = S.q2 || { rows: null, err: "", at: 0 }; S.q2.err = ""; renderQueue(); api("api/queue").then(function (j) { S.q2.rows = j.rows; S.q2.at = j.at; }).catch(function (e) { if (e.status === 401) return location.reload(); S.q2.err = e.message; }).then(function () { if (S.view === "queue") renderQueue(); }); }
   var qKey = function (r) { return r.visit || (r.unid + r.date.replace(/-/g, "") + r.time.replace(":", "")); },
-    qMissed = function (r) { return /not kept|missed|no.?show|cancel/i.test(r.status || ""); },
+    qMissed = function (r) {   // eMD word for it, or the appointment time has passed and the status still says nobody came
+      var st = String(r.status || "");
+      if (/not kept|miss|no.?show|dna|did not|cancel|absent|fail|declin/i.test(st)) return true;
+      var t = new Date(r.date + "T" + r.time + ":00");
+      return !!st && !isNaN(t) && t < new Date() && !/arriv|seat|chair|treat|done|complet|bill|claim|attend|check|paid|visit|progress|surg|wait|met|kept/i.test(st);
+    },
     qDis = function () { return ((S.me && S.me.prefs && S.me.prefs.qDismiss) || "").split(",").filter(Boolean); };
   function qSave(o) { S.me.prefs = Object.assign({}, S.me.prefs, o); renderQueue(); api("api/prefs", "PUT", o).then(function (j) { S.me.prefs = j.prefs; }).catch(fail); }
   function renderQueue() {
@@ -252,7 +257,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
       var by = {}, order = []; rows.forEach(function (r) { var k = r.doctor || "Doctor"; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(r); });
       if (!rows.length) h += '<p class="empty">' + (S.qShowDis ? "Nothing dismissed." : "Nothing left in the queue.") + "</p>";
       order.forEach(function (k) { h += "<h3 style=\"margin:14px 0 6px\">" + esc(k) + ' <small class="hint">' + by[k].length + "</small></h3><ul class=\"list\">" + by[k].sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).map(function (r) { var key = qKey(r);
-        return '<li class="qt card"><button type="button" class="qopen" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + "</b><small>" + esc([dayLabel(r.date) + " " + r.time, r.plan, r.member && "No " + r.member, r.acc].filter(Boolean).join(" · ")) + "</small></span>" + (r.role && !/main/i.test(r.role) ? '<span class="chip">' + esc(r.role) + "</span>" : "") + (r.status ? '<span class="chip">' + esc(r.status) + "</span>" : "") + '</button><span class="qact">' + (S.qShowDis ? '<button type="button" class="btn" data-act="qrestore" data-k="' + key + '">Restore</button>' : '<button type="button" class="btn" data-act="qdismiss" data-k="' + key + '" title="Remove this from your queue">Dismiss</button><button type="button" class="btn" data-act="qclaim" data-k="' + key + '" title="Coming soon">Claim</button>') + "</span></li>"; }).join("") + "</ul>"; });
+        return '<li class="qt card"><button type="button" class="qopen" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + "</b><small>" + esc([dayLabel(r.date) + " " + r.time, r.plan, r.member && "No " + r.member, r.acc].filter(Boolean).join(" · ")) + "</small></span>" + (r.role && !/main/i.test(r.role) ? '<span class="chip">' + esc(r.role) + "</span>" : "") + (r.status ? '<span class="chip">' + esc(r.status) + "</span>" : "") + (qMissed(r) ? '<span class="chip warn">Missed</span>' : "") + '</button><span class="qact">' + (S.qShowDis ? '<button type="button" class="btn" data-act="qrestore" data-k="' + key + '">Restore</button>' : '<button type="button" class="btn" data-act="qdismiss" data-k="' + key + '" title="Remove this from your queue">Dismiss</button><button type="button" class="btn" data-act="qclaim" data-k="' + key + '" title="Coming soon">Claim</button>') + "</span></li>"; }).join("") + "</ul>"; });
       h += '<p class="hint">Updated ' + new Date(q.at).toTimeString().slice(0, 5) + ". The same list as eMD's Visit Queue." + (hidM ? " " + hidM + " missed hidden." : "") + (hidD ? " " + hidD + " dismissed hidden." : "") + " Dismiss only hides it for you here; nothing changes in eMD.</p>"; }
     $("#main").innerHTML = h;
   }
