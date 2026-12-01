@@ -1,7 +1,5 @@
 "use strict";
-// The JAB dashboard's content: practice name, groups and apps (<data>/jab.json, edited by the admin on the dashboard and in JAB Admin),
-// and the address of JAB Admin (<data>/admin.json, written by JAB Admin itself so the dashboard's Admin folder can link to it).
-// Shared by server.js (dashboard) and admin.js (JAB Admin), which mount the same data folder.
+// The JAB dashboard's content: practice name, groups and apps (<data>/jab.json, edited by the admin on the dashboard and in Settings > Admin).
 const fs = require("fs"), path = require("path");
 
 const str = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n);
@@ -34,7 +32,7 @@ const SEED = {
   ]
 };
 module.exports = function makeConfig(dataDir) {
-  const DIR = path.resolve(dataDir), FILE = path.join(DIR, "jab.json"), ADMIN = path.join(DIR, "admin.json");
+  const DIR = path.resolve(dataDir), FILE = path.join(DIR, "jab.json");
   fs.mkdirSync(DIR, { recursive: true });
   const atomic = (f, o) => { const t = f + "." + process.pid + ".tmp"; fs.writeFileSync(t, JSON.stringify(o, null, 2), { mode: 0o600 }); fs.renameSync(t, f); };
   // Re-read when the file changed (the other program may have saved it).
@@ -45,8 +43,6 @@ module.exports = function makeConfig(dataDir) {
     return cache;
   }
   function save(c) { cache = cleanConfig(c); atomic(FILE, cache); sig = ""; return cache; }
-  function adminUrl() { try { const u = JSON.parse(fs.readFileSync(ADMIN, "utf8")).url; return cleanUrl(u); } catch { return ""; } }
-  function setAdminUrl(u) { u = cleanUrl(u); if (u && u !== adminUrl()) atomic(ADMIN, { url: u }); return u; }
-  return { load, save, adminUrl, setAdminUrl };
+  return { load, save };
 };
 Object.assign(module.exports, { cleanConfig, cleanUrl, SEED, GLYPHS, slug, str });

@@ -1,11 +1,10 @@
-# One image, two apps (like the JoolzApp Dashboard and Portal Admin): the JAB dashboard runs `node server.js` (default);
-# JAB Admin runs the same image with `node admin.js`. No dependencies, nothing from the family JoolzApp network.
+# JoolzApp Biz: one app. People, roles and the practice name are managed in the Admin panel under Settings (the old JAB Admin app was merged into it).
+# No dependencies, nothing from the family JoolzApp network.
 FROM node:22-alpine
 LABEL org.opencontainers.image.source="https://github.com/joolay/umbrel-apps"
 WORKDIR /app
-COPY server.js admin.js accounts.js config.js package.json ./
+COPY server.js accounts.js config.js package.json ./
 COPY public ./public
-COPY public-admin ./public-admin
 ENV PORT=3927 DATA_DIR=/data NODE_ENV=production
 EXPOSE 3927
 VOLUME /data

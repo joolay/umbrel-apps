@@ -93,6 +93,17 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
 .dl-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--text);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:.9rem;z-index:60;max-width:90vw}
 .toast.err{background:var(--danger);color:#fff}
+/* Admin panel (Settings) */
+.adm{padding:14px;margin-bottom:12px}
+.adtabs{display:flex;gap:6px;margin:8px 0 12px;flex-wrap:wrap}.adtabs .btn{flex:1 1 0;text-align:center;min-width:90px}.adtabs .btn[aria-pressed="true"]{color:var(--accent-t);border-color:transparent;background:linear-gradient(145deg,var(--accent),var(--accent-2))}
+.ad-people{display:grid;gap:10px}.ad-person{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;padding:12px;margin:0}
+.ad-av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:var(--accent-t);background:linear-gradient(145deg,var(--accent),var(--accent-2));grid-row:span 2}.ad-person.off .ad-av{filter:grayscale(1);opacity:.6}
+.ad-who b{font-size:1rem}.ad-who .em{color:var(--muted);font-size:.85rem;word-break:break-all}.ad-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px}
+.ad-acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--glass-line)}
+.ad-person .btn,.ad-top .btn{min-height:36px;padding:6px 12px;font-size:.85rem}.ad-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.chip.adm-r{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}.chip.off{color:var(--danger)}
+.ad-roles{display:grid;gap:6px;margin:8px 0;padding:0;list-style:none}.ad-roles li{padding:8px 12px;border:1px solid var(--glass-line);border-radius:12px;background:var(--glass-strong);font-size:.9rem}.ad-roles b{color:var(--text)}
+.ad-pw{display:flex;gap:8px}.ad-pw input{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -113,7 +124,7 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
 (function () {
   "use strict";
   var TOKEN = "gd.token", HEAD = "x-gd-token";
-  var S = { cfg: null, me: null, prefs: {}, edit: false, view: "apps", q: "" };
+  var S = { cfg: null, me: null, prefs: {}, edit: false, view: "apps", q: "", ad: { d: null, tab: "people" } };
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   function tok() { try { return sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN) || ""; } catch (e) { return ""; } }
@@ -156,8 +167,8 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
   /* ---------- apps view ---------- */
   function appTile(a) {
     var pick = isAdmin() && S.edit && !a.virtual, bg = "linear-gradient(145deg," + esc(a.c1) + "," + esc(a.c2) + ")";
-    var inner = '<span class="ico" style="background:' + bg + '">' + svg(a.glyph) + '</span><b>' + esc(a.name) + '</b><span class="d">' + esc(a.desc || (a.url ? "" : "Not linked yet")) + '</span><span class="badges">' +
-      (a.url ? "" : '<span class="chip warn">Not linked yet</span>') + (a.adminOnly ? '<span class="chip">Admin only</span>' : "") + "</span>";
+    var inner = '<span class="ico" style="background:' + bg + '">' + svg(a.glyph) + '</span><b>' + esc(a.name) + '</b><span class="d">' + esc(a.desc || (a.url || a.virtual ? "" : "Not linked yet")) + '</span><span class="badges">' +
+      (a.url || a.virtual ? "" : '<span class="chip warn">Not linked yet</span>') + (a.adminOnly ? '<span class="chip">Admin only</span>' : "") + "</span>";
     var tip = esc(a.desc ? a.name + ": " + a.desc : a.name);
     var hit = a.url && !(isAdmin() && S.edit)
       ? '<a class="app card" data-id="' + a.id + '" href="' + esc(a.url) + '" target="_blank" rel="noopener" title="' + tip + '">' + inner + "</a>"
@@ -173,7 +184,7 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
     var loose = shared.filter(function (a) { return !a.group; });
     if (loose.length || (pick && !c.groups.length)) sections.push({ g: null, apps: loose });
     // Admins also get the Admin folder: JAB Admin itself and every app marked admin only. It is built here, never saved as a group.
-    if (isAdmin()) sections.push({ g: { id: "__admin", name: "Admin" }, apps: apps.filter(function (a) { return a.adminOnly; }).concat(q && "jab admin".indexOf(q) < 0 ? [] : [adminTile()]), admin: true });
+    if (isAdmin()) sections.push({ g: { id: "__admin", name: "Admin" }, apps: apps.filter(function (a) { return a.adminOnly; }).concat(q && "admin people roles".indexOf(q) < 0 ? [] : [adminTile()]), admin: true });
     var h = '<section class="hero"><h1>' + esc(c.practice.name) + "</h1>" + (c.practice.tagline ? "<p>" + esc(c.practice.tagline) + "</p>" : "") + "</section>";
     if (c.apps.length > 8) h += '<input class="find" id="find" type="search" placeholder="Find an app" value="' + esc(S.q) + '" aria-label="Find an app">';
     if (pick) h += '<p class="hint">Editing: tap an app to change it, use the arrows to reorder. Tap Done when finished.</p>';
@@ -199,7 +210,7 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
   /* ---------- settings view ---------- */
   function renderSettings() {
     var h = '<div class="set">';
-    if (isAdmin()) h += '<div class="card"><h2>People and practice</h2><p class="hint">People, roles, passwords and the practice name are managed in JAB Admin, which is separate from your JoolzApp accounts.</p>' + (S.me.adminUrl ? '<a class="btn primary" href="' + esc(S.me.adminUrl) + '" target="_blank" rel="noopener">Open JAB Admin</a>' : '<p class="hint">Open JAB Admin once from its own address and a link will appear here.</p>') + "</div>";
+    if (isAdmin()) h += adminPanel();
     h += '<div class="card"><h2>Account</h2><p class="hint">Signed in as ' + esc((S.me && (S.me.name || S.me.email)) || "") + " (" + esc(ROLE[S.me.role] || "") + ').</p><div class="row"><button type="button" class="btn" data-act="qa">Quick Access (PIN or pattern)</button><button type="button" class="btn" data-act="pwchange">Change password</button><button type="button" class="btn danger" data-act="out">Sign out</button></div></div></div>';
     $("#main").className = "wrap"; $("#main").innerHTML = h; $("#bar").hidden = true;
   }
@@ -215,9 +226,66 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
     return api("api/jab", "PUT", { config: S.cfg }).then(function (j) { S.cfg = j.config; render(); if (msg) toast(msg); }).catch(function (e) { toast(e.message, true); reload().catch(function () {}); });
   }
   function setPref(o) { Object.keys(o).forEach(function (k) { S.prefs[k] = o[k]; }); return api("api/prefs", "PUT", o).catch(function () {}); }
-  function adminTile() { return { id: "__jab-admin", virtual: true, name: "JAB Admin", desc: "People, roles and practice settings", url: (S.me && S.me.adminUrl) || "", glyph: "shield", c1: "#5b21b6", c2: "#a78bfa", group: "", adminOnly: true }; }
+  function adminTile() { return { id: "__jab-admin", virtual: true, name: "Admin", desc: "People, roles and the practice", url: "", glyph: "shield", c1: "#5b21b6", c2: "#a78bfa", group: "", adminOnly: true }; }
   var byId = function (id) { if (id === "__jab-admin") return adminTile(); for (var i = 0; i < S.cfg.apps.length; i++) if (S.cfg.apps[i].id === id) return S.cfg.apps[i]; return null; };
   var uid = function (name, taken) { var b = String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "item", id = b, n = 2; while (taken.indexOf(id) >= 0) id = b + "-" + n++; return id; };
+
+  /* ---------- Admin panel (Settings): people, roles, practice ---------- */
+  var ROLE_HELP = {
+    admin: "Everything: manages people, the dashboard and its apps.",
+    doctor: "The dentist: everything clinical and the calendar, but no practice settings or bin (set in Access).",
+    assistant: "Clinical staff: reads patient details and saves clinical notes and imaging.",
+    receptionist: "Front desk: reads patient details and adds or uploads imaging, no clinical notes."
+  };
+  function when(ms) { if (!ms) return "never"; var d = new Date(ms), p = function (n) { return (n < 10 ? "0" : "") + n; }; return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes()); }
+  function genPassword() { var a = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789", o = "", r = new Uint32Array(12); (window.crypto || window.msCrypto).getRandomValues(r); for (var i = 0; i < 12; i++) o += a[r[i] % a.length]; return o; }
+  function loadAdmin() { if (S.ad.busy) return; S.ad.busy = true; api("api/admin/overview").then(function (d) { S.ad.d = d; S.ad.busy = false; if (S.view === "settings") render(); }).catch(function (e) { S.ad.busy = false; S.ad.err = e.message; if (S.view === "settings") render(); }); }
+  function adApply(d, msg) { S.ad.d = d; render(); if (msg) toast(msg); }
+  function person(u) {
+    var init = esc((u.name || u.email || "?").trim().charAt(0).toUpperCase()), me = S.me && S.me.id === u.id;
+    return '<div class="card ad-person' + (u.disabled ? " off" : "") + '"><div class="ad-av" aria-hidden="true">' + init + '</div><div class="ad-who"><b>' + esc(u.name || u.email) + (me ? " (you)" : "") + '</b><div class="em">' + esc(u.email) + '</div>' +
+      '<div class="ad-meta"><span class="chip ' + (u.role === "admin" ? "adm-r" : "") + '">' + ROLE[u.role] + "</span>" + (u.disabled ? '<span class="chip off">Switched off</span>' : "") + (u.quick ? '<span class="chip" title="Signs in with a PIN or pattern">PIN or pattern</span>' : "") + '<span class="hint" style="margin:0">Last used ' + when(u.lastActive) + "</span></div></div>" +
+      '<div class="ad-acts"><button type="button" class="btn" data-act="adedit" data-id="' + u.id + '">Edit</button><button type="button" class="btn" data-act="adpw" data-id="' + u.id + '">New password</button><button type="button" class="btn" data-act="adout" data-id="' + u.id + '">Sign out everywhere</button>' + (me ? "" : '<button type="button" class="btn danger" data-act="addel" data-id="' + u.id + '">Remove</button>') + "</div></div>";
+  }
+  function adminPanel() {
+    var d = S.ad.d, h = '<div class="card adm"><h2>Admin</h2><p class="hint">People, roles and the practice name for JoolzApp Biz. Only admins see this. It is separate from your JoolzApp accounts.</p>';
+    if (S.ad.err) h += '<p class="hint">' + esc(S.ad.err) + "</p>";
+    else if (!d) { loadAdmin(); h += '<p class="hint">Loading…</p>'; }
+    else {
+      h += '<div class="adtabs" role="tablist">' + [["people", "People"], ["practice", "Practice"], ["roles", "Roles"]].map(function (x) { return '<button type="button" class="btn" role="tab" data-act="adtab" data-t="' + x[0] + '" aria-pressed="' + (S.ad.tab === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div>";
+      if (S.ad.tab === "people") {
+        var n = {}; d.users.forEach(function (u) { n[u.role] = (n[u.role] || 0) + 1; });
+        h += '<div class="ad-top"><span class="row">' + d.roles.filter(function (r) { return n[r]; }).map(function (r) { return '<span class="chip">' + n[r] + " " + ROLE[r] + "</span>"; }).join("") + '</span><button type="button" class="btn primary" data-act="adadd">+ Add person</button></div><div class="ad-people">' + d.users.map(person).join("") + "</div>";
+      } else if (S.ad.tab === "practice") {
+        h += '<p class="hint">Shown at the top of the JoolzApp Biz home screen.</p><label>Name<input type="text" id="p-name" maxlength="60" value="' + esc(d.practice.name) + '"></label><label>Tagline<input type="text" id="p-tag" maxlength="120" value="' + esc(d.practice.tagline || "") + '"></label><div class="row"><button type="button" class="btn primary" data-act="adpsave">Save</button></div>' +
+          '<p class="hint" style="margin-top:12px">JoolzApp Biz ' + esc(d.version) + ". " + d.users.length + (d.users.length === 1 ? " person" : " people") + ", " + d.appCount + " app" + (d.appCount === 1 ? "" : "s") + " on the home screen. Sign-ins last until 90 days after the last use.</p>";
+      } else h += '<ul class="ad-roles">' + d.roles.map(function (r) { return "<li><b>" + ROLE[r] + ":</b> " + esc(ROLE_HELP[r]) + "</li>"; }).join("") + '</ul><p class="hint">What each role may do inside BDS Database is set in BDS Database under Settings, Access.</p>';
+    }
+    return h + "</div>";
+  }
+  var adRole = function (cur) { return S.ad.d.roles.map(function (r) { return '<option value="' + r + '"' + (r === cur ? " selected" : "") + ">" + ROLE[r] + "</option>"; }).join(""); };
+  var adPw = function (id) { return '<label>Password (at least 8 characters)<div class="ad-pw"><input type="text" name="password" id="' + id + '" minlength="8" autocomplete="off" autocapitalize="none" required><button type="button" class="btn" data-gen="' + id + '">Make one</button></div></label>'; };
+  function adWire(d) { [].forEach.call(d.querySelectorAll("[data-gen]"), function (b) { b.onclick = function () { d.querySelector("#" + b.dataset.gen).value = genPassword(); }; }); var s = d.querySelector("select[name=role]"), p = d.querySelector(".rh"); if (s && p) { var f = function () { p.textContent = ROLE_HELP[s.value]; }; s.onchange = f; f(); } }
+  function adDo(promise, msg) { promise.then(function (j) { $("#dlg").close(); adApply(j, msg); }).catch(function (e) { toast(e.message, true); }); return false; }
+  function adAdd() {
+    var d = open('<form method="dialog"><h2>Add a person</h2><label>Name<input type="text" name="name" maxlength="60" required></label><label>Email (they sign in with this)<input type="email" name="email" autocapitalize="none" required></label><label>Role<select name="role">' + adRole("receptionist") + '</select></label><p class="hint rh"></p>' + adPw("n-pw") + '<p class="hint">Give them this password. They can change it themselves under Settings.</p><div class="dl-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Add</button></div></form>', function (dd) {
+      var f = dd.querySelector("form"); return adDo(api("api/admin/users", "POST", { name: f.name.value, email: f.email.value, role: f.role.value, password: f.password.value }), "Added " + (f.name.value || f.email.value) + ".");
+    });
+    adWire(d); d.querySelector("#n-pw").value = genPassword();
+  }
+  function adEdit(u) {
+    var d = open('<form method="dialog"><h2>Edit ' + esc(u.name || u.email) + '</h2><label>Name<input type="text" name="name" maxlength="60" value="' + esc(u.name) + '"></label><label>Email<input type="email" name="email" autocapitalize="none" required value="' + esc(u.email) + '"></label><label>Role<select name="role">' + adRole(u.role) + '</select></label><p class="hint rh"></p><label class="chk"><input type="checkbox" name="disabled"' + (u.disabled ? " checked" : "") + '> Switched off (cannot sign in)</label><div class="dl-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Save</button></div></form>', function (dd) {
+      var f = dd.querySelector("form"); return adDo(api("api/admin/users/" + u.id, "PATCH", { name: f.name.value, email: f.email.value, role: f.role.value, disabled: f.disabled.checked }), "Saved.");
+    });
+    adWire(d);
+  }
+  function adPwd(u) {
+    var d = open('<form method="dialog"><h2>New password for ' + esc(u.name || u.email) + '</h2><p class="hint">They are signed out everywhere and their PIN or pattern is forgotten, so they sign in with this password.</p>' + adPw("r-pw") + '<div class="dl-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Set password</button></div></form>', function (dd) {
+      return adDo(api("api/admin/users/" + u.id + "/password", "POST", { password: dd.querySelector("#r-pw").value }), "Password changed. Give it to " + (u.name || u.email) + ".");
+    });
+    adWire(d); d.querySelector("#r-pw").value = genPassword();
+  }
+  var adUser = function (id) { return (S.ad.d.users || []).filter(function (u) { return u.id === id; })[0]; };
 
   /* ---------- dialogs ---------- */
   function open(html, onSubmit) {
@@ -279,6 +347,13 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
       if (act === "gedit") return groupDialog(S.cfg.groups.filter(function (z) { return z.id === g; })[0]);
       if (act === "gdel") { var gg = S.cfg.groups.filter(function (z) { return z.id === g; })[0]; if (gg && confirm("Remove the group " + gg.name + "? Its apps stay, without a group.")) { S.cfg.groups = S.cfg.groups.filter(function (z) { return z.id !== g; }); save("Group removed."); } return; }
       if (act === "fold") { var cur = Object.assign({}, S.prefs.collapsed || {}); cur[g] = !cur[g]; setPref({ collapsed: cur }); return render(); }
+      if (act === "adtab") { S.ad.tab = t.dataset.t; return render(); }
+      if (act === "adadd") return adAdd();
+      if (act === "adedit" && adUser(id)) return adEdit(adUser(id));
+      if (act === "adpw" && adUser(id)) return adPwd(adUser(id));
+      if (act === "adout" && adUser(id)) { var uo = adUser(id); if (confirm("Sign " + (uo.name || uo.email) + " out everywhere? They will need their password again.")) api("api/admin/users/" + id + "/signout", "POST").then(function (j) { adApply(j, "Signed out everywhere."); }).catch(function (e) { toast(e.message, true); }); return; }
+      if (act === "addel" && adUser(id)) { var ud = adUser(id); if (confirm("Remove " + (ud.name || ud.email) + " from JoolzApp Biz? This cannot be undone.")) api("api/admin/users/" + id, "DELETE").then(function (j) { adApply(j, "Removed."); }).catch(function (e) { toast(e.message, true); }); return; }
+      if (act === "adpsave") return api("api/admin/practice", "PUT", { name: $("#p-name").value, tagline: $("#p-tag").value }).then(function (j) { adApply(j, "Saved."); reload().catch(function () {}); }).catch(function (e) { toast(e.message, true); });
       if (act === "pwchange") return pwDialog();
       if (act === "qa") return QA && QA.manage();
       if (act === "out") return signOut();
@@ -287,13 +362,13 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
     var app = e.target.closest(".app");
     if (app) {
       var a2 = byId(app.dataset.id); if (!a2) return;
-      if (a2.virtual) { if (!a2.url) { e.preventDefault(); toast("Open JAB Admin once from its own address and this link will work."); } else if (S.edit) e.preventDefault(); return; }
+      if (a2.virtual) { e.preventDefault(); if (!S.edit) { S.view = "settings"; S.ad.tab = "people"; render(); window.scrollTo(0, 0); } return; }
       if (isAdmin() && S.edit) { e.preventDefault(); return appDialog(a2); }
       if (!a2.url) { e.preventDefault(); if (isAdmin()) appDialog(a2); else toast(a2.name + " is not linked yet."); }
     }
   });
   document.addEventListener("input", function (e) { if (e.target.id === "find") { S.q = e.target.value; var p = e.target.selectionStart; render(); var f = $("#find"); if (f) { f.focus(); try { f.setSelectionRange(p, p); } catch (x) {} } } });
-  $("#settings").addEventListener("click", function () { S.view = S.view === "settings" ? "apps" : "settings"; S.edit = false; render(); window.scrollTo(0, 0); });
+  $("#settings").addEventListener("click", function () { S.view = S.view === "settings" ? "apps" : "settings"; S.edit = false; if (S.view === "settings") S.ad.d = null; render(); window.scrollTo(0, 0); });
   function signOut() { api("api/account/logout", "POST").catch(function () {}).then(function () { try { sessionStorage.removeItem(TOKEN); localStorage.removeItem(TOKEN); } catch (e) {} location.reload(); }); }
   $("#logout").addEventListener("click", signOut);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && S.edit && !$("#dlg").open) { S.edit = false; render(); } });

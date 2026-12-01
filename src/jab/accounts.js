@@ -1,7 +1,7 @@
 "use strict";
 // JAB's own people. JoolzApp Biz is a separate network from the family JoolzApp accounts: its people, passwords, roles, preferences and Quick Access
 // codes live here, in <data>/users.json, and nothing is shared with PocketBase or the JoolzApp Dashboard (only the look comes from the shared Glass template).
-// The JAB dashboard (server.js) and JAB Admin (admin.js) run from the same image and mount the same data folder, so both use this one file:
+// The JAB dashboard (server.js) and BDS Database both read this one file (BDS mounts JAB's data folder), and the Admin panel in JAB's Settings writes it:
 // every change re-reads it under a small lock and writes it back whole (temp file + rename), so the two programs never overwrite each other.
 // Roles: admin, doctor, assistant, receptionist (the practice's own four roles). Older files with editor/member/viewonly are mapped on read:
 // editor -> assistant, member and viewonly -> receptionist.
