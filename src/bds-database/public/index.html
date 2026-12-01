@@ -116,6 +116,7 @@ textarea{width:100%;min-height:96px;font:inherit}
 table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table.acc td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--glass-line)}table.acc th:first-child,table.acc td:first-child{text-align:left;width:42%}table.acc input{width:20px;height:20px}
 .ok{color:var(--ok,#15803d)}.bad{color:var(--danger)}
 
+.jn{stroke:transparent;stroke-width:4.2;cursor:pointer;pointer-events:stroke}.jn:hover{stroke:rgba(229,72,77,.4)}.qbar i.ring,.legend i.ring{background:transparent;border:2px solid #e5484d;border-radius:50%;width:11px;height:11px;box-sizing:border-box}
 .qbar{position:sticky;top:calc(var(--dock-h,64px) + 8px);z-index:6;display:grid;gap:8px;margin:0 0 10px;padding:10px;border-radius:16px;background:var(--glass-strong);border:1px solid var(--glass-line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}.qrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.qbar .btn{min-height:36px;padding:6px 12px}.qbar .btn[aria-pressed="true"]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);border-color:transparent}.qbar .btn[disabled]{opacity:.4}.qbar i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}.tooth svg [data-s]{cursor:crosshair}
 .dent{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}.dent button[aria-pressed="true"]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);border-color:transparent}
 .chart{padding:12px 8px;margin:0 0 12px}.arch{margin:0 0 4px}.arch h3{margin:6px 4px 2px;font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);text-align:center;font-weight:600}
@@ -667,9 +668,10 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     return { top: upper ? "B" : "L", bot: upper ? "L" : "B", R: mes === "R" ? "M" : "D", L: mes === "L" ? "M" : "D", mid: ant ? "I" : "O" };
   }
   function toothState(list, t) {                // surface letter -> class, whole-tooth flag
-    var out = { zones: {}, whole: "", gone: false }, mine = list.filter(function (c) { return +c.tooth === t; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; });
+    var out = { zones: {}, whole: "", gone: false, lesions: [] }, mine = list.filter(function (c) { return +c.tooth === t; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; });
     mine.forEach(function (c) {
       var cls = c.kind === "treatment" ? (c.status === "done" ? "d" : "p") : /^(Caries|Fracture|Wear)/.test(c.label) ? "c" : /^(Missing|Extracted)/.test(c.label) ? "m" : "f";
+      if (c.kind === "finding" && /^Caries/.test(c.label)) { out.lesions.push(c.surfaces || ""); return; }      // caries are drawn as rounded outlines (one per lesion), not as filled zones
       if (cls === "m") { out.gone = true; return; }
       if (c.kind === "finding" && /^(Mobility|Impacted|Other)/.test(c.label) && !c.surfaces) return;
       (c.surfaces ? c.surfaces.split("") : ["M", "D", "O", "I", "B", "L"]).forEach(function (sf) { out.zones[sf === "I" ? "O" : sf] = cls; });
@@ -681,9 +683,33 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   function qTools() { var l = S.conds && S.conds.length ? S.conds : ["Caries", "Filling", "Crown", "Root canal", "Implant", "Missing", "Extracted", "Fracture", "Sealant", "Veneer"]; return l.filter(function (c) { return !/^(Mobility|Impacted|Other)$/.test(c); }); }
   function quickBar() {
     var q = S.qk || (S.qk = { tool: "", st: "existing" }), canT = !!Q_TREAT[q.tool]; if (!canT) q.st = "existing";
-    var tools = '<button class="btn" type="button" data-act="qtool" data-t="" aria-pressed="' + !q.tool + '">Open tooth</button>' + qTools().map(function (c) { return '<button class="btn" type="button" data-act="qtool" data-t="' + esc(c) + '" aria-pressed="' + (q.tool === c) + '"><i style="background:' + (Q_COL[c] || "#3b82c4") + '"></i>' + esc(c) + "</button>"; }).join("");
-    var sts = q.tool ? '<div class="qrow">' + [["existing", "Existing"], ["planned", "Planned"], ["done", "Done"]].map(function (x) { return '<button class="btn" type="button" data-act="qst" data-v="' + x[0] + '" aria-pressed="' + (q.st === x[0]) + '"' + (x[0] !== "existing" && !canT ? " disabled" : "") + ">" + x[1] + "</button>"; }).join("") + '<span class="hint" style="margin:0 4px">' + (Q_SURF[q.tool] ? "Tap a surface of a tooth. Tap it again to clear it." : "Tap a tooth. Tap it again to clear it.") + "</span></div>" : '<p class="hint" style="margin:0">Pick a mark, then tap teeth to apply it without opening each one.</p>';
+    var tools = '<button class="btn" type="button" data-act="qtool" data-t="" aria-pressed="' + !q.tool + '">Open tooth</button>' + qTools().map(function (c) { return '<button class="btn" type="button" data-act="qtool" data-t="' + esc(c) + '" aria-pressed="' + (q.tool === c) + '"><i ' + (c === "Caries" ? 'class="ring"' : 'style="background:' + (Q_COL[c] || "#3b82c4") + '"') + '></i>' + esc(c) + "</button>"; }).join("");
+    var sts = q.tool ? '<div class="qrow">' + [["existing", "Existing"], ["planned", "Planned"], ["done", "Done"]].map(function (x) { return '<button class="btn" type="button" data-act="qst" data-v="' + x[0] + '" aria-pressed="' + (q.st === x[0]) + '"' + (x[0] !== "existing" && !canT ? " disabled" : "") + ">" + x[1] + "</button>"; }).join("") + '<span class="hint" style="margin:0 4px">' + (q.tool === "Caries" ? "Tap a surface for a spot. Tap the line between two surfaces to join them into one; tap the line again to separate them. Tap a spot again to clear it." : Q_SURF[q.tool] ? "Tap a surface of a tooth. Tap it again to clear it." : "Tap a tooth. Tap it again to clear it.") + "</span></div>" : '<p class="hint" style="margin:0">Pick a mark, then tap teeth to apply it without opening each one.</p>';
     return '<div class="qbar" role="toolbar" aria-label="Quick marking"><div class="qrow">' + tools + "</div>" + sts + "</div>";
+  }
+  function quickCaries(tooth, sf, pair) {      // Caries: every lesion is one saved mark; surfaces are joined by tapping the line between them
+    var u = "api/patients/" + S.pt.patient.unid + "/chart", z = surfaceZones(+tooth), tt = String(tooth);
+    var letters = function (names) { return names.map(function (n) { return z[n]; }).join(""); };
+    var del = function (e) { if (!e.canDelete) { toast("That mark was made by someone else. Open the tooth to change it."); return Promise.resolve(); } return api(u + "/" + e.id, "DELETE").then(function () { S.pt.chart = S.pt.chart.filter(function (x) { return x.id !== e.id; }); }); };
+    var put = function (e, names) { return api(u + "/" + e.id, "PUT", { surfaces: letters(names) }).then(function (r) { var cd = e.canDelete; Object.assign(e, r.entry, { edits: r.entry.edits.length, canDelete: cd }); }); };
+    var add = function (names) { return api(u, "POST", { tooth: tt, kind: "finding", label: "Caries", status: "existing", surfaces: letters(names), note: "", noteId: "" }).then(function (r) { r.entry.edits = 0; r.entry.canDelete = true; S.pt.chart.push(r.entry); }); };
+    var apply = function (e, groups) { var p = groups.length ? put(e, groups[0]) : del(e); groups.slice(1).forEach(function (g) { p = p.then(function () { return add(g); }); }); return p; };
+    S.qchain = (S.qchain || Promise.resolve()).then(function () {
+      var les = S.pt.chart.filter(function (c) { return c.tooth === tt && c.kind === "finding" && /^Caries/.test(c.label); }).map(function (e) { return { e: e, n: cNames(z, e.surfaces) }; });
+      var inL = function (n) { return les.filter(function (l) { return l.n.indexOf(n) >= 0; })[0]; };
+      if (pair) {
+        var a = pair[0], b = pair[1], la = inL(a), lb = inL(b);
+        if (la && la === lb) { var parts = cParts(la.n, pair); if (parts.length < 2) { toast("These surfaces are still joined through another surface."); return; } return apply(la.e, parts); }
+        if (la && lb) return put(la.e, la.n.concat(lb.n.filter(function (x) { return la.n.indexOf(x) < 0; }))).then(function () { return del(lb.e); });
+        if (la) return put(la.e, la.n.concat([b])); if (lb) return put(lb.e, lb.n.concat([a]));
+        return add([a, b]);
+      }
+      if (sf) {
+        var name = CZ.filter(function (n) { return z[n] === sf; })[0], l = inL(name);
+        if (!l) return add([name]); return apply(l.e, cParts(l.n.filter(function (x) { return x !== name; })));
+      }
+      if (les.length) return Promise.all(les.map(function (l) { return del(l.e); })); return add(CZ);
+    }).then(render).catch(fail);
   }
   function quickMark(tooth, sf) {
     var q = S.qk, tool = q.tool, treat = q.st !== "existing" && !!Q_TREAT[tool], kind = treat ? "treatment" : "finding", status = treat ? q.st : "existing", u = "api/patients/" + S.pt.patient.unid + "/chart", whole = !Q_SURF[tool] || !sf, z = surfaceZones(+tooth), ALL = z.top + z.bot + z.L + z.R + z.mid;
@@ -698,11 +724,35 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
       return api(u, "POST", { tooth: String(tooth), kind: kind, label: tool, status: status, surfaces: whole ? "" : sf, note: "", noteId: "" }).then(function (r) { r.entry.edits = 0; r.entry.canDelete = true; S.pt.chart.push(r.entry); });
     }).then(render).catch(fail);
   }
+  // Caries: one rounded red outline per lesion (a saved chart mark). One surface = a circle, joined surfaces = a bean, every surface = a circle round the whole tooth.
+  var CZ = ["top", "bot", "L", "R", "mid"], CN = { top: [15, 4.5], bot: [15, 25.5], L: [4.5, 15], R: [25.5, 15], mid: [15, 15] }, CR = { top: 3, bot: 3, L: 3, R: 3, mid: 4.4 };
+  var CE = [["mid", "top"], ["mid", "bot"], ["mid", "L"], ["mid", "R"], ["top", "L"], ["top", "R"], ["bot", "L"], ["bot", "R"]];       // neighbouring surfaces (the lines between them)
+  function cNames(z, letters) { if (!letters) return CZ.slice(); var out = []; letters.split("").forEach(function (l) { CZ.forEach(function (n) { if ((z[n] === l || (n === "mid" && (l === "I" || l === "O"))) && out.indexOf(n) < 0) out.push(n); }); }); return out; }
+  function cEdges(names) { return CE.filter(function (e) { return names.indexOf(e[0]) >= 0 && names.indexOf(e[1]) >= 0; }); }
+  function cParts(names, skip) {      // surfaces still joined together once one line is taken away: groups of neighbours
+    var left = names.slice(), edges = cEdges(names).filter(function (e) { return !(skip && ((e[0] === skip[0] && e[1] === skip[1]) || (e[0] === skip[1] && e[1] === skip[0]))); }), out = [];
+    while (left.length) { var g = [left.shift()], i = 0; while (i < g.length) { edges.forEach(function (e) { var o = e[0] === g[i] ? e[1] : e[1] === g[i] ? e[0] : null; if (o && left.indexOf(o) >= 0) { left.splice(left.indexOf(o), 1); g.push(o); } }); i++; } out.push(g); }
+    return out;
+  }
+  function cCap(a, b, r) { var dx = b[0] - a[0], dy = b[1] - a[1], d = Math.sqrt(dx * dx + dy * dy), nx = -dy / d * r, ny = dx / d * r, f = function (n) { return n.toFixed(2); }; return "M" + f(a[0] + nx) + " " + f(a[1] + ny) + "A" + r + " " + r + " 0 0 0 " + f(a[0] - nx) + " " + f(a[1] - ny) + "L" + f(b[0] - nx) + " " + f(b[1] - ny) + "A" + r + " " + r + " 0 0 0 " + f(b[0] + nx) + " " + f(b[1] + ny) + "Z"; }
+  function cariesSvg(t, z, lesions) {
+    if (!lesions.length) return ""; var sets = lesions.map(function (l) { return cNames(z, l); }), all = {}; sets.forEach(function (n) { n.forEach(function (x) { all[x] = 1; }); });
+    if (CZ.every(function (n) { return all[n]; })) return '<circle cx="15" cy="15" r="13.4" fill="#e5484d" fill-opacity=".16" stroke="#e5484d" stroke-width="1.6" pointer-events="none"/>';
+    return '<g pointer-events="none">' + sets.map(function (names, i) {
+      var id = "cm" + t + "_" + i, sh = names.map(function (n) { return '<circle cx="' + CN[n][0] + '" cy="' + CN[n][1] + '" r="' + CR[n] + '"/>'; }).join("") + cEdges(names).map(function (e) { return '<path d="' + cCap(CN[e[0]], CN[e[1]], Math.min(CR[e[0]], CR[e[1]])) + '"/>'; }).join("");
+      return '<defs><mask id="' + id + '" maskUnits="userSpaceOnUse" x="-2" y="-2" width="34" height="34"><g fill="#fff" stroke="#fff" stroke-width="1.5">' + sh + '</g><g fill="#000">' + sh + '</g></mask><mask id="' + id + 'f" maskUnits="userSpaceOnUse" x="-2" y="-2" width="34" height="34"><g fill="#fff">' + sh + '</g></mask></defs>' +
+        '<rect x="-2" y="-2" width="34" height="34" fill="#e5484d" fill-opacity=".16" mask="url(#' + id + 'f)"/><rect x="-2" y="-2" width="34" height="34" fill="#e5484d" mask="url(#' + id + ')"/>';
+    }).join("") + "</g>";
+  }
+  function cLines(z) {      // the lines between neighbouring surfaces, tappable while the Caries mark is picked: tap one to join the two surfaces (or split them again)
+    var seg = { "mid,top": [9, 9, 21, 9], "mid,bot": [9, 21, 21, 21], "mid,L": [9, 9, 9, 21], "mid,R": [21, 9, 21, 21], "top,L": [0, 0, 9, 9], "top,R": [30, 0, 21, 9], "bot,L": [0, 30, 9, 21], "bot,R": [30, 30, 21, 21] };
+    return CE.map(function (e) { var k = e.join(","), g = seg[k]; return '<line class="jn" data-j="' + k + '" x1="' + g[0] + '" y1="' + g[1] + '" x2="' + g[2] + '" y2="' + g[3] + '"/>'; }).join("");
+  }
   function toothSvg(t, list) {
     var z = surfaceZones(t), st = toothState(list, t), has = list.some(function (c) { return +c.tooth === t; });
     function zc(letter) { var k = st.gone ? "m" : st.zones[letter === "I" ? "O" : letter]; return "z" + (k ? " " + k : ""); }
     var P = { top: "0,0 30,0 21,9 9,9", bot: "0,30 30,30 21,21 9,21", L: "0,0 9,9 9,21 0,30", R: "30,0 21,9 21,21 30,30" };
-    var svg = '<svg viewBox="0 0 30 30" aria-hidden="true"><polygon class="' + zc(z.top) + '" data-s="' + z.top + '" points="' + P.top + '"/><polygon class="' + zc(z.bot) + '" data-s="' + z.bot + '" points="' + P.bot + '"/><polygon class="' + zc(z.L) + '" data-s="' + z.L + '" points="' + P.L + '"/><polygon class="' + zc(z.R) + '" data-s="' + z.R + '" points="' + P.R + '"/><rect class="' + zc(z.mid) + '" data-s="' + z.mid + '" x="9" y="9" width="12" height="12"/>' + (st.gone ? '<path class="xm" d="M3 3L27 27M27 3L3 27"/>' : "") + "</svg>";
+    var svg = '<svg viewBox="0 0 30 30" aria-hidden="true"><polygon class="' + zc(z.top) + '" data-s="' + z.top + '" points="' + P.top + '"/><polygon class="' + zc(z.bot) + '" data-s="' + z.bot + '" points="' + P.bot + '"/><polygon class="' + zc(z.L) + '" data-s="' + z.L + '" points="' + P.L + '"/><polygon class="' + zc(z.R) + '" data-s="' + z.R + '" points="' + P.R + '"/><rect class="' + zc(z.mid) + '" data-s="' + z.mid + '" x="9" y="9" width="12" height="12"/>' + (st.gone ? '<path class="xm" d="M3 3L27 27M27 3L3 27"/>' : cariesSvg(t, z, st.lesions)) + (S.qk && S.qk.tool === "Caries" && can("chart.write") ? cLines(z) : "") + "</svg>";
     return '<button type="button" class="tooth' + (has ? " has" : "") + '" data-act="tooth" data-t="' + t + '" aria-label="Tooth ' + t + '">' + svg + "<small>" + t + "</small></button>";
   }
   function archHtml(k, list) { var r = ROWS[k], half = r.length / 2; return '<div class="arch"><h3>' + ARCH[k] + '</h3><div class="trow">' + r.slice(0, half).map(function (t) { return toothSvg(t, list); }).join("") + '<span class="mid"></span>' + r.slice(half).map(function (t) { return toothSvg(t, list); }).join("") + "</div></div>"; }
@@ -742,7 +792,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     loadVisits(); var d = dentOf(j), list = chartList(j), w = can("chart.write"), rows = d === "permanent" ? ["pu", "pl"] : d === "primary" ? ["eu", "el"] : ["pu", "eu", "el", "pl"];
     var h = '<div class="dent">' + [["permanent", "Permanent"], ["mixed", "Mixed"], ["primary", "Primary"]].map(function (x) { return '<button class="btn" data-act="dent" data-d="' + x[0] + '" aria-pressed="' + (d === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div>";
     if (w) h += quickBar();
-    h += '<div class="card chart">' + rows.map(function (k) { return archHtml(k, list); }).join("") + '<div class="legend"><span><i style="background:#e5484d"></i>Caries / fracture</span><span><i style="background:#3b82c4"></i>Existing work</span><span><i style="background:#f5a524"></i>Planned</span><span><i style="background:#2f9e6b"></i>Done (incl. from eMD visits)</span><span><i style="background:var(--glass-line)"></i>Missing</span></div></div>';
+    h += '<div class="card chart">' + rows.map(function (k) { return archHtml(k, list); }).join("") + '<div class="legend"><span><i class="ring"></i>Caries</span><span><i style="background:#e5484d"></i>Fracture / wear</span><span><i style="background:#3b82c4"></i>Existing work</span><span><i style="background:#f5a524"></i>Planned</span><span><i style="background:#2f9e6b"></i>Done (incl. from eMD visits)</span><span><i style="background:var(--glass-line)"></i>Missing</span></div></div>';
     h += '<p class="hint" style="margin:0 0 10px">' + (w ? "Tap a tooth to record a finding or a treatment." : "Tap a tooth to see what is recorded.") + " Surfaces: M mesial, D distal, O occlusal, I incisal, B buccal, L lingual. Saved here, nothing is written to eMD. Teeth treated in eMD visits are marked automatically.</p>";
     var plan = list.filter(function (c) { return c.kind === "treatment"; }).sort(function (a, b) { return (a.status === "done") - (b.status === "done") || +a.tooth - +b.tooth; }), fnd = list.filter(function (c) { return c.kind === "finding"; }).sort(function (a, b) { return +a.tooth - +b.tooth; });
     h += '<div class="sec">Treatment plan</div>' + (plan.length ? plan.map(entHtml).join("") : '<p class="empty">No treatments planned.</p>');
@@ -910,7 +960,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (a === "dent") { S.dent = t.dataset.d; S.dentFor = S.pt.patient.unid; return render(); }
     if (a === "qtool") { S.qk = S.qk || { st: "existing" }; S.qk.tool = t.dataset.t; if (!Q_TREAT[S.qk.tool]) S.qk.st = "existing"; return render(); }
     if (a === "qst") { S.qk.st = t.dataset.v; return render(); }
-    if (a === "tooth") { if (S.qk && S.qk.tool && can("chart.write")) { var zs = e.target.closest ? e.target.closest("[data-s]") : null; return quickMark(t.dataset.t, zs ? zs.getAttribute("data-s") : ""); } return toothDialog(t.dataset.t); }
+    if (a === "tooth") { if (S.qk && S.qk.tool && can("chart.write")) { var jn = e.target.closest ? e.target.closest("[data-j]") : null, zs = e.target.closest ? e.target.closest("[data-s]") : null; if (S.qk.tool === "Caries") return quickCaries(t.dataset.t, zs ? zs.getAttribute("data-s") : "", jn ? jn.getAttribute("data-j").split(",") : null); return quickMark(t.dataset.t, zs ? zs.getAttribute("data-s") : ""); } return toothDialog(t.dataset.t); }
     if (a === "cedit") return toothDialog(S.pt.chart.filter(function (x) { return x.id === id; })[0].tooth, id);
     if (a === "chist") return chistDialog(id);
     if (a === "cdone") return api("api/patients/" + S.pt.patient.unid + "/chart/" + id, "PUT", { status: "done" }).then(function () { toast("Marked done."); return refreshPatient(); }).catch(fail);
