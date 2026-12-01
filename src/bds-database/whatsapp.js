@@ -1,0 +1,135 @@
+// WhatsApp Web link for BDS Database. The practice's own WhatsApp number is linked once, like WhatsApp Web (scan a QR code in Settings > WhatsApp), and the people the admin selects
+// can then message patients and read their replies from the patient's screen. Built on Baileys (a WhatsApp Web client, no browser needed). This is an unofficial client: WhatsApp can
+// restrict numbers that send unsolicited or bulk messages, so the app only sends one message at a time, typed by a person, never in bulk and never automatically.
+// Everything lives in the data folder: whatsapp.json (settings), whatsapp-auth/ (the linked session: treat like a password), whatsapp-chats.json (messages and patient links).
+"use strict";
+const fs = require("fs");
+const path = require("path");
+
+module.exports = function whatsapp(opts) {
+  const dir = opts.dataDir, CFG = path.join(dir, "whatsapp.json"), AUTH = path.join(dir, "whatsapp-auth"), CHATS = path.join(dir, "whatsapp-chats.json");
+  const MAX_MSGS = 500, MAX_TEXT = 4000;
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
+  const writeJson = (f, o) => { fs.mkdirSync(dir, { recursive: true }); const t = f + ".tmp"; fs.writeFileSync(t, JSON.stringify(o)); fs.renameSync(t, f); };
+
+  /* ---------- settings (admin) ---------- */
+  let cfg = null;
+  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [] }; })());
+  function setConfig(b) {
+    const c = { ...config() };
+    if ("enabled" in b) c.enabled = !!b.enabled;
+    if ("cc" in b) { const v = String(b.cc || "").replace(/\D/g, ""); if (!/^\d{1,3}$/.test(v)) throw fail(400, "The country code is a number such as 27."); c.cc = v; }
+    if ("allowed" in b) { if (!Array.isArray(b.allowed)) throw fail(400, "Pick people from the list."); c.allowed = [...new Set(b.allowed.map(String))].filter(x => /^[\w-]{4,64}$/.test(x)).slice(0, 200); }
+    cfg = c; writeJson(CFG, c); return c;
+  }
+  const isAllowed = u => !!u && (u.role === "admin" || config().allowed.includes(u.id));
+
+  /* ---------- numbers ---------- */
+  function normalise(raw) {      // 082 123 4567, +27 82 123 4567, 0027821234567 -> 27821234567
+    let d = String(raw || "").replace(/[^\d+]/g, ""), plus = d.startsWith("+"); d = d.replace(/\D/g, "");
+    if (!plus && d.startsWith("00")) d = d.slice(2); else if (!plus && d.startsWith("0")) d = config().cc + d.slice(1);
+    if (!/^[1-9]\d{7,14}$/.test(d)) throw fail(400, "That cell number does not look right. Use the full number, for example 082 123 4567.");
+    return d;
+  }
+
+  /* ---------- messages ---------- */
+  let db = null, saveT = null;
+  const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {} }; })());
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { writeJson(CHATS, data()); } catch (e) { console.error("whatsapp save", e.message); } }, 300); if (saveT.unref) saveT.unref(); };
+  function chat(num, jid) { const c = data().chats; return c[num] || (c[num] = { jid: jid || num + "@s.whatsapp.net", name: "", unread: 0, last: 0, msgs: [] }); }
+  function addMsg(num, m, jid) {
+    const c = chat(num, jid); if (jid) c.jid = jid;
+    if (m.id && c.msgs.some(x => x.id === m.id)) return false;
+    c.msgs.push(m); if (c.msgs.length > MAX_MSGS) c.msgs.splice(0, c.msgs.length - MAX_MSGS);
+    c.last = Math.max(c.last, m.at); if (m.d === "in") c.unread = (c.unread || 0) + 1; save(); return true;
+  }
+  const textOf = m => { const x = m && m.message; if (!x) return null; const t = x.conversation || (x.extendedTextMessage && x.extendedTextMessage.text) || (x.ephemeralMessage && x.ephemeralMessage.message && (x.ephemeralMessage.message.conversation || (x.ephemeralMessage.message.extendedTextMessage || {}).text)); if (t) return String(t).slice(0, MAX_TEXT); if (x.imageMessage) return "[Photo" + (x.imageMessage.caption ? ": " + String(x.imageMessage.caption).slice(0, 500) : "") + "]"; if (x.documentMessage) return "[Document]"; if (x.audioMessage) return "[Voice message]"; if (x.videoMessage) return "[Video]"; if (x.stickerMessage) return "[Sticker]"; if (x.contactMessage) return "[Contact]"; if (x.locationMessage) return "[Location]"; return null; };
+
+  /* ---------- the live link ---------- */
+  const st = { state: "off", qr: "", qrSvg: "", number: "", name: "", error: "", at: 0 };
+  let sock = null, lib = null, wantOn = false, retry = null, starting = false;
+  const loadLib = async () => lib || (lib = opts.lib || (await import("@whiskeysockets/baileys")));
+  const qrSvg = async s => { try { return opts.qr ? await opts.qr(s) : String(await (require("qrcode")).toString(s, { type: "svg", margin: 1, width: 280 })); } catch { return ""; } };
+  const numOf = jid => String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+
+  async function start() {
+    if (!config().enabled || starting || (sock && st.state !== "closed")) return;
+    starting = true; wantOn = true; st.state = "starting"; st.error = ""; st.qr = ""; st.qrSvg = "";
+    try {
+      const L = await loadLib(), B = L.default && !L.makeWASocket ? L.default : L, make = L.makeWASocket || L.default;
+      fs.mkdirSync(AUTH, { recursive: true });
+      const { state, saveCreds } = await B.useMultiFileAuthState(AUTH);
+      let version; try { if (B.fetchLatestWaWebVersion) version = (await B.fetchLatestWaWebVersion()).version; } catch {}
+      let logger = opts.logger; if (!logger) { try { logger = (await import("pino")).default({ level: "silent" }); } catch {} }
+      const s = make({ auth: state, version, logger, browser: ["BDS Database", "Chrome", "1.0"], syncFullHistory: false, markOnlineOnConnect: false, generateHighQualityLinkPreview: false });
+      sock = s;
+      s.ev.on("creds.update", saveCreds);
+      s.ev.on("connection.update", async u => {
+        if (s !== sock) return;
+        if (u.qr) { st.state = "qr"; st.qr = u.qr; st.qrSvg = await qrSvg(u.qr); st.at = Date.now(); }
+        if (u.connection === "open") { st.state = "connected"; st.qr = ""; st.qrSvg = ""; st.error = ""; st.at = Date.now(); const me = (s.user || {}); st.number = numOf(me.id); st.name = String(me.name || me.notify || ""); }
+        if (u.connection === "close") {
+          const code = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output && u.lastDisconnect.error.output.statusCode, DR = (B.DisconnectReason || {});
+          sock = null; st.at = Date.now();
+          if (code === (DR.loggedOut || 401)) { wipeAuth(); st.state = "off"; st.number = ""; st.name = ""; st.error = "WhatsApp was unlinked from the phone. Link it again with a new QR code."; wantOn = false; return; }
+          st.state = "closed"; st.error = code === (DR.connectionReplaced || 440) ? "Another device took over this WhatsApp link." : "Connection lost, trying again.";
+          if (wantOn && config().enabled && code !== (DR.connectionReplaced || 440)) { clearTimeout(retry); retry = setTimeout(() => { st.state = "off"; start().catch(() => {}); }, 5000); if (retry.unref) retry.unref(); }
+        }
+      });
+      s.ev.on("messages.upsert", ev => {
+        if (s !== sock) return;
+        for (const m of ev.messages || []) {
+          try {
+            const k = m.key || {}, jid = String(k.remoteJid || ""); if (!jid || /@g\.us$|@broadcast$|@newsletter$/.test(jid)) continue;
+            const t = textOf(m); if (t == null) continue;
+            const pn = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || "") : jid, num = numOf(pn || jid); if (!/^\d{6,20}$/.test(num)) continue;
+            const ts = Number(m.messageTimestamp && m.messageTimestamp.low !== undefined ? m.messageTimestamp.low : m.messageTimestamp), at = ts ? ts * 1000 : Date.now();
+            if (k.fromMe) { if (ev.type === "notify" || ev.type === "append") addMsg(num, { id: String(k.id || ""), d: "out", t, at, by: "", st: 2 }, jid); }      // typed on the phone itself
+            else { addMsg(num, { id: String(k.id || ""), d: "in", t, at }, jid); const c = chat(num, jid); if (m.pushName && !c.name) c.name = String(m.pushName).slice(0, 80); if (opts.onIncoming) opts.onIncoming(num); }
+          } catch (e) { console.error("whatsapp message", e.message); }
+        }
+      });
+      s.ev.on("messages.update", ups => { for (const u of ups || []) { const id = u.key && u.key.id, status = u.update && u.update.status; if (!id || !status) continue; for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id && x.d === "out"); if (m && status > (m.st || 0)) { m.st = status; save(); } } } });
+    } catch (e) { sock = null; st.state = "off"; st.error = "Could not start WhatsApp: " + String(e.message || e).slice(0, 160); }
+    finally { starting = false; }
+  }
+  function wipeAuth() { try { fs.rmSync(AUTH, { recursive: true, force: true }); } catch {} }
+  async function stop(unlink) {
+    wantOn = false; clearTimeout(retry); const s = sock; sock = null;
+    if (s) { try { if (unlink) await s.logout(); else s.end(undefined); } catch {} }
+    if (unlink) wipeAuth(); st.state = "off"; st.qr = ""; st.qrSvg = ""; if (unlink) { st.number = ""; st.name = ""; } st.error = "";
+  }
+  const linkedBefore = () => { try { return fs.existsSync(path.join(AUTH, "creds.json")); } catch { return false; } };
+
+  /* ---------- what the routes use ---------- */
+  const status = () => ({ enabled: config().enabled, state: st.state, number: st.number, name: st.name, error: st.error, linked: linkedBefore(), qrSvg: st.state === "qr" ? st.qrSvg : "" });
+  async function setEnabled(on) { const c = setConfig({ enabled: on }); if (on) await start(); else await stop(false); return c; }
+  const attemptTimes = new Map();
+  function rate(userId) { const now = Date.now(), a = (attemptTimes.get(userId) || []).filter(t => now - t < 60e3); a.push(now); attemptTimes.set(userId, a); if (a.length > 20) throw fail(429, "Slow down: WhatsApp can restrict a number that sends too fast."); }
+  async function sendText(phone, text, user, unid) {
+    if (st.state !== "connected" || !sock) throw fail(409, "WhatsApp is not connected. Ask the admin to link it in Settings, WhatsApp.");
+    const num = normalise(phone), t = String(text || "").replace(/\r\n/g, "\n").trim(); if (!t) throw fail(400, "Write a message first."); if (t.length > MAX_TEXT) throw fail(400, "That message is too long.");
+    rate(user.id);
+    const c = data().chats[num]; let jid = c ? c.jid : num + "@s.whatsapp.net";
+    if (!c) { try { const r = await sock.onWhatsApp(num); if (r && r[0] && r[0].exists === false) throw fail(404, "That number is not on WhatsApp."); if (r && r[0] && r[0].jid) jid = r[0].jid; } catch (e) { if (e.status) throw e; } }
+    let r; try { r = await sock.sendMessage(jid, { text: t }); } catch (e) { throw fail(502, "WhatsApp did not accept the message (" + String(e.message || e).slice(0, 80) + ")."); }
+    const m = { id: String((r && r.key && r.key.id) || "l" + Date.now()), d: "out", t, at: Date.now(), by: user.id, byName: String(user.name || user.email || "").slice(0, 60), st: 1 };
+    addMsg(num, m, jid); if (unid) data().links[unid] = num, save(); return { message: m, phone: num };
+  }
+  function thread(phone, markRead) {
+    const num = normalise(phone), c = data().chats[num];
+    if (c && markRead && c.unread) { c.unread = 0; save(); }
+    return { phone: num, name: c ? c.name : "", messages: c ? c.msgs.slice(-200) : [] };
+  }
+  function linkPatient(unid, phone) { if (!phone) { delete data().links[unid]; save(); return null; } const n = normalise(phone); data().links[unid] = n; save(); return n; }
+  const phoneOf = unid => data().links[unid] || "";
+  function inbox(nameOf) {      // newest first; nameOf(unid) -> the patient's name (looked up from the practice's own saved patients)
+    const byNum = {}; for (const [u, n] of Object.entries(data().links)) (byNum[n] = byNum[n] || []).push(u);
+    return Object.entries(data().chats).filter(([, c]) => c.msgs.length).map(([num, c]) => { const l = c.msgs[c.msgs.length - 1], u = (byNum[num] || [])[0]; return { phone: num, name: (u && nameOf && nameOf(u)) || c.name || "", unid: u || "", unread: c.unread || 0, last: c.last, preview: String(l.t).slice(0, 80), dir: l.d }; }).sort((a, b) => b.last - a.last).slice(0, 200);
+  }
+  const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
+  const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
+  const boot = () => { if (config().enabled && linkedBefore()) start().catch(() => {}); };
+  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, linkPatient, phoneOf, inbox, unreadTotal, flush, boot, _inject: o => Object.assign(opts, o), _st: st };
+};

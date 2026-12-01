@@ -235,5 +235,33 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     return out;
   }
   async function queue() { return parseQueue(await agent("ACLUserRoles=$$WebClient; [v3 Rollout] $$ ", "LoadVisitQueue", "", 40000)); }
-  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid };
+  // One visit's real lines (diagnosis, treatment, tooth, quantity, amount) and its claim status: the agent eMD's own Visit History tab calls when a visit is opened
+  // (read from the page 1/12/2026, LoadStatus=0 = "view only"). The answer is records "id$~$html" joined by "$|$"; the lines are the keyContainer blocks of ClaimsGridContainer_<key>
+  // with inputs id="type_<n>", Claimdesc_, ClaimQTY_, ClaimCode_, ClaimICD_, ClaimTARRIF_, ClaimPRICE_ (the line total), ToothNo_ and a ToothSurface_ multi-select. Nothing is written.
+  const TAG = "(?:[^>\"']|\"[^\"]*\"|'[^']*')*";
+  const attrOf = (tag, name) => { const m = new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", "i").exec(tag); return m ? decodeAll(m[1] != null ? m[1] : m[2]) : ""; };
+  const inputVal = (blk, name) => { const m = new RegExp("<input\\b" + TAG + "\\bid\\s*=\\s*[\"']" + name + "_\\d+[\"']" + TAG + ">", "i").exec(blk); return m ? attrOf(m[0], "value").trim() : ""; };
+  function surfacesOf(blk) {
+    const m = new RegExp("<select\\b" + TAG + "\\bid\\s*=\\s*[\"']ToothSurface_\\d+[\"']" + TAG + ">([\\s\\S]*?)</select>", "i").exec(blk); if (!m) return "";
+    const out = []; for (const o of m[1].matchAll(new RegExp("<option\\b(" + TAG + ")>([^<]*)", "gi"))) if (/\bselected\b/i.test(o[1])) { const v = (attrOf(o[1], "value") || decodeAll(o[2])).trim(); if (v) out.push(v); }
+    return out.join(",");
+  }
+  function parseVisit(t) {
+    const recs = {}; for (const r of String(t || "").split("$|$")) { const i = r.indexOf("$~$"); if (i > 0) { const id = r.slice(0, i).trim().replace(/_\d+$/, ""); if (!(id in recs)) recs[id] = r.slice(i + 3); } }
+    const txt = h => decodeAll(String(h || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+    const lines = []; for (const blk of String(recs.ClaimsGridContainer || "").split(/<div\s+id\s*=\s*['"]keyContainer_\d+['"]/i).slice(1)) {
+      const l = { type: inputVal(blk, "type"), desc: inputVal(blk, "Claimdesc"), qty: inputVal(blk, "ClaimQTY"), code: inputVal(blk, "ClaimCode"), icd: inputVal(blk, "ClaimICD"), tariff: inputVal(blk, "ClaimTARRIF"), price: inputVal(blk, "ClaimPRICE"), tooth: inputVal(blk, "ToothNo"), surfaces: surfacesOf(blk) };
+      if (l.desc || l.code) lines.push(l);
+    }
+    const date = (/(\d{4}-\d{2}-\d{2})/.exec(txt(recs.visitDateContainer)) || [])[1] || "", notes = txt(recs.visitNotesContainer).replace(/^Notes\s*:\s*/i, "");
+    const resp = txt(recs.claimResponse).replace(/^(multiple_stop\s*)?(Click For more info\s*)?(Response\s*)?(Response \d+\s*)?/i, "").trim();
+    const sent = /Sent via EDI[^:]*:\s*Target:\s*(.*?)\s+Batch Number:\s*(\S+)\s+Process Date:\s*(\d{4}\/\d{2}\/\d{2}(?:\s+\d{1,2}:\d{2})?)/i.exec(resp);
+    return { date, notes, lines, claim: sent ? { sent: true, target: sent[1], batch: sent[2], at: sent[3] } : { sent: false, text: resp.slice(0, 160) }, found: !!recs.ClaimsGridContainer };
+  }
+  async function visit(patUnid, visitUnid) {
+    if (!/^[0-9A-F]{32}$/.test(patUnid) || !/^[0-9A-F]{32}$/.test(visitUnid)) throw fail(400, "That is not a valid eMD record ID.");
+    const c = load(), t = await agent("userLNFull=" + c.username + "/Doctor/eMD $$ visitUNID=" + visitUnid + " $$ ACLUserRoles=$$WebClient; [v3 Rollout] $$ LoadStatus=0 $$ GridContainer=ClaimsGridContainer_1 $$ multiClaimContKey=1 $$ amalgamatedInd=true $$ ", "LoadVisitPatByUnid", patUnid, 60000);
+    const r = parseVisit(t); if (!r.found) throw fail(502, "eMD did not send that visit's lines."); return r;
+  }
+  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
 };

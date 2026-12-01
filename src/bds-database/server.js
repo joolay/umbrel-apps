@@ -9,7 +9,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
-const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({}), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -68,9 +68,9 @@ async function accountRoutes(req, res, p) {
       const u = accounts.login(String(body.email || ""), String(body.password || ""));
       send(res, 200, { token: issue(u, !!body.remember), user: accounts.publicUser(u) }); return true;
     }
-    if (p === "/api/account/forgot" && req.method === "POST") {   // there is no email in JAB: the admin sets a new password in JAB Admin
+    if (p === "/api/account/forgot" && req.method === "POST") {   // there is no email in JAB: the admin sets a new password under Settings > Admin in JoolzApp Biz
       if (throttled(req, "forgot", 5, 3600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again later." }), true;
-      send(res, 200, { ok: true, message: "Ask the practice admin to set a new password for you in JAB Admin." }); return true;
+      send(res, 200, { ok: true, message: "Ask the practice admin to set a new password for you (JoolzApp Biz, Settings, Admin)." }); return true;
     }
     if (p === "/api/account/logout" && req.method === "POST") { clearSessionCookie(res); send(res, 200, { ok: true }); return true; }
     const u = currentUser(req);
@@ -132,6 +132,26 @@ async function api(req, res, p, user, url) {
   if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
+  if (p.startsWith("/api/whatsapp")) {      // WhatsApp Web link: settings are admin-only, messaging only for the people the admin selected (and the admin)
+    const J2 = async () => JSON.parse((await readBody(req)).toString() || "{}"), ok = wa.isAllowed(user), cfg = wa.config(), s = wa.status();
+    if (p === "/api/whatsapp" && m === "GET") {
+      const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
+      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, cc: cfg.cc, allowedIds: cfg.allowed, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
+      return send(res, 200, o);
+    }
+    if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "allowed"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed }); }
+    if (p === "/api/whatsapp/enable" && m === "POST") { need(user, "settings"); const b = await J2(); await wa.setEnabled(!!b.on); audit(user, b.on ? "whatsapp.on" : "whatsapp.off"); return send(res, 200, { ok: true }); }
+    if (p === "/api/whatsapp/unlink" && m === "POST") { need(user, "settings"); await wa.stop(true); audit(user, "whatsapp.unlink"); if (wa.config().enabled) await wa.start(); return send(res, 200, { ok: true }); }
+    if (!ok) throw Object.assign(new Error("You have not been given WhatsApp access. Ask the admin."), { status: 403 });
+    if (!cfg.enabled) throw Object.assign(new Error("WhatsApp is switched off."), { status: 409 });
+    if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); return send(res, 200, { chats: wa.inbox(u => { const x = store.patient(u); return x ? x.label.name : ""; }), connected: s.state === "connected" }); }
+    let wm = /^\/api\/whatsapp\/patient\/([0-9A-F]{32})$/.exec(p);
+    if (wm && m === "GET") { need(user, "search"); const pt = store.patient(wm[1]); if (!pt) return send(res, 404, { code: "not_found" }); const num = wa.phoneOf(wm[1]); audit(user, "whatsapp.view", wm[1]); return send(res, 200, { phone: num, connected: s.state === "connected", thread: num ? wa.thread(num, true) : { phone: "", name: "", messages: [] } }); }
+    if (p === "/api/whatsapp/thread" && m === "GET") { need(user, "search"); audit(user, "whatsapp.view"); return send(res, 200, { ...wa.thread(url.searchParams.get("phone") || "", true), connected: s.state === "connected" }); }
+    if (p === "/api/whatsapp/link" && m === "PUT") { need(user, "search"); const b = await J2(); if (!store.patient(String(b.unid || ""))) return send(res, 404, { code: "not_found" }); const n = wa.linkPatient(String(b.unid), b.phone ? String(b.phone) : ""); audit(user, "whatsapp.link", String(b.unid)); return send(res, 200, { phone: n || "" }); }
+    if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, unid); audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
+    return send(res, 404, { code: "not_found" });
+  }
   if (p === "/api/prefs" && m === "PUT") {
     const b = await J(), next = { ...(user.prefs || {}) }; for (const [k, t] of Object.entries(PREF_KEYS)) if (k in b && (typeof t === "function" ? t(b[k]) : t.includes(b[k]))) next[k] = b[k];
     accounts.setPrefs(user.id, next); return send(res, 200, { ok: true, prefs: next });
@@ -198,7 +218,7 @@ async function api(req, res, p, user, url) {
     need(user, "search"); const pt = store.patient(mm[1]); if (!pt) return send(res, 404, { code: "not_found", message: "No notes or images are saved for that patient yet." });
     const nr = can(user, "notes.read"), ir = can(user, "img.read"), keep = x => !x.deleted;
     audit(user, "view", pt.unid);
-    return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, chart: can(user, "chart.read") ? store.chartOf(pt.unid).items.filter(keep).map(c => ({ ...c, edits: c.edits.length, canDelete: user.role === "admin" || c.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
+    return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, chartFixes: can(user, "chart.read") ? store.fixesOf(pt.unid) : null, chart: can(user, "chart.read") ? store.chartOf(pt.unid).items.filter(keep).map(c => ({ ...c, edits: c.edits.length, canDelete: user.role === "admin" || c.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/aid$/.exec(p);      // medical aid checks: who the aid is (GET), then membership validation / benefit check / Discovery savings check (POST, asks the scheme live)
   if (mm && (m === "GET" || m === "POST")) {
@@ -217,6 +237,13 @@ async function api(req, res, p, user, url) {
     if (id && !sub && m === "DELETE") { need(user, "notes.write"); store.binNote(unid, user, id, true); audit(user, "note.bin", unid); return send(res, 200, { ok: true }); }
     if (id && sub === "history" && m === "GET") { need(user, "notes.read"); const n = store.notesOf(unid).notes.find(x => x.id === id); return n ? send(res, 200, { edits: n.edits }) : send(res, 404, { code: "not_found" }); }
     if (id && sub === "restore" && m === "POST") { need(user, "bin"); store.binNote(unid, user, id, false); audit(user, "note.restore", unid); return send(res, 200, { ok: true }); }
+  }
+  mm = /^\/api\/patients\/([0-9A-F]{32})\/chart-surfaces$/.exec(p);    // correct WHICH surfaces an eMD-visit treatment covers (never the treatment or its code; saved here only)
+  if (mm && m === "PUT") {
+    need(user, "chart.write"); const unid = mm[1], b = await J(), date = String(b.date || ""), code = String(b.code || ""), tooth = String(b.tooth || "");
+    if (!store.patient(unid)) return send(res, 404, { code: "not_found", message: "Open the patient from a search first." });
+    const e = String(b.surfaces || "") === "" ? { maxSurf: null } : await visits.line(unid, date, code, tooth); if (!e) return send(res, 404, { code: "not_found", message: "That treatment is not in the patient's eMD visits." });
+    const r = store.setSurfaceFix(unid, user, date + "|" + code + "|" + tooth, b.surfaces, e.maxSurf); audit(user, "chart.surfaces", unid); return send(res, 200, r);
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/chart(?:\/([\w-]+)(?:\/(history|restore))?)?$/.exec(p);
   if (mm) {
@@ -286,5 +313,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { code: "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
   }
 });
-if (require.main === module) server.listen(PORT, () => console.log(`BDS Database running on http://0.0.0.0:${PORT}`));
-module.exports = { server, accounts, store, emd };
+if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
+module.exports = { server, accounts, store, emd, wa };

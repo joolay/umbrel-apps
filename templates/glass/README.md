@@ -82,11 +82,11 @@ JoolzApp bolt) with one tight shadow so it stays sharp at any size. That covers 
 On the home screen, artwork is shown as it is (no gloss or glow added on top, see "Crisp glass icons" in `src/portal-admin/public/style.css`). An app with no
 artwork gets a tinted glass tile with its first letter, so give every new app an icon from this script before it ships.
 
-## App version in the top bar (opt-in)
-`<script src="jz.js" data-version="api/version"></script>` shows `v<version>` after the app name in the top bar, with a tag: green **Updated** for 3 days after a new version first starts
-(`data-version-days` changes that), amber **Please update** while the store repo holds a newer version than the one running, and **Updated, tap to reload** when the app was updated while the page was open.
+## App version banner (opt-in)
+`<script src="jz.js" data-version="api/version"></script>` slides a small glass banner in under the top bar when the page opens, then fades it away by itself (tap to dismiss), ONCE per news item per device (remembered in localStorage; nothing is shown when there is no news): `v<version> · Updated` for 3 days after a new version first starts
+(`data-version-days` changes that), amber `Please update` (12 s) while the store repo holds a newer version than the one running, and `Updated, tap to reload` (stays until tapped) when the app was updated while the page was open.
 The app serves a public `api/version` returning `{ version, since, latest }`: copy `src/bds-database/version.js` (reads `package.json` version, remembers when each version first started in its data folder,
-looks at `<id>/umbrel-app.yml` on `main` every 10 minutes) and add the route before the login check; add the file to the Dockerfile `COPY` line. Source: `templates/glass/appversion.js`.
+looks at `<id>/umbrel-app.yml` on `main` every 10 minutes) and add the route before the login check (it also returns `history` and the release `notes`, which BDS shows in Settings > Version history); add the file to the Dockerfile `COPY` line. Source: `templates/glass/appversion.js`.
 
 ## Floating top bar
 

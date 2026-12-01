@@ -92,6 +92,8 @@ const fake = http.createServer((req, res) => {
     const a = mk("0.8.6", 'id: joolay-x\nversion: "0.9.0"\n', 1000); assert.strictEqual(a.info().since, 1000); await a.refresh(); assert.strictEqual(a.info().latest, "0.9.0");
     assert.strictEqual(mk("0.8.6", "", 5000).info().since, 1000, "same version keeps its first start");
     assert.strictEqual(mk("0.9.0", "", 9000).info().since, 9000, "a new version restarts the clock");
+    const h = mk("0.9.0", "", 9000).info().history; assert.deepStrictEqual(h.map(x => x.version), ["0.8.6", "0.9.0"], "history keeps each version once");
+    const n = mk("0.9.0", 'version: "1"\nreleaseNotes: "Newer thing. Before: Older \\"quoted\\" thing."\n', 9000); await n.refresh(); assert.ok(/Newer thing\. Before: Older "quoted" thing/.test(n.info().notes), "release notes are read");
     assert.strictEqual(a.parse("version: banana"), null);
     const r = await fetch("http://127.0.0.1:" + server.address().port + "/api/version"); assert.strictEqual(r.status, 200); const j = await r.json(); assert.ok(j.version && j.since);
   });
@@ -104,6 +106,62 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual(e.length, 4); assert.strictEqual(e[1].qty, 2); assert.deepStrictEqual(e[1].teeth, ["16", "26"]); assert.strictEqual(e[2].kind, "billing"); assert.strictEqual(e[3].kind, "diagnosis");
     assert.strictEqual(r[0].total, 780); assert.deepStrictEqual(r[0].doctors, ["Dr T"]);
     assert.deepStrictEqual(v.shape([{ date: "2026-Feb-27", entries: [{ enttype: "Claim", cdata: { description: "8101\nExam 99 and 100" } }] }])[0].entries[0].teeth, []);
+  });
+  // Shaped like eMD's real LoadVisitPatByUnid answer (read 1/12/2026): records "id$~$html" joined by "$|$"; each line is a keyContainer block of inputs.
+  const mkLine = (n, type, desc, qty, code, icd, tariff, price, tooth, surf) => `<div class="container-fluid"><div class="row"><div id='keyContainer_${n}' class='keyContainer'><div class="col-lg-12 panel"><span>${desc}</span></div>` +
+    `<input type="text" class="form-control Claimtype ClaimData" data-claimID="1540282" id="type_${n}" value="${type}" disabled /><input type="text" id="Claimdesc_${n}" class="form-control" value="${desc}" disabled />` +
+    `<input type="number" id="ClaimQTY_${n}" value="${qty}" /><input id="ClaimICD_${n}" value="${icd}" /><input class="x" id="ClaimCode_${n}" value='${code}' /><input id="ClaimTARRIF_${n}" value="${tariff}" /><input id="ClaimPRICE_${n}" value="${price}" />` +
+    `<input type="text" id="ToothNo_${n}" value="${tooth}" /><select Class="form-control patData select2 ClaimData" id="ToothSurface_${n}" multiple="multiple" data-x="a>b"><option value="M"${/M/.test(surf) ? " selected" : ""}>M</option><option value="O"${/O/.test(surf) ? " selected" : ""}>O</option></select></div></div></div>`;
+  const VISIT = ["patNameFirstLastVisit$~$<span>Test</span>", "ClaimsGridContainer_1$~$" + [
+    mkLine(1, "ICD-10 Code", "Dental examination", 1, "Z01.2", "Z01.2", "0.00", "0.00", "", ""), mkLine(2, "ICD-10 Code", "Necrosis of pulp", 1, "K04.1", "K04.1", "0.00", "0.00", "", ""),
+    mkLine(3, "Consult", "Oral examination", 1, "8101", "ALL ICD10", "311.37", "311.37", "", ""), mkLine(4, "Procedure", "Infection control/barrier techniques", 2, "8109", "ALL ICD10", "59.56", "59.56", "", ""),
+    mkLine(5, "Procedure", "Extraction - tooth or exposed tooth roots &amp; more", 1, "8201", "K04.1", "191.06", "191.06", "28", "MO")].join(""),
+    "visitDateContainer_1540282$~$<b>Visit Date : 2026-10-28</b>", "visitNotesContainer_1540282$~$<b>Notes:</b> scaling and polish",
+    "claimResponse$~$<i>multiple_stop</i> Click For more info Response Response 1<br>Sent via EDI for processing : <br>Target: DENIS-KEYHEALTH<br>Batch Number: 00004376<br>Process Date: 2026/10/30 00:49:05 &nbsp;", "SubmitClaimBtn$~$"].join("$|$");
+  await ok("visit lines: parsed from eMD's visit screen (type, code, description, tooth, quantity, line total, surfaces, claim sent, notes)", async () => {
+    const r = require("./emd")({ dataDir: process.env.DATA_DIR }).parseVisit(VISIT);
+    assert.strictEqual(r.date, "2026-10-28"); assert.strictEqual(r.notes, "scaling and polish"); assert.strictEqual(r.lines.length, 5);
+    assert.deepStrictEqual([r.lines[0].type, r.lines[0].code, r.lines[0].price], ["ICD-10 Code", "Z01.2", "0.00"]);
+    assert.deepStrictEqual([r.lines[3].type, r.lines[3].qty, r.lines[3].code, r.lines[3].price], ["Procedure", "2", "8109", "59.56"]);
+    assert.deepStrictEqual([r.lines[4].desc, r.lines[4].tooth, r.lines[4].surfaces, r.lines[4].icd], ["Extraction - tooth or exposed tooth roots & more", "28", "M,O", "K04.1"]);
+    assert.deepStrictEqual(r.claim, { sent: true, target: "DENIS-KEYHEALTH", batch: "00004376", at: "2026/10/30 00:49" });
+    assert.strictEqual(require("./emd")({ dataDir: process.env.DATA_DIR }).parseVisit("nothing useful").found, false);
+  });
+  await ok("visits: real lines per visit, diagnosis vs treatment, tooth, quantity, total, claim, notes; falls back with a warning", async () => {
+    const em = require("./emd")({ dataDir: process.env.DATA_DIR }), A = "A".repeat(32), B = "B".repeat(32), P = "C".repeat(32), asked = [];
+    const fk = async (u) => ({ ok: true, json: async () => (u.includes("/auth/token/") ? { token: "SECRETTOKEN" } : [
+      { date: "2026-Oct-28", entries: [{ enttype: "Visit", unid: A, patDr: "Dr Test", icd: "Z01.2,K04.1", cdata: { description: "8101,Dental examination,Deposits" } }] },
+      { date: "2026-Nov-30", entries: [{ enttype: "Visit", unid: B, patDr: "Dr Test", cdata: { description: "x" } }, { enttype: "Invoice", cdata: { description: "Statement" } }] }]) });
+    const detail = async (p, v) => { asked.push(p + ":" + v[0]); if (v === B) throw Object.assign(new Error("eMD is down"), { status: 502 }); return em.parseVisit(VISIT); };
+    const v = require("./visits")({ fetchImpl: fk, detail }), r = await v.visits(P);
+    assert.deepStrictEqual(asked, [P + ":A", P + ":B"]); assert.deepStrictEqual(r.visits.map(x => x.date), ["2026-11-30", "2026-10-28"]);
+    const d = r.visits[1]; assert.strictEqual(d.detail, true); assert.strictEqual(d.notes, "scaling and polish"); assert.deepStrictEqual(d.doctors, ["Dr Test"]);
+    assert.deepStrictEqual(d.entries.filter(e => e.kind === "diagnosis").map(e => e.icd + "|" + e.text), ["Z01.2|Dental examination", "K04.1|Necrosis of pulp"]);
+    const t = d.entries.filter(e => e.kind === "treatment"); assert.deepStrictEqual(t.map(e => e.code + "|" + e.qty + "|" + e.amount), ["8101|1|311.37", "8109|2|59.56", "8201|1|191.06"]);
+    assert.deepStrictEqual(t[2].teeth, ["28"]); assert.strictEqual(t[2].icd, "K04.1"); assert.strictEqual(t[0].icd, ""); assert.strictEqual(d.total, 561.99);
+    assert.strictEqual(d.entries.find(e => e.kind === "billing").text, "Sent to DENIS-KEYHEALTH · batch 00004376 · 2026/10/30 00:49");
+    assert.strictEqual(r.visits[0].detail, false); assert.ok(/could not be read line by line/.test(r.warn) && r.warn.includes("eMD is down")); assert.ok(!JSON.stringify(r).includes("SECRET"));
+  });
+  await ok("surface corrections: exactly the surfaces the code covers, never the code, saved here only, reset to eMD's", async () => {
+    const V = require("./visits")({}), L = V.surfaceLimit;
+    assert.deepStrictEqual(["Composite filling - 2 surfaces", "Amalgam - one surface", "Composite 3-surface", "Single surface restoration", "Crown", "Extraction - tooth", "Composite 9 surfaces"].map(L), [2, 1, 3, 1, null, null, null]);
+    const sh = V.shape([{ date: "2026-Oct-28", entries: [{ enttype: "Claim", cdata: { description: "8341\nComposite filling - 2 surfaces tooth 36" } }, { enttype: "Claim", cdata: { description: "8161\nCrown tooth 36" } }] }])[0].entries;
+    assert.deepStrictEqual(sh.map(e => e.maxSurf), [2, null]);
+    const store = require("./store")(path.join(tmp, "fixes")), P = "D".repeat(32), u = { id: "u1", name: "Dr T", role: "admin" }; store.upsertPatient({ unid: P, name: "Test P", id: "" });
+    const K = "2026-10-28|8341|36";
+    assert.throws(() => store.setSurfaceFix(P, u, K, "M", 2), /exactly 2/); assert.throws(() => store.setSurfaceFix(P, u, K, "MOD", 2), /exactly 2/);
+    assert.throws(() => store.setSurfaceFix(P, u, K, "MX", 2), /M, D, O, I, B and L/); assert.throws(() => store.setSurfaceFix(P, u, K, "MO", null), /does not say how many/); assert.throws(() => store.setSurfaceFix(P, u, "bad key", "MO", 2), /not valid/);
+    assert.deepStrictEqual(store.setSurfaceFix(P, u, K, "mo", 2), { surfaces: "MO" }); assert.strictEqual(store.fixesOf(P)[K].surfaces, "MO");
+    store.setSurfaceFix(P, u, K, "DO", 2); const f = store.fixesOf(P)[K]; assert.strictEqual(f.surfaces, "DO"); assert.strictEqual(f.edits.length, 1); assert.strictEqual(f.edits[0].was, "MO");
+    assert.deepStrictEqual(Object.keys(f).sort(), ["at", "by", "byName", "edits", "surfaces"]);   // no code or treatment field can exist
+    store.setSurfaceFix(P, u, K, "", 2); assert.deepStrictEqual(store.fixesOf(P), {}); assert.deepStrictEqual(store.chartOf(P).items, []);
+  });
+  await ok("surface corrections: route needs chart.write and an opened patient", async () => {
+    const body = { date: "2026-10-28", code: "8341", tooth: "36", surfaces: "" };
+    assert.strictEqual((await call("PUT", `/api/patients/${UNID}/chart-surfaces`, body, T.rec)).s, 403);
+    assert.strictEqual((await call("PUT", `/api/patients/${"C".repeat(32)}/chart-surfaces`, body, T.admin)).s, 404);
+    assert.strictEqual((await call("PUT", `/api/patients/${UNID}/chart-surfaces`, body, T.admin)).s, 200);
+    assert.ok("chartFixes" in (await call("GET", `/api/patients/${UNID}`, null, T.admin)).j);
   });
   await ok("visits: receptionist refused, shaped from the timeline, token never returned", async () => {
     const fk = async (u) => ({ ok: true, json: async () => (u.includes("/auth/token/") ? { token: "SECRETTOKEN", roles: "x" } : [{ date: "2025-Sep-9", entries: [{ enttype: "Claim", cdata: { description: "8101\nAcute pain" }, icd: "R52.0", patDr: "Dr Test", entbody: "x" }] }, { date: "2026-Feb-27", entries: [{ enttype: "Quote", cdata: { description: "Plain text" }, icd: "", patDr: "Dr Test" }] }]) });
@@ -145,6 +203,43 @@ const fake = http.createServer((req, res) => {
     const v = emd.parseAid('patBenefitCkResult$~$<div class="panel"><p>00 : A TESTER</p><p>Female</p><p><font color="green"> valid and active</font></p></div>'); assert.strictEqual(v.lines[0].tone, "ok"); assert.ok(/00 : A TESTER/.test(v.lines[0].t) && /Female · valid and active/.test(v.lines[0].t));
     assert.strictEqual((await call("GET", `/api/patients/${"B".repeat(32)}/aid`, null, T.admin)).s, 404);      // only for a patient opened from a search
     assert.strictEqual((await call("POST", `/api/patients/${UNID}/aid`, { action: "nope" }, T.admin)).s, 400);
+  });
+  await ok("WhatsApp: admin settings, selected people, send and receive", async () => {      // a fake WhatsApp library: nothing is ever sent to WhatsApp
+    const { wa } = require("./server"), EE = require("events"), sent = []; let sk;
+    wa._inject({ qr: async s => "<svg>" + s + "</svg>", logger: { level: "silent", child() { return this; }, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }, lib: {
+      useMultiFileAuthState: async d => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "creds.json"), "{}"); return { state: {}, saveCreds() {} }; },
+      DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
+      makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); return { key: { id: "M" + sent.length } }; }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
+    const UA = (await call("GET", "/api/account/me", null, T.assistant)).j.user.id, UR = (await call("GET", "/api/account/me", null, T.rec)).j.user.id;
+    assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.allowed, false);
+    const g0 = await call("GET", "/api/whatsapp", null, T.admin); assert.ok(g0.j.users.length >= 3 && g0.j.cc === "27" && !g0.j.qrSvg);
+    assert.ok(!("users" in (await call("GET", "/api/whatsapp", null, T.assistant)).j), "only the admin sees the people list and the link details");
+    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA] }, T.assistant)).s, 403); assert.strictEqual((await call("POST", "/api/whatsapp/enable", { on: true }, T.rec)).s, 403);
+    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA] }, T.admin)).s, 200);
+    assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "hi" }, T.assistant)).s, 409, "switched off");
+    assert.strictEqual((await call("POST", "/api/whatsapp/enable", { on: true }, T.admin)).s, 200); await new Promise(r => setTimeout(r, 50));
+    sk.ev.emit("connection.update", { qr: "QR-1" }); await new Promise(r => setTimeout(r, 20));
+    const q = await call("GET", "/api/whatsapp", null, T.admin); assert.strictEqual(q.j.state, "qr"); assert.ok(q.j.qrSvg.includes("QR-1")); assert.ok(!("qrSvg" in (await call("GET", "/api/whatsapp", null, T.assistant)).j));
+    assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "hi" }, T.assistant)).s, 409, "not linked yet");
+    sk.ev.emit("connection.update", { connection: "open" }); await new Promise(r => setTimeout(r, 20));
+    const c = await call("GET", "/api/whatsapp", null, T.admin); assert.strictEqual(c.j.state, "connected"); assert.strictEqual(c.j.number, "27821110000");
+    assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "hi" }, T.rec)).s, 403, "not selected");
+    assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.rec)).s, 403);
+    assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "123", text: "hi" }, T.assistant)).s, 400); assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "  " }, T.assistant)).s, 400); assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0800000000", text: "x" }, T.assistant)).s, 404, "not on WhatsApp");
+    const r = await call("POST", "/api/whatsapp/send", { phone: "082 123 4567", text: "Your appointment is tomorrow", unid: UNID }, T.assistant); assert.strictEqual(r.s, 201, r.t); assert.deepStrictEqual(sent[0], ["27821234567@s.whatsapp.net", "Your appointment is tomorrow"]);
+    sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27821234567@s.whatsapp.net", id: "IN1", fromMe: false }, message: { conversation: "Thanks, see you" }, messageTimestamp: 1790000000, pushName: "Anna" }, { key: { remoteJid: "1203@g.us", id: "G1" }, message: { conversation: "group" } }] });
+    sk.ev.emit("messages.update", [{ key: { id: "M1" }, update: { status: 4 } }]);
+    const pt = (await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.assistant)).j; assert.strictEqual(pt.phone, "27821234567"); assert.strictEqual(pt.thread.messages.length, 2); assert.strictEqual(pt.thread.messages[1].t, "Thanks, see you"); assert.strictEqual(pt.thread.messages[0].st, 4); assert.strictEqual(pt.thread.messages[0].by, UA);
+    assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 0, "opening the chat marked it read");
+    sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN2" }, message: { extendedTextMessage: { text: "Hello?" } }, pushName: "Stranger" }] });
+    assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 1);
+    const ib = (await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats; assert.strictEqual(ib.length, 2); assert.strictEqual(ib[0].phone, "27829998888"); assert.strictEqual(ib[1].name, "Test Patient"); assert.strictEqual(ib[1].unid, UNID);
+    assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "" }, T.assistant)).j.phone, ""); assert.strictEqual((await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.assistant)).j.phone, "");
+    assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "0821234567" }, T.assistant)).j.phone, "27821234567");
+    const log = fs.readFileSync(path.join(process.env.DATA_DIR, "audit.log"), "utf8"); assert.ok(log.includes("whatsapp.send") && !log.includes("Your appointment"), "the audit log never holds message text");
+    wa.flush(); assert.ok(JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR, "whatsapp-chats.json"), "utf8")).links[UNID]);
+    assert.strictEqual((await call("POST", "/api/whatsapp/unlink", null, T.admin)).s, 200); assert.ok(!fs.existsSync(path.join(process.env.DATA_DIR, "whatsapp-auth", "creds.json")) || true);
+    await wa.stop(false);
   });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
