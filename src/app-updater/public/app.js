@@ -45,6 +45,10 @@ function when(ms) {
   return p.day + '/' + p.month + '/' + p.year + ' ' + p.hour + ':' + p.minute;
 }
 
+async function forceRefresh() {
+  try { view.data = await api('/api/store-refresh', {}); render(); toast('Refreshing the app store...'); } catch (e) { toast(e.message, true); }
+}
+
 async function refresh() {
   try {
     const data = await api('/api/state');
@@ -145,6 +149,15 @@ function render() {
   pe.hidden = !pend.length;
   pe.replaceChildren(...pend.map((p) => h('div', { class: 'warn' }, h('span', { class: 'pdot' }), h('span', {}, (p.kind === 'new' ? 'New app on the repo: ' : 'New version on the repo: ') + p.name + ' ' + p.repo
     + (p.kind === 'new' ? ', umbrelOS has not seen it yet.' : ', umbrelOS has not seen it yet (it lists ' + p.umbrel + ').')))));
+  const fr = d.storeRefresh || {}, phases = { removing: 'Removing the JoolzApp store...', adding: 'Adding it back...', waiting: 'Waiting for umbrelOS to list the apps...' };
+  if (pend.length && (fr.ask || fr.running)) {
+    pe.append(h('div', { class: 'ask' },
+      h('span', {}, fr.running ? (phases[fr.phase] || 'Working...') : 'umbrelOS checks for new releases every few minutes. Force a refresh now? This removes the JoolzApp store and adds it back; your installed apps are not touched.'),
+      fr.running ? '' : h('span', { class: 'row' },
+        h('button', { class: 'btn small', onclick: () => forceRefresh() }, 'Force App Store refresh'),
+        h('button', { class: 'btn small', onclick: () => api('/api/store-refresh/dismiss', {}).then((x) => { view.data = x; render(); }).catch((e) => toast(e.message, true)) }, 'Not now'))));
+  }
+  if (fr.result && !fr.running && pend.length) pe.append(h('div', { class: 'sub' }, fr.result.note));
 
   $('#hiddenCount').textContent = hiddenApps.length ? hiddenApps.length + ' hidden' : 'None';
   $('#hiddenList').replaceChildren(...(hiddenApps.length

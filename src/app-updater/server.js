@@ -60,6 +60,7 @@ const DEFAULTS = {
   repoPending: {},             // { appId: version } on the repo but not yet listed by umbrelOS (logged once, cleared when umbrelOS catches up)
   selfUpdate: { enabled: true }, // update App Updater itself, but only once every other auto-update has cleared
   autoInstall: { enabled: true }, // install new JoolzApps Portal Admin has queued, as soon as umbrelOS lists them (on from the start)
+  storeRefresh: { url: '', removed: false, dismissed: '' }, // Force App Store refresh: store address (blank = the JoolzApp repo), set while the store is out, and the pending releases the person said "not now" to
   selfFailedAt: 0,             // when a self-update last failed (no new attempt for SELF_FAIL_BACKOFF_MS)
 };
 const settings = Object.assign({}, DEFAULTS, readJson(SETTINGS_FILE, {}));
@@ -67,6 +68,7 @@ settings.quiet = Object.assign({}, DEFAULTS.quiet, settings.quiet);
 settings.ticker = Object.assign({}, DEFAULTS.ticker, settings.ticker);
 settings.selfUpdate = Object.assign({}, DEFAULTS.selfUpdate, settings.selfUpdate);
 settings.autoInstall = Object.assign({}, DEFAULTS.autoInstall, settings.autoInstall);
+settings.storeRefresh = Object.assign({}, DEFAULTS.storeRefresh, settings.storeRefresh);
 settings.hidden = Object.assign({}, settings.hidden);
 settings.repoPending = Object.assign({}, settings.repoPending);
 const saveSettings = () => writeJson(SETTINGS_FILE, settings);
@@ -563,6 +565,15 @@ function resumeAfterSelfUpdate() {
   }
 }
 
+const STORE_URL = 'https://github.com/joolay/umbrel-apps';
+const storeRefresh = require('./storerefresh')({
+  umbrelCall: (...a) => umbrelCall(...a),
+  readRegistry: async () => { const m = await fetchRegistry(); if (m) lastRegistry = m; return m; },
+  storeUrl: () => settings.storeRefresh.url || STORE_URL,
+  isMarked: () => !!settings.storeRefresh.removed, mark: (v) => { settings.storeRefresh.removed = !!v; saveSettings(); },
+  canRun: () => status.self.phase === 'updating' ? 'App Updater is updating itself.' : Object.keys(status.busy).length ? 'An app is updating right now. Try again when it has finished.' : true,
+  log: (lvl, msg) => addLog(lvl, msg), onChange: () => speedUp(),
+});
 let ticking = false;
 const installer = require('./installer')({
   portalCall: (fn, args) => portalCall(fn, args), umbrelCall: (...a) => umbrelCall(...a), registry: () => lastRegistry,
@@ -574,6 +585,7 @@ async function tick(force) {
   ticking = true;
   try {
     if (!umbrel.base || (!umbrel.token && !umbrel.password)) return;
+    await storeRefresh.recover().catch(() => {});   // puts the JoolzApp store back if a refresh left it out
     const items = await check();
     if (settings.paused && !force) return;
     for (const item of items.filter((i) => i.update && allowedNow(i.id) && !status.busy[i.id])) {
@@ -643,10 +655,13 @@ function snapshot() {
     install: { enabled: settings.autoInstall.enabled, ...installer.state() },
     check: { at: status.lastCheck, error: status.lastError, registryProc: status.registryProc, registryCount: status.registryCount },
     repo: { at: repoWatch.state.at || null, error: repoWatch.state.error, pending: repoPending },
+    storeRefresh: { ask: !!repoPending.length && settings.storeRefresh.dismissed !== pendingKey(), ...storeRefresh.state() },
     log: log.slice(-60).reverse(),
     time: Date.now(),
   };
 }
+
+const pendingKey = () => repoPending.map((p) => p.id + '@' + p.repo).sort().join(',');
 
 async function diagnose() {
   const out = [];
@@ -774,6 +789,15 @@ const server = http.createServer(async (req, res) => {
       if (status.busy[appId]) throw Object.assign(new Error('Already updating'), { status: 409 });
       updateApp(item, 'you asked for it now');
       return send(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/store-refresh' && req.method === 'POST') {   // the person tapped "Force App Store refresh"
+      const r = storeRefresh.start();
+      if (!r.ok) throw Object.assign(new Error(r.error), { status: 409 });
+      return send(res, 200, snapshot());
+    }
+    if (url.pathname === '/api/store-refresh/dismiss' && req.method === 'POST') {   // "Not now": ask again only when a different release appears
+      settings.storeRefresh.dismissed = pendingKey(); saveSettings();
+      return send(res, 200, snapshot());
     }
     if (url.pathname === '/api/diagnose' && req.method === 'GET') return send(res, 200, { results: await diagnose() });
     if (url.pathname === '/api/log/clear' && req.method === 'POST') { log = []; writeJson(LOG_FILE, log); return send(res, 200, { ok: true }); }
