@@ -9,7 +9,9 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
-const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
+
+const calProxy = require("./calproxy")({ config: () => cal.config() });
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -120,7 +122,7 @@ function saveAccess(b) { const a = { v: 2, doctor: normalise(b && b.doctor), ass
 const permsOf = role => (role === "admin" ? KEYS.concat(ADMIN_ONLY) : access()[role] || []);
 const can = (u, k) => permsOf(u.role).includes(k);
 const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };
-const PREF_KEYS = { theme: ["light", "dark", ""], dockPos: ["left", "right", "bottom"], slotMins: ["5", "10", "15", "20", "30", "60"], showSun: ["0", "1"], qMissed: ["0", "1"], qDismiss: v => typeof v === "string" && v.length <= 8000 && /^([0-9A-Za-z]{6,64}(,[0-9A-Za-z]{6,64})*)?$/.test(v), calCombo: ["0", "1"], dentPri: v => /^\d{1,2}$/.test(v) && +v >= 1 && +v <= 20, dentMix: v => /^\d{1,2}$/.test(v) && +v >= 1 && +v <= 30, apptMins: v => v === "" || (/^\d{1,3}$/.test(v) && +v >= 5 && +v <= 240), calStart: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), calEnd: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), dock: v => typeof v === "string" && /^(home|queue|calendar)(,(home|queue|calendar)){0,2}$/.test(v) && new Set(v.split(",")).size === v.split(",").length };
+const PREF_KEYS = { theme: ["light", "dark", ""], dockPos: ["left", "right", "bottom"], slotMins: ["5", "10", "15", "20", "30", "60"], showSun: ["0", "1"], qMissed: ["0", "1"], qDismiss: v => typeof v === "string" && v.length <= 8000 && /^([0-9A-Za-z]{6,64}(,[0-9A-Za-z]{6,64})*)?$/.test(v), calEmbed: ["0", "1"], calCombo: ["0", "1"], dentPri: v => /^\d{1,2}$/.test(v) && +v >= 1 && +v <= 20, dentMix: v => /^\d{1,2}$/.test(v) && +v >= 1 && +v <= 30, apptMins: v => v === "" || (/^\d{1,3}$/.test(v) && +v >= 5 && +v <= 240), calStart: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), calEnd: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), dock: v => typeof v === "string" && /^(home|queue|calendar)(,(home|queue|calendar)){0,2}$/.test(v) && new Set(v.split(",")).size === v.split(",").length };
 
 /* Every open, search, save and delete is written to an audit log (who, what, which record), never the patient's details. */
 function audit(user, what, unid, extra) { try { fs.appendFileSync(path.join(DATA_DIR, "audit.log"), JSON.stringify({ at: new Date().toISOString(), user: user.email, role: user.role, what, unid: unid || undefined, ...(extra || {}) }) + "\n"); } catch {} }
@@ -163,6 +165,9 @@ async function api(req, res, p, user, url) {
   }
   if (p === "/api/calendar" && m === "GET") { need(user, "calendar"); audit(user, "calendar"); const cr = await cal.events(url.searchParams.get("from") || "", url.searchParams.get("to") || ""); remember(cr.events.filter(x => x.unid).map(x => ({ unid: x.unid, name: x.title, id: x.id13, plan: x.plan, acc: x.acc, file: "" }))); return send(res, 200, { doctors: cr.doctors, events: cr.events.map(x => { const { id13, ...o } = x; return o; }), emdUrl: emd.publicSettings().base + "/emd/dr76/emdd7680a.nsf/cloud?OpenForm" }); }
   if (p === "/api/medaids" && m === "GET") { need(user, "patients.create"); const l = await emd.schemes(url.searchParams.get("doctor") || ""); return send(res, 200, { schemes: l }); }
+  if (p === "/api/queue/missed" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.markMissed(b); audit(user, "appointment.missed", b.unid && String(b.unid).slice(0, 40), { date: String(b.date || "").slice(0, 10), time: String(b.time || "").slice(0, 5), told: !!r.told }); return send(res, 200, r); }
+  if (p === "/api/calendar/embed" && m === "GET") { need(user, "calendar"); return send(res, 200, await calProxy.status()); }   // can eMD's own calendar be shown inside BDS right now?
+  if (p === "/api/calendar/action" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.relay(b); audit(user, "emdcal." + String(b.cmd).slice(0, 30), String(b.patrefunid || "").slice(0, 40), { told: r.told }); return send(res, 200, r); }   // eMD's own calendar changed an appointment: tell eMD the way its page does
   if (p === "/api/calendar/cancel" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.cancel(b.id, b); audit(user, "appointment.cancel", undefined, { event: String(b.id).slice(0, 60), texted: r.texted }); return send(res, 200, r); }
   if (p === "/api/calendar/move" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.move(b.id, b); audit(user, "appointment.move", undefined, { event: String(b.id).slice(0, 60), to: String(b.date || "") + " " + String(b.time || ""), texted: r.texted }); return send(res, 200, r); }
   if (p === "/api/calendar/booking" && m === "POST") { need(user, "calendar.book"); const b = await J(); const r = await cal.respond(b.id, b.action); audit(user, "booking." + b.action, undefined, { event: String(b.id).slice(0, 60) }); return send(res, 200, r); }
@@ -279,6 +284,33 @@ async function api(req, res, p, user, url) {
   return send(res, 404, { code: "not_found" });
 }
 
+// eMD's own calendar through BDS (see calproxy.js): /emdcal/ is its page and files, /emdcal/p3011/ and /emdcal/p3015/ its data calls
+function rawBody(req, max) { return new Promise((resolve, reject) => { const a = []; let n = 0; req.on("data", c => { n += c.length; if (n > max) { reject(Object.assign(new Error("Too big."), { status: 413 })); req.destroy(); } else a.push(c); }); req.on("end", () => resolve(Buffer.concat(a))); req.on("error", reject); }); }
+async function emdCal(req, res, url) {
+  const user = currentUser(req);
+  if (!user || user.disabled || !can(user, "calendar")) { res.writeHead(user ? 403 : 401, { "content-type": "text/plain" }); return res.end(user ? "Your role cannot see the calendar." : "Sign in first."); }
+  const sub = url.pathname.slice("/emdcal".length) || "/", api = /^\/p(3011|3015)\/(.*)$/.exec(sub);
+  if (api) {
+    const method = req.method;
+    if (!["GET", "POST", "PUT", "DELETE"].includes(method)) { res.writeHead(405); return res.end(); }
+    if (/\.\.|%2e/i.test(api[2]) || !/^[\w\-.%~\/@+,:() ]*$/.test(api[2])) { res.writeHead(400); return res.end(); }
+    if (method !== "GET") {   // changing anything through eMD's calendar needs the same permissions as changing it in BDS
+      if (!(can(user, "calendar.edit") || can(user, "calendar.book") || can(user, "calendar.new"))) return send(res, 403, { message: "Your role (" + user.role + ") cannot change appointments." });
+      audit(user, "emdcal." + method.toLowerCase(), undefined, { path: ("p" + api[1] + "/" + api[2]).slice(0, 90) });
+    }
+    const body = method === "GET" ? undefined : await rawBody(req, 2 * 1024 * 1024);
+    const r = await calProxy.forward(api[1], api[2], { method, search: url.search, headers: req.headers, body: body && body.length ? body : undefined });
+    res.writeHead(r.status, { "content-type": r.type, "cache-control": "no-store" }); return res.end(r.buf);
+  }
+  if (req.method !== "GET") { res.writeHead(405); return res.end(); }
+  const file = decodeURIComponent(sub).replace(/^\/+/, "");
+  if (file === "" || file === "index.html" || !/\.[A-Za-z0-9]+$/.test(file)) {   // the page itself (and any route of the calendar app)
+    if (file === "" && !url.searchParams.get("dbpath")) { res.writeHead(302, { location: "/emdcal/?dbpath=" + encodeURIComponent(cal.config().db) }); return res.end(); }
+    const h = await calProxy.page(); res.writeHead(200, { "content-type": h.type, "cache-control": "no-store" }); return res.end(h.buf);
+  }
+  const a = await calProxy.asset(file); res.writeHead(200, { "content-type": a.type, "cache-control": "private, max-age=3600" }); return res.end(a.buf);
+}
+
 const server = http.createServer(async (req, res) => {
   { const wh = res.writeHead;     // keep people signed in: renew the cookie (at most once an hour) while they use the app
     res.writeHead = function (...a) {
@@ -290,6 +322,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x"), p = decodeURIComponent(url.pathname);
     if (p === "/api/version" && req.method === "GET") { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(versionInfo.info())); }
     if (p === "/healthz" || p === "/api/link") { res.writeHead(200, { "content-type": "text/plain" }); return res.end("ok"); }
+    if (p === "/emdcal" || p.startsWith("/emdcal/")) return await emdCal(req, res, url);
     const isPage = p === "/" || p === "/index.html", isData = p.startsWith("/api/") && !p.startsWith("/api/account/") && p !== "/api/app-config";
     if (p === "/api/app-config") return send(res, 200, { accounts: true, signups: false, google: false, portalUrl: "", setup: accounts.count() === 0 });
     if (await accountRoutes(req, res, p)) return;

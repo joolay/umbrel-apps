@@ -263,5 +263,10 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     const c = load(), t = await agent("userLNFull=" + c.username + "/Doctor/eMD $$ visitUNID=" + visitUnid + " $$ ACLUserRoles=$$WebClient; [v3 Rollout] $$ LoadStatus=0 $$ GridContainer=ClaimsGridContainer_1 $$ multiClaimContKey=1 $$ amalgamatedInd=true $$ ", "LoadVisitPatByUnid", patUnid, 60000);
     const r = parseVisit(t); if (!r.found) throw fail(502, "eMD did not send that visit's lines."); return r;
   }
-  return { publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
+  // what eMD\'s own calendar sends after a change (calendarActions): the patient and doctor references, the user and the action word, e.g. appointmentNotKept
+  async function calendarAction({ patUnid, drUnid, userName, action }) {
+    if (!/^[0-9A-Fa-f]{32}$/.test(String(patUnid)) || !/^[0-9A-Fa-f]{32}$/.test(String(drUnid))) throw fail(400, "Missing patient or doctor reference.");
+    return agent("patRefUNID=" + patUnid + " $$ drRefUNID=" + drUnid + " $$ userLN=" + String(userName || "").replace(/[$\r\n]/g, " ") + " $$ userAction=" + (action || "appointmentNotKept") + " $$ ", "calendarActions", "", 30000);
+  }
+  return { calendarAction, publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
 };

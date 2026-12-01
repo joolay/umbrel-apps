@@ -6,7 +6,7 @@
 const fs = require("fs"), path = require("path");
 const HOST = "https://node.e-md.co.za:3011", DBPATH = "emd/dr76/emdd7680a.nsf";
 const fail = (status, message) => Object.assign(new Error(message), { status });
-module.exports = function makeCal({ dataDir, fetchImpl }) {
+module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a)), FILE = path.join(dataDir, "emd.json");
   let docs = null, docsAt = 0, last = 0; const cache = new Map(), raw = new Map();   // raw: the last eMD copy of each appointment, kept only so an online booking can be accepted or declined
   const cfg = () => { try { return JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { return {}; } };
@@ -95,6 +95,28 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
     const out = { ...cur, appointment_status: "Cancelled", deleted: new Date().toISOString(), sms_send_now: canSms, sms_msg: canSms ? "Your appointment with doctor " + (d.full || d.name) + " on " + w.slice(0, 10) + " " + w.slice(11, 16) + " was cancelled." : null };
     await send(c, cur, id, out); return { ok: true, texted: canSms };
   }
+  // Mark an appointment "Appointment Not Kept" exactly as eMD's own calendar does: the appointment is posted back with that status,
+  // the calendar sync runs, and eMD's practice database is told (calendarActions / appointmentNotKept) so its Visit Queue follows.
+  async function markMissed(b) {
+    b = b || {}; const unid = String(b.unid || "").toUpperCase(), date = String(b.date || ""), time = String(b.time || "");
+    if (!/^[0-9A-F]{32}$/.test(unid) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw fail(400, "That appointment could not be identified.");
+    const list = (await events(date, date)).events.filter(e => e.unid === unid && e.start.slice(0, 16) === date + "T" + time);
+    if (!list.length) throw fail(409, "That appointment was not found in eMD's calendar. Reload the queue.");
+    const ev = list.find(e => !/not kept/i.test(e.status)) || list[0]; if (/not kept/i.test(ev.status)) return { ok: true, already: true };
+    const { cur, c, d } = await fresh(ev.id), id = String(ev.id);
+    if (/^(submitted|cancelled|declined)$/i.test(String(cur.appointment_status || ""))) throw fail(409, "This appointment is already " + String(cur.appointment_status).toLowerCase() + " in eMD.");
+    await send(c, cur, id, { ...cur, appointment_status: "Appointment Not Kept" });
+    let told = false; if (notify) { try { await notify({ patUnid: unid, drUnid: d.id || ev.doctorId, userName: c.username }); told = true; } catch { told = false; } }
+    return { ok: true, told };
+  }
+  // eMD's own calendar (shown inside BDS) cancelled, deleted or marked missed an appointment itself: tell eMD's practice database the way eMD's page does (calendarActions)
+  async function relay(b) {
+    b = b || {}; const action = String(b.cmd || ""), pat = String(b.patrefunid || "").toUpperCase(), dr = String(b.doctorrefunid || "").toUpperCase();
+    if (!/^(bookingCancelled|bookingDeleted|appointmentNotKept)$/.test(action)) throw fail(400, "That calendar action is not known.");
+    if (!/^[0-9A-F]{32}$/.test(pat) || !/^[0-9A-F]{20,40}$/.test(dr)) throw fail(400, "That appointment could not be identified.");
+    cache.clear(); if (!notify) return { ok: true, told: false };
+    await notify({ patUnid: pat, drUnid: dr, userName: cfg().username, action }); return { ok: true, told: true };
+  }
   async function move(id, b) {
     const { cur, c, d } = await fresh(id); b = b || {}; id = String(id);
     const date = String(b.date || ""), time = String(b.time || ""); let mins = Math.round(Number(b.minutes));
@@ -131,5 +153,6 @@ module.exports = function makeCal({ dataDir, fetchImpl }) {
     cache.clear(); await sync(c); return { ok: true, name: out.patient_name };
   }
   const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
-  return { events, doctors, respond, create, cancel, move, doctorLabel };
+  const config = () => { const c = cfg(); return { host: hostOf(c), db: dbOf(c), origin: originOf(c) }; };
+  return { events, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
 };
