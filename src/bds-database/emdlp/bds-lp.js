@@ -49,7 +49,7 @@
   }
   // eMD's clinical-notes app (#InclusivePatientMEAN, an iframe 100vh tall) stays on top of the page when another tab is chosen, so the other tabs end up pushed out of sight: hide it unless Clinical Notes is the chosen tab
   function meanFix(li) {
-    var m = $("#InclusivePatientMEAN"), nb = li && li.getAttribute && li.getAttribute("data-nav-body"); if (!m || nb === "PatBodyClinicalHist") return;
+    var m = $("#InclusivePatientMEAN"), nb = li && li.getAttribute && li.getAttribute("data-nav-body"); if (!m) return;
     if (window.jQuery) window.jQuery(m).hide(); else m.style.display = "none";
   }
   doc.addEventListener("click", function (e) {
