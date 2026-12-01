@@ -1,6 +1,6 @@
 // BDS Database (Berea Dental Studio): live patient look-up in eMD (read-only) plus the clinical notes and imaging saved through this app. Zero-dependency Node server.
 // People, roles and passwords are JoolzApp Biz (JAB) accounts: JAB's data folder is mounted here (JAB_DIR) and accounts.js is the same file as src/jab/accounts.js (keep them equal).
-// Roles: admin = everything incl. eMD settings and the bin; assistant = search, read and write notes and imaging; receptionist = search, read and add imaging (no clinical notes).
+// Roles: admin = everything incl. eMD settings and the bin; doctor = the dentist, everything except the admin-only items by default (editable in Access); assistant = search, read and write notes and imaging; receptionist = search, read and add imaging (no clinical notes).
 "use strict";
 const http = require("http");
 const fs = require("fs");
@@ -107,16 +107,16 @@ const FEATURES = [
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
 const autoMem = new Map();
-const DEFAULTS = { assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "img.read", "img.write"] };
+const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "img.read", "img.write"] };
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
 function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("queue")) set.add("search"); if (set.has("benefits")) set.add("search"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
 function access() {
-  try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); const up = l => (j.v >= 2 || !Array.isArray(l) || !l.includes("notes.write") ? l : l.concat(["chart.read", "chart.write"])); accessCache = { assistant: normalise(up(j.assistant)), receptionist: normalise(up(j.receptionist)) }; accessSig = sg; } }
+  try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); const up = l => (j.v >= 2 || !Array.isArray(l) || !l.includes("notes.write") ? l : l.concat(["chart.read", "chart.write"])); accessCache = { doctor: Array.isArray(j.doctor) ? normalise(j.doctor) : DEFAULTS.doctor, assistant: normalise(up(j.assistant)), receptionist: normalise(up(j.receptionist)) }; accessSig = sg; } }
   catch { accessCache = null; accessSig = ""; }
-  return accessCache || { assistant: DEFAULTS.assistant, receptionist: DEFAULTS.receptionist };
+  return accessCache || { doctor: DEFAULTS.doctor, assistant: DEFAULTS.assistant, receptionist: DEFAULTS.receptionist };
 }
-function saveAccess(b) { const a = { v: 2, assistant: normalise(b && b.assistant), receptionist: normalise(b && b.receptionist) }; fs.mkdirSync(DATA_DIR, { recursive: true }); const t = ACCESS_FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(a)); fs.renameSync(t, ACCESS_FILE); accessCache = null; return access(); }
+function saveAccess(b) { const a = { v: 2, doctor: normalise(b && b.doctor), assistant: normalise(b && b.assistant), receptionist: normalise(b && b.receptionist) }; fs.mkdirSync(DATA_DIR, { recursive: true }); const t = ACCESS_FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(a)); fs.renameSync(t, ACCESS_FILE); accessCache = null; return access(); }
 const permsOf = role => (role === "admin" ? KEYS.concat(ADMIN_ONLY) : access()[role] || []);
 const can = (u, k) => permsOf(u.role).includes(k);
 const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };

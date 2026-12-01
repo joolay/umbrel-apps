@@ -78,9 +78,10 @@ dialog h2{margin:0 0 6px}
   var S = { d: null, view: "people" };
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
-  var ROLE = { admin: "Admin", assistant: "Assistant", receptionist: "Receptionist" };
+  var ROLE = { admin: "Admin", doctor: "Doctor", assistant: "Assistant", receptionist: "Receptionist" };
   var ROLE_HELP = {
     admin: "Everything: manages people, the dashboard and its apps.",
+    doctor: "The dentist: everything clinical and the calendar, but no practice settings or bin (set in Access).",
     assistant: "Clinical staff: reads patient details and saves clinical notes and imaging.",
     receptionist: "Front desk: reads patient details and adds or uploads imaging, no clinical notes.",
   };
