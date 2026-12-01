@@ -739,8 +739,13 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (!lesions.length) return ""; var sets = lesions.map(function (l) { return cNames(z, l); }), all = {}; sets.forEach(function (n) { n.forEach(function (x) { all[x] = 1; }); });
     if (CZ.every(function (n) { return all[n]; })) return '<circle cx="15" cy="15" r="13.4" fill="#e5484d" fill-opacity=".16" stroke="#e5484d" stroke-width="1.6" pointer-events="none"/>';
     return '<g pointer-events="none">' + sets.map(function (names, i) {
-      var id = "cm" + t + "_" + i, sh = names.map(function (n) { return '<circle cx="' + CN[n][0] + '" cy="' + CN[n][1] + '" r="' + CR[n] + '"/>'; }).join("") + cEdges(names).map(function (e) { return '<path d="' + cCap(CN[e[0]], CN[e[1]], Math.min(CR[e[0]], CR[e[1]])) + '"/>'; }).join("");
-      return '<defs><mask id="' + id + '" maskUnits="userSpaceOnUse" x="-2" y="-2" width="34" height="34"><g fill="#fff" stroke="#fff" stroke-width="1.5">' + sh + '</g><g fill="#000">' + sh + '</g></mask><mask id="' + id + 'f" maskUnits="userSpaceOnUse" x="-2" y="-2" width="34" height="34"><g fill="#fff">' + sh + '</g></mask></defs>' +
+      var id = "cm" + t + "_" + i, ed = cEdges(names), cap = ed.filter(function (e) { return e[0] === "mid"; }), cor = ed.filter(function (e) { return e[0] !== "mid"; });
+      var fills = names.map(function (n) { return '<circle cx="' + CN[n][0] + '" cy="' + CN[n][1] + '" r="' + CR[n] + '"/>'; }).join("") + cap.map(function (e) { return '<path d="' + cCap(CN[e[0]], CN[e[1]], Math.min(CR[e[0]], CR[e[1]])) + '"/>'; }).join("") +
+        cor.filter(function (e) { return names.indexOf("mid") >= 0; }).map(function (e) { var a = CN[e[0]], c = CN[e[1]]; return '<path d="M' + CN.mid[0] + " " + CN.mid[1] + "L" + a[0] + " " + a[1] + "L" + c[0] + " " + a[1] + "L" + c[0] + " " + c[1] + 'Z"/>'; }).join("");      // centre + two corner surfaces: fill the pocket between them
+      // two surfaces that meet at a corner (e.g. buccal + distal) are drawn as a rounded L along the outer edge, so they stay out of the centre block
+      var L = cor.map(function (e) { var a = CN[e[0]], c = CN[e[1]], k = [c[0], a[1]]; return '<path d="M' + a[0] + " " + a[1] + "L" + k[0] + " " + k[1] + "L" + c[0] + " " + c[1] + '"/>'; }).join("");
+      var sk = function (col, w) { return '<g fill="none" stroke="' + col + '" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round">' + L + "</g>"; };
+      return '<defs><mask id="' + id + '" maskUnits="userSpaceOnUse" x="-2" y="-2" width="34" height="34"><g fill="#fff" stroke="#fff" stroke-width="1.5">' + fills + "</g>" + sk("#fff", 7.5) + '<g fill="#000">' + fills + "</g>" + sk("#000", 6) + '</mask><mask id="' + id + 'f" maskUnits="userSpaceOnUse" x="-2" y="-2" width="34" height="34"><g fill="#fff">' + fills + "</g>" + sk("#fff", 6) + "</mask></defs>" +
         '<rect x="-2" y="-2" width="34" height="34" fill="#e5484d" fill-opacity=".16" mask="url(#' + id + 'f)"/><rect x="-2" y="-2" width="34" height="34" fill="#e5484d" mask="url(#' + id + ')"/>';
     }).join("") + "</g>";
   }
