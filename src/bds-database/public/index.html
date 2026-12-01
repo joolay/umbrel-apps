@@ -325,7 +325,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     qDis = function () { return ((S.me && S.me.prefs && S.me.prefs.qDismiss) || "").split(",").filter(Boolean); };
   function qSave(o) { S.me.prefs = Object.assign({}, S.me.prefs, o); renderQueue(); qDot(); api("api/prefs", "PUT", o).then(function (j) { S.me.prefs = j.prefs; qDot(); }).catch(fail); }
   function renderQueue() {
-    var q = S.q2 || { rows: null, err: "", at: 0 }, pf = (S.me && S.me.prefs) || {}, ign = pf.qMissed === "1", dis = qDis(), h = '<div class="row calbar"><b>Visit queue</b><span class="row"><button class="btn" data-act="qmissed" aria-pressed="' + ign + '" title="Hide appointments that were not kept or were cancelled">Ignore missed appointments</button>' + (dis.length ? '<button class="btn" data-act="qshowdis" aria-pressed="' + !!S.qShowDis + '">Marked missed ' + dis.length + "</button>" : "") + '<button class="btn" data-act="qrefresh" aria-label="Refresh">Refresh</button></span></div>';
+    var q = S.q2 || { rows: null, err: "", at: 0 }, pf = (S.me && S.me.prefs) || {}, ign = false, dis = qDis(), h = '<div class="row calbar"><b>Visit queue</b><span class="row">' + (dis.length ? '<button class="btn" data-act="qshowdis" aria-pressed="' + !!S.qShowDis + '">Marked missed ' + dis.length + "</button>" : "") + '</span></div>';
     if (q.err) h += '<p class="empty">' + esc(q.err) + "</p>"; else if (!q.rows) h += '<p class="empty">Loading the visit queue from eMD…</p>';
     else if (!q.rows.length) h += '<p class="empty">Nobody is in the visit queue.</p>';
     else {
