@@ -309,7 +309,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   document.addEventListener("click", function (e) { if (!e.target.closest("#pend")) return; var f = PEND.items[0]; S.cal.date = f ? f.start.slice(0, 10) : (S.cal.date || iso(new Date())); S.cal.mode = "day"; go("calendar"); });
   /* ---------- visit queue (eMD's Visit Queue page, read-only) ---------- */
   function fetchQueue() { S.q2 = S.q2 || { rows: null, err: "", at: 0 }; return api("api/queue").then(function (j) { S.q2.err = ""; S.q2.rows = j.rows; S.q2.at = j.at; }).catch(function (e) { if (e.status === 401) return location.reload(); S.q2.err = e.message; }).then(function () { qDot(); if (S.view === "queue") renderQueue(); }); }
-  function loadQueue() { S.q2 = S.q2 || { rows: null, err: "", at: 0 }; S.q2.err = ""; renderQueue(); fetchQueue(); }
+  function loadQueue() { S.q2 = S.q2 || { rows: null, err: "", at: 0 }; S.q2.err = ""; renderQueue(); applySDock(); fetchQueue(); }
   /* a red dot on the Visit queue icon while an appointment that has passed still needs processing (not marked missed yet) */
   function qDue() { var dis = qDis(), now = new Date(); return ((S.q2 && S.q2.rows) || []).filter(function (r) { var t = new Date(r.date + "T" + r.time + ":00"); return dis.indexOf(qKey(r)) < 0 && !isNaN(t) && t < now; }).length; }
   function qDot() { var b = $('#vdock button[data-v="queue"]'); if (!b) return; var n = qDue(); b.classList.toggle("due", n > 0); b.title = n ? "Visit queue: " + n + " passed appointment" + (n === 1 ? "" : "s") + " to process" : "Visit queue"; }
