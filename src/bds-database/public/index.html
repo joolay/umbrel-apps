@@ -347,7 +347,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (!S.ecalP) S.ecalP = api("api/calendar/embed").then(function (j) { S.ecal = !!(j && j.ok); }).catch(function () { S.ecal = false; }).then(function () { if (S.view === "calendar") { S.cal.have = null; loadCal(true); } });
     return "wait";
   }
-  function showEmbed() { applySDock(); document.body.classList.remove("cal-combo"); document.body.classList.add("cal-emb"); var m = $("#main"); if (!m.querySelector("#ecal")) { window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; document.getElementById("ecal").addEventListener("load", function () { pushBk(); }); } }
+  function showEmbed() { applySDock(); document.body.classList.remove("cal-combo"); document.body.classList.add("cal-emb"); var m = $("#main"); if (!m.querySelector("#ecal")) { window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; document.getElementById("ecal").addEventListener("load", function () { pushBk(); var tk = 0, iv = setInterval(function () { var f = document.getElementById("ecal"), m = ""; try { m = f.contentWindow.BDSCal.mode(); } catch (e) {} if (m && m !== S.cal.mode) { S.cal.mode = m; applySDock(); } if (++tk > 20 || !f) clearInterval(iv); }, 500); }); } }
   window.addEventListener("message", function (e) {   // the calendar talks to its parent page by messages: answer its handshake and pass its changes on to eMD
     var f = document.getElementById("ecal"), d = e.data;
     if (!f || e.source !== f.contentWindow || e.origin !== location.origin || !d || typeof d !== "object" || !d.cmd) return;
@@ -1071,7 +1071,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   var dockPos = function () { return "left"; };      // the main dock always sits on the left
   function sdockItems() {
     var j = S.pt;
-    if (S.view === "calendar") return calEmbed() === true ? [] : [["cmode", "m", "day", "Day"], ["cmode", "m", "week", "Week"], ["cmode", "m", "month", "Month"]].map(function (x) { return { act: x[0], key: x[1], v: x[2], label: x[3], on: S.cal.mode === x[2] }; });
+    if (S.view === "calendar") return calEmbed() === "wait" ? [] : [["cmode", "m", "day", "Day"], ["cmode", "m", "week", "Week"], ["cmode", "m", "month", "Month"]].map(function (x) { return { act: x[0], key: x[1], v: x[2], label: x[3], on: S.cal.mode === x[2] }; });
     if (S.view === "patient" && j) { var l = []; if (j.notes !== null) l.push(["notes", "Clinical notes"]); if (j.chart) l.push(["chart", "Odontogram"]); if (can("visits")) l.push(["visits", "Visits"]); if (can("benefits")) l.push(["aid", "Medical aid"]); if (waOn()) l.push(["wa", "WhatsApp"]); l.push(["imaging", "Imaging"]); return l.map(function (x) { return { act: "tab", key: "t", v: x[0], label: x[1], on: S.tab === x[0] }; }); }
     if (S.view === "settings" && S.stabs && S.stabs.length > 1) return S.stabs.map(function (k) { return { act: "stab", key: "t", v: k, ic: "s_" + k, label: STABL[k], on: S.stab === k }; });
     return [];
@@ -1139,7 +1139,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (a === "wasave") { return api("api/whatsapp/link", "PUT", { unid: S.pt.patient.unid, phone: $("#waphone").value.trim() }).then(function () { toast("Number saved."); WA.pt = null; loadWaPt(); }).catch(fail); }
     if (a === "wasend") { var tx = $("#watext"), ph = $("#waphone") ? $("#waphone").value.trim() : t.dataset.phone; if (!tx.value.trim()) return toast("Write a message first.", true); if (t.disabled) return; t.disabled = true; return api("api/whatsapp/send", "POST", { phone: ph, text: tx.value, unid: t.dataset.unid || (S.view === "patient" && S.pt ? S.pt.patient.unid : "") }).then(function () { tx.value = ""; toast("Sent."); if (S.view === "patient") { WA.pt = null; loadWaPt(); } else waRefresh(); }).catch(fail).then(function () { t.disabled = false; }); }
     if (a === "stab") { S.stab = t.dataset.t; renderSettings(); applySDock(); window.scrollTo(0, 0); return; }
-    if (a === "cmode") { S.cal.mode = t.dataset.m; return loadCal(); }
+    if (a === "cmode") { S.cal.mode = t.dataset.m; var ef = document.getElementById("ecal"); if (ef) { try { ef.contentWindow.BDSCal.view(S.cal.mode); } catch (e) {} return applySDock(); } return loadCal(); }
     if (a === "qmissed") return qSave({ qMissed: qHide() ? "0" : "1" });
     if (a === "qmiss") {
       var mr = (S.q2 && S.q2.rows || []).filter(function (x) { return qKey(x) === t.dataset.k; })[0]; if (!mr) return;

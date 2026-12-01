@@ -25,7 +25,7 @@
     var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
     if (ob && ob.parentElement && !ob.parentElement.classList.contains("bds-ob-col")) { ob.parentElement.classList.add("bds-ob-col"); if (ob.parentElement.previousElementSibling) ob.parentElement.previousElementSibling.classList.add("bds-cal-col"); }
     if (!ng || !ng.probe) return;
-    notes();
+    notes(); vsw();
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view,mwl-calendar-month-view"), function (el) {
       try {
         var c = ng.probe(el).componentInstance; if (!c || same(c.excludeDays, ex)) return;
@@ -51,8 +51,13 @@
       } catch (e) { /* leave this one as eMD draws it */ }
     });
   }
+  /* Day / Week / Month: BDS shows these in its own left dock; the buttons here are hidden and clicked for it */
+  function vbtns() { var o = {}; [].forEach.call(doc.querySelectorAll("button.btn-rounded"), function (b) { var k = b.textContent.trim().toLowerCase(); if (k === "day" || k === "week" || k === "month") o[k] = b; }); return o; }
+  function vsw() { var b = vbtns(), g = b.week && b.week.parentElement; if (g && !g.classList.contains("bds-vsw") && b.day && b.month && b.day.parentElement === g) g.classList.add("bds-vsw"); }
+  function vmode() { var b = vbtns(); for (var k in b) if (b[k].classList.contains("active")) return k; return ""; }
+  function vset(k) { var b = vbtns(); if (!b[k]) return false; b[k].click(); return true; }
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(fix, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
-  window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme };
+  window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset };
 })();
