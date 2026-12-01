@@ -124,3 +124,11 @@ dialog label.check{display:flex;gap:8px;align-items:center}
 .pending{display:grid;gap:6px;margin-top:12px}
 .pending .warn{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--warn)}
 .pending .pdot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-top:6px}
+
+/* update progress */
+.card.app.upd{flex-wrap:wrap}.card.app.upd .main{flex:1 1 0;min-width:0}.app .prog{flex:1 0 100%;margin-top:8px}
+.pbar{height:6px;border-radius:99px;background:color-mix(in srgb,var(--accent) 16%,transparent);overflow:hidden}
+.pbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .6s ease}
+.pbar.ind i{width:35%;animation:pslide 1.4s ease-in-out infinite}@keyframes pslide{0%{margin-left:-35%}100%{margin-left:100%}}
+@media(prefers-reduced-motion:reduce){.pbar.ind i{animation:none;width:100%;opacity:.5}}
+.pmeta{display:flex;gap:10px;font-size:11px;margin-top:4px;color:var(--muted,inherit)}.pmeta .ptime{margin-left:auto;font-variant-numeric:tabular-nums}
