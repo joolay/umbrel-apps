@@ -83,6 +83,18 @@ const fake = http.createServer((req, res) => {
     const p = await call("PUT", "/api/access", { doctor: ["search"], assistant: g.j.roles.assistant, receptionist: g.j.roles.receptionist }, T.admin); assert.deepStrictEqual(p.j.roles.doctor, ["search"]);
     await call("PUT", "/api/access", g.j.roles, T.admin);
   });
+  await ok("prefs: odontogram ages are validated and kept per account", async () => {
+    const a = await call("PUT", "/api/prefs", { dentPri: "6", dentMix: "14" }, T.assistant); assert.strictEqual(a.s, 200); assert.strictEqual(a.j.prefs.dentPri, "6"); assert.strictEqual(a.j.prefs.dentMix, "14");
+    const b = await call("PUT", "/api/prefs", { dentPri: "99", dentMix: "abc" }, T.assistant); assert.strictEqual(b.j.prefs.dentPri, "6"); assert.strictEqual(b.j.prefs.dentMix, "14");
+  });
+  await ok("version: running version, since, newest in the store, public endpoint", async () => {
+    const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "ver-")), mk = (v, yml, t) => require("./version")({ dataDir: dir, version: v, id: "joolay-x", now: () => t, fetchImpl: async () => ({ ok: true, text: async () => yml }) });
+    const a = mk("0.8.6", 'id: joolay-x\nversion: "0.9.0"\n', 1000); assert.strictEqual(a.info().since, 1000); await a.refresh(); assert.strictEqual(a.info().latest, "0.9.0");
+    assert.strictEqual(mk("0.8.6", "", 5000).info().since, 1000, "same version keeps its first start");
+    assert.strictEqual(mk("0.9.0", "", 9000).info().since, 9000, "a new version restarts the clock");
+    assert.strictEqual(a.parse("version: banana"), null);
+    const r = await fetch("http://127.0.0.1:" + server.address().port + "/api/version"); assert.strictEqual(r.status, 200); const j = await r.json(); assert.ok(j.version && j.since);
+  });
   await ok("visits: tooth numbers, quantity, amount, kinds and merged repeats", async () => {
     const v = require("./visits")({}), r = v.shape([{ date: "2026-Feb-27", entries: [
       { enttype: "Claim", cdata: { description: "8201\nExtraction simple tooth 38" }, icd: "K02.1", patDr: "Dr T", amount: "R 780.00" },

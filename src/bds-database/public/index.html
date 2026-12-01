@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="BDS">
-<script src="jz.js"></script>
+<script src="jz.js" data-version="api/version"></script>
 <style>
 /* Brand tokens (see templates/glass/README.md) */
 :root{--accent:#0e7490;--accent-2:#22d3ee;--accent-t:#fff}
@@ -27,6 +27,16 @@
 .pill{font:inherit;font-weight:700;border:0;border-radius:99px;padding:12px 22px;cursor:pointer;color:var(--accent-t);background:linear-gradient(145deg,var(--accent),var(--accent-2));box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 40%,transparent)}
 .pill.alt{color:var(--text);background:var(--glass-strong);border:1px solid var(--glass-line);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 .hint{color:var(--muted);font-size:.85rem;margin:0 0 10px}
+#refresh.spin svg{animation:rfspin .8s linear}@keyframes rfspin{to{transform:rotate(360deg)}}
+body.cal-combo .wrap{max-width:1640px}
+.cmb{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}.cmain{min-width:0}
+.crail{position:sticky;top:calc(var(--dock-h,64px) + 12px);display:grid;gap:12px;max-height:calc(100vh - 92px);overflow:auto;padding-right:2px}
+.rc{padding:12px}.rh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;border:0;background:none;color:var(--text);font:inherit;padding:0 0 8px;cursor:pointer;text-align:left}.rh small{color:var(--muted);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase}
+.mmg{display:grid;gap:2px}.mmg i{font-style:normal;text-align:center;font-size:.68rem;color:var(--muted);padding:2px 0}
+.mm{position:relative;aspect-ratio:1;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;font-size:.8rem;cursor:pointer}.mm:hover{background:var(--glass-line)}.mm.other{color:var(--muted);opacity:.55}.mm.today{outline:1.5px solid var(--accent)}.mm.sel{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);opacity:1}
+.mm u{position:absolute;right:2px;bottom:0;font-size:.58rem;text-decoration:none;color:var(--accent);font-weight:700}.mm.sel u{color:var(--accent-t)}
+.rl{list-style:none;margin:0;padding:0;display:grid;gap:4px}.ev2,.wr{display:flex;gap:8px;align-items:center;width:100%;border:1px solid var(--glass-line);border-radius:10px;background:none;color:var(--text);font:inherit;font-size:.82rem;padding:5px 8px;cursor:pointer;text-align:left}.ev2 span{color:var(--muted);font-variant-numeric:tabular-nums}.ev2 b,.wr b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wr{justify-content:space-between}.wr b{color:var(--muted);font-weight:500}.wr.sel{border-color:var(--accent)}.wr.today span{color:var(--accent);font-weight:700}
+.qt{display:flex;align-items:center;gap:8px;padding:6px 8px;flex-wrap:wrap}.qopen{flex:1 1 240px;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:4px}.qopen .sp{flex:1;min-width:0;display:grid}.qopen small{color:var(--muted)}.qact{display:flex;gap:6px}.qact .btn{padding:6px 12px;font-size:.82rem}
 .set{max-width:640px;margin:0 auto}
 .set h2{margin:0 0 4px;font-size:1.05rem}
 .set label{display:grid;gap:4px;font-size:.85rem;color:var(--muted);margin:10px 0}
@@ -62,9 +72,9 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 #docks{display:contents}
 .vdock button{flex:0 1 44px;min-height:22px}.vdock:not(.bottom) button svg{height:min(24px,58%);width:auto;max-width:100%}
 #docks.bottom{display:flex;gap:12px;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:0 8px calc(8px + env(safe-area-inset-bottom,0px));pointer-events:none}#docks.bottom .vdock{pointer-events:auto}
-#docks.bottom .vdock{position:static;flex:1 1 auto;min-width:0;border:1px solid var(--glass-line);border-radius:18px;padding:6px;gap:4px;width:auto}
+#docks.bottom .vdock{position:static;flex:0 1 auto;min-width:0;border:1px solid var(--glass-line);border-radius:18px;padding:6px;gap:4px;width:auto}
 
-#docks.bottom .vdock button{flex:1 1 0;min-width:0;max-width:44px;width:auto;height:auto;aspect-ratio:1}#docks.bottom .vdock button svg{width:55%;height:auto;max-width:24px}
+#docks.bottom .vdock button{flex:0 1 44px;min-width:0;max-width:44px;width:auto;height:auto;aspect-ratio:1}#docks.bottom .vdock button svg{width:55%;height:auto;max-width:24px}
 .vx{border:1px solid var(--glass-line);border-radius:14px;background:var(--glass);margin:0 0 8px}.vx>.vs{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:10px 12px;cursor:pointer}.vx .chev{display:inline-block;transition:transform .15s;color:var(--muted);margin-right:6px}.vx.open .chev{transform:rotate(90deg)}.vx .in{display:none;padding:0 12px 10px}.vx.open .in{display:block}
 .vr{display:grid;grid-template-columns:46px minmax(0,1fr) 36px 26px auto;gap:2px 8px;align-items:baseline;padding:5px 0;border-top:1px solid var(--glass-line)}.vr.h{border-top:0;font-size:.68rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:2px 0}.vr .c{text-align:center}.vr .tn{text-align:center;font-weight:700}.vr .cd{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.85rem}.vr .dx{color:var(--accent)}.vr .am{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}.vsub{font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:8px 0 2px}.vtot{display:flex;justify-content:space-between;border-top:1px solid var(--glass-line);margin-top:6px;padding-top:6px;font-weight:600}.vctl{display:flex;justify-content:flex-end;margin:0 0 8px}.vctl .btn{width:40px;height:40px;padding:0;display:grid;place-items:center}.vctl svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .vdock[hidden]{display:none}
@@ -78,7 +88,7 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 .vdock.bottom{top:auto;left:0;right:0;bottom:0;flex-direction:row;justify-content:space-evenly;border:0;border-top:1px solid var(--glass-line);border-radius:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
 .sdock button.on{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t)}body.dp-left .wrap{padding-left:68px}body.dp-right .wrap{padding-right:68px}body.dp-bottom .wrap{padding-bottom:110px}
 @media(max-width:600px){.vdock button{width:46px;height:46px;flex-basis:46px}.vdock:not(.bottom) button svg{height:min(28px,62%)}body.dp-left .wrap{padding-left:66px}body.dp-right .wrap{padding-right:66px}}
-@media(min-width:1024px){.vdock{gap:8px;padding:10px 8px}.vdock button{width:54px;height:54px;flex-basis:54px;border-radius:14px}.vdock:not(.bottom) button svg{height:min(30px,58%)}body.dp-left .wrap{padding-left:84px}body.dp-right .wrap{padding-right:84px}body.dp-bottom .wrap{padding-bottom:120px}#docks.bottom .vdock button{max-width:54px}#docks.bottom .vdock button svg{max-width:30px}#docks.bottom{gap:16px}}
+@media(min-width:1024px){.vdock{gap:8px;padding:10px 8px}.vdock button{width:54px;height:54px;flex-basis:54px;border-radius:14px}.vdock:not(.bottom) button svg{height:min(30px,58%)}body.dp-left .wrap{padding-left:84px}body.dp-right .wrap{padding-right:84px}body.dp-bottom .wrap{padding-bottom:120px}#docks.bottom .vdock button{max-width:54px;flex-basis:54px}#docks.bottom .vdock button svg{max-width:30px}#docks.bottom{gap:16px}}
 .tabs{display:flex;gap:6px;margin:0 0 12px}.tabs button{flex:1}
 .tabs button[aria-pressed="true"]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);border-color:transparent}
 .note{padding:12px 14px;margin:0 0 10px}.note .txt{white-space:pre-wrap;word-break:break-word;margin:0 0 8px}
@@ -139,6 +149,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   <button class="tb-btn" id="back" hidden aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
   <div class="brand"><span>BDS Database</span></div>
   <span class="tb-gap"></span>
+  <button class="tb-btn" id="refresh" data-act="refresh" aria-label="Refresh" title="Refresh this screen"><svg viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300"/><path d="M19.500 4.500v4h-4"/></svg></button>
   <button class="tb-btn" data-pwa-install hidden aria-label="Install app" title="Install app"><svg viewBox="0 0 24 24"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5 17v2.5h14V17"/></svg></button>
   <a class="tb-btn" id="emdlink" href="#" target="_blank" rel="noopener" hidden aria-label="Open eMD" title="Open eMD (the official web app)"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="4"/><text x="12" y="14.6" text-anchor="middle" font-size="7.2" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">eMD</text></svg></a>
   <button class="tb-btn" id="pend" hidden aria-label="Online bookings waiting" title="Online bookings waiting for an answer"><svg viewBox="0 0 24 24"><path d="M6 17.5V11a6 6 0 0 1 12 0v6.5l1.5 1.5h-15z"/><path d="M10 21h4"/></svg><span class="tb-badge" id="pendn"></span></button>
@@ -148,7 +159,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
 </header>
 <div id="docks"><nav class="vdock" id="vdock" aria-label="Sections" hidden>
   <button type="button" data-act="main" data-v="home" aria-label="Patients" title="Patients"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M17 13.8c2.4.2 4 1.9 4 4.2"/></svg></button>
-  <button type="button" data-act="main" data-v="queue" id="vdq" aria-label="Visit queue" title="Visit queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1.2"/><circle cx="4.8" cy="12" r="1.2"/><circle cx="4.8" cy="17.5" r="1.2"/></svg></button>
+  <button type="button" data-act="main" data-v="queue" id="vdq" aria-label="Visit queue" title="Visit queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4.5h7M9 3h6v3H9zM6.5 5.5h-.5a1.5 1.5 0 0 0-1.5 1.5v12.5A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.5V7A1.5 1.5 0 0 0 18 5.5h-.5M8.5 12l1.6 1.6 3-3.2M8.5 17h7"/></svg></button>
   <button type="button" data-act="main" data-v="calendar" id="vdcal" aria-label="Calendar" title="Calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>
 </nav>
 <nav class="vdock sdock" id="sdock" aria-label="Views" hidden></nav></div>
@@ -218,13 +229,21 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   document.addEventListener("click", function (e) { if (!e.target.closest("#pend")) return; var f = PEND.items[0]; S.cal.date = f ? f.start.slice(0, 10) : (S.cal.date || iso(new Date())); S.cal.mode = "day"; go("calendar"); });
   /* ---------- visit queue (eMD's Visit Queue page, read-only) ---------- */
   function loadQueue() { S.q2 = S.q2 || { rows: null, err: "", at: 0 }; S.q2.err = ""; renderQueue(); api("api/queue").then(function (j) { S.q2.rows = j.rows; S.q2.at = j.at; }).catch(function (e) { if (e.status === 401) return location.reload(); S.q2.err = e.message; }).then(function () { if (S.view === "queue") renderQueue(); }); }
+  var qKey = function (r) { return r.visit || (r.unid + r.date.replace(/-/g, "") + r.time.replace(":", "")); },
+    qMissed = function (r) { return /not kept|missed|no.?show|cancel/i.test(r.status || ""); },
+    qDis = function () { return ((S.me && S.me.prefs && S.me.prefs.qDismiss) || "").split(",").filter(Boolean); };
+  function qSave(o) { S.me.prefs = Object.assign({}, S.me.prefs, o); renderQueue(); api("api/prefs", "PUT", o).then(function (j) { S.me.prefs = j.prefs; }).catch(fail); }
   function renderQueue() {
-    var q = S.q2 || { rows: null, err: "", at: 0 }, h = '<div class="row calbar"><b>Visit queue</b><button class="btn" data-act="qrefresh" aria-label="Refresh">Refresh</button></div>';
+    var q = S.q2 || { rows: null, err: "", at: 0 }, pf = (S.me && S.me.prefs) || {}, ign = pf.qMissed === "1", dis = qDis(), h = '<div class="row calbar"><b>Visit queue</b><span class="row"><button class="btn" data-act="qmissed" aria-pressed="' + ign + '" title="Hide appointments that were not kept or were cancelled">Ignore missed appointments</button>' + (dis.length ? '<button class="btn" data-act="qshowdis" aria-pressed="' + !!S.qShowDis + '">Dismissed ' + dis.length + "</button>" : "") + '<button class="btn" data-act="qrefresh" aria-label="Refresh">Refresh</button></span></div>';
     if (q.err) h += '<p class="empty">' + esc(q.err) + "</p>"; else if (!q.rows) h += '<p class="empty">Loading the visit queue from eMD…</p>';
     else if (!q.rows.length) h += '<p class="empty">Nobody is in the visit queue.</p>';
-    else { var by = {}, order = []; q.rows.forEach(function (r) { var k = r.doctor || "Doctor"; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(r); });
-      order.forEach(function (k) { h += "<h3 style=\"margin:14px 0 6px\">" + esc(k) + ' <small class="hint">' + by[k].length + "</small></h3><ul class=\"list\">" + by[k].sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).map(function (r) { return '<li><button type="button" class="pt card" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + "</b><small>" + esc([dayLabel(r.date) + " " + r.time, r.plan, r.member && "No " + r.member, r.acc].filter(Boolean).join(" · ")) + "</small></span>" + (r.role && !/main/i.test(r.role) ? '<span class="chip">' + esc(r.role) + "</span>" : "") + (r.status ? '<span class="chip">' + esc(r.status) + "</span>" : "") + "</button></li>"; }).join("") + "</ul>"; });
-      h += '<p class="hint">Updated ' + new Date(q.at).toTimeString().slice(0, 5) + ". The same list as eMD's Visit Queue.</p>"; }
+    else {
+      var hidM = 0, hidD = 0, rows = q.rows.filter(function (r) { var d = dis.indexOf(qKey(r)) >= 0; if (S.qShowDis) return d; if (d) { hidD++; return false; } if (ign && qMissed(r)) { hidM++; return false; } return true; });
+      var by = {}, order = []; rows.forEach(function (r) { var k = r.doctor || "Doctor"; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(r); });
+      if (!rows.length) h += '<p class="empty">' + (S.qShowDis ? "Nothing dismissed." : "Nothing left in the queue.") + "</p>";
+      order.forEach(function (k) { h += "<h3 style=\"margin:14px 0 6px\">" + esc(k) + ' <small class="hint">' + by[k].length + "</small></h3><ul class=\"list\">" + by[k].sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).map(function (r) { var key = qKey(r);
+        return '<li class="qt card"><button type="button" class="qopen" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + "</b><small>" + esc([dayLabel(r.date) + " " + r.time, r.plan, r.member && "No " + r.member, r.acc].filter(Boolean).join(" · ")) + "</small></span>" + (r.role && !/main/i.test(r.role) ? '<span class="chip">' + esc(r.role) + "</span>" : "") + (r.status ? '<span class="chip">' + esc(r.status) + "</span>" : "") + '</button><span class="qact">' + (S.qShowDis ? '<button type="button" class="btn" data-act="qrestore" data-k="' + key + '">Restore</button>' : '<button type="button" class="btn" data-act="qdismiss" data-k="' + key + '" title="Remove this from your queue">Dismiss</button><button type="button" class="btn" data-act="qclaim" data-k="' + key + '" title="Coming soon">Claim</button>') + "</span></li>"; }).join("") + "</ul>"; });
+      h += '<p class="hint">Updated ' + new Date(q.at).toTimeString().slice(0, 5) + ". The same list as eMD's Visit Queue." + (hidM ? " " + hidM + " missed hidden." : "") + (hidD ? " " + hidD + " dismissed hidden." : "") + " Dismiss only hides it for you here; nothing changes in eMD.</p>"; }
     $("#main").innerHTML = h;
   }
   /* ---------- calendar (eMD, read-only) ---------- */
@@ -234,13 +253,19 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   var dayLabel = function (s) { var d = parseIso(s); return DAYS[d.getDay()] + " " + z2(d.getDate()) + "/" + z2(d.getMonth() + 1) + "/" + d.getFullYear(); };
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], DS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   var mondayOf = function (d) { var a = new Date(d); a.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return a; };
-  function calRange() {
+  function comboOn() { var p = (S.me && S.me.prefs) || {}; return p.calCombo !== "0" && window.innerWidth >= 1280; }
+  function calRange() {   // what is fetched: on a wide screen always the whole month grid, so the side panels have their data too
+    var c = S.cal, d = parseIso(c.date);
+    if (comboOn()) { var f0 = mondayOf(new Date(d.getFullYear(), d.getMonth(), 1)), l0 = mondayOf(new Date(d.getFullYear(), d.getMonth() + 1, 0)); l0.setDate(l0.getDate() + 6); return [iso(f0), iso(l0)]; }
+    return focusRange();
+  }
+  function focusRange() {   // the days of the view in focus
     var c = S.cal, d = parseIso(c.date);
     if (c.mode === "day") return [c.date, c.date];
     if (c.mode === "week" || c.mode === "list") { var a = mondayOf(d), b = new Date(a); b.setDate(a.getDate() + 6); return [iso(a), iso(b)]; }
     var f = mondayOf(new Date(d.getFullYear(), d.getMonth(), 1)), l = new Date(d.getFullYear(), d.getMonth() + 1, 0), e = mondayOf(l); e.setDate(e.getDate() + 6); return [iso(f), iso(e)];
   }
-  function loadCal() { var r = calRange(); S.cal.err = ""; S.cal.data = null; renderCal(); api("api/calendar?from=" + r[0] + "&to=" + r[1]).then(function (j) { S.cal.data = j; }).catch(function (e) { if (e.status === 401) return location.reload(); S.cal.err = e.message; }).then(function () { if (S.view === "calendar") renderCal(); pollPending(); }); }
+  function loadCal(force) { var r = calRange(); S.cal.err = ""; if (!force && comboOn() && S.cal.data && S.cal.have && r[0] >= S.cal.have[0] && r[1] <= S.cal.have[1]) return renderCal(); S.cal.have = null; S.cal.data = null; renderCal(); api("api/calendar?from=" + r[0] + "&to=" + r[1]).then(function (j) { S.cal.data = j; S.cal.have = r; }).catch(function (e) { if (e.status === 401) return location.reload(); S.cal.err = e.message; }).then(function () { if (S.view === "calendar") renderCal(); pollPending(); }); }
   var mins = function (t) { return +t.slice(11, 13) * 60 + +t.slice(14, 16); };
   var IC = (function () { var v = function (b) { return '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">' + b + "</svg>"; }, cal = function (c, m) { return v('<rect x="2" y="3" width="12" height="11" rx="2" fill="' + c + '" opacity=".85"/><rect x="2" y="3" width="12" height="3.5" rx="1.5" fill="' + c + '"/>' + m); };
     return {
@@ -322,9 +347,33 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     return '<div class="sec">Online Bookings · ' + l.length + '</div><ul class="list">' + l.map(function (e) { return '<li><button type="button" class="pt card" data-act="evt" data-i="' + e.idx + '"><span class="tm">' + esc(e.start.slice(11, 16)) + "<small>" + esc(e.start.slice(8, 10) + "/" + e.start.slice(5, 7)) + '</small></span><span class="sp"><b>' + esc(e.title) + "</b><small>" + esc([e.phone, e.plan, e.complaint, e.doctor, e.notes].filter(Boolean).join(" · ")) + "</small></span>" + (e.status ? '<span class="chip">' + esc(e.status) + "</span>" : "") + "</button></li>"; }).join("") + "</ul>";
   }
   var cprefs = function () { var p = (S.me && S.me.prefs) || {}, tm = function (v, d) { var m = /^(\d\d):(\d\d)$/.exec(v || ""); return m ? +m[1] * 60 + +m[2] : d; }, slot = +p.slotMins || 30, a = tm(p.calStart, 420), b = tm(p.calEnd, 1080); if (b <= a + 60) { a = 420; b = 1080; } return { slot: slot, lo: a, hi: b, dur: +p.apptMins || 0, sun: p.showSun === "1" }; };
+  function railHtml(c, byDay) {   // wide screens: the views not in focus, small, in the side space
+    var d0 = parseIso(c.date), sun = cprefs().sun, today = iso(new Date()), n = sun ? 7 : 6, o = "", i;
+    var head = function (m, t, sub) { return '<button type="button" class="rh" data-act="cmode" data-m="' + m + '"><b>' + t + "</b>" + (sub ? "<small>" + sub + "</small>" : "") + "</button>"; };
+    if (c.mode !== "month") {
+      var first = new Date(d0.getFullYear(), d0.getMonth(), 1), last = new Date(d0.getFullYear(), d0.getMonth() + 1, 0), e = mondayOf(last); e.setDate(e.getDate() + 6);
+      o += '<div class="card rc">' + head("month", MONTHS[d0.getMonth()] + " " + d0.getFullYear(), "Month") + '<div class="mmg" style="grid-template-columns:repeat(' + n + ',minmax(0,1fr))">' + DS.slice(0, n).map(function (x) { return "<i>" + x.charAt(0) + "</i>"; }).join("");
+      for (var d = mondayOf(first); d <= e; d.setDate(d.getDate() + 1)) {
+        if (!sun && d.getDay() === 0) continue;
+        var k = iso(d), cnt = (byDay[k] || []).length;
+        o += '<button type="button" class="mm' + (k === c.date ? " sel" : "") + (k === today ? " today" : "") + (d.getMonth() !== d0.getMonth() ? " other" : "") + '" data-act="cpick" data-d="' + k + '" aria-label="' + dayLabel(k) + '">' + d.getDate() + (cnt ? "<u>" + cnt + "</u>" : "") + "</button>";
+      }
+      o += "</div></div>";
+    }
+    if (c.mode !== "day") {
+      var dl = (byDay[c.date] || []).slice().sort(function (p, q) { return p.start.localeCompare(q.start); });
+      o += '<div class="card rc">' + head("day", dayLabel(c.date), "Day · " + dl.length) + (dl.length ? '<ul class="rl">' + dl.map(function (e) { return '<li><button type="button" class="ev2 ' + evClass(e) + '" data-act="evt" data-i="' + e.idx + '"><span>' + esc(e.start.slice(11, 16)) + "</span><b>" + evIcons(e) + esc(e.title) + "</b></button></li>"; }).join("") + "</ul>" : '<p class="hint">Nothing booked.</p>') + "</div>";
+    }
+    if (c.mode !== "week" && c.mode !== "list") {
+      var wk = mondayOf(d0), tot = 0, rows = "";
+      for (i = 0; i < n; i++) { var dd = new Date(wk); dd.setDate(wk.getDate() + i); var kk = iso(dd), l = byDay[kk] || []; tot += l.length; rows += '<li><button type="button" class="wr' + (kk === c.date ? " sel" : "") + (kk === today ? " today" : "") + '" data-act="cpick" data-d="' + kk + '"><span>' + DS[i] + " " + z2(dd.getDate()) + "</span><b>" + (l.length ? l.length + (l.length === 1 ? " appointment" : " appointments") : "Free") + "</b></button></li>"; }
+      o += '<div class="card rc">' + head("week", "This week", "Week · " + tot) + '<ul class="rl">' + rows + "</ul></div>";
+    }
+    return o;
+  }
   function renderCal() {
-    applySDock();
-    var c = S.cal, r = calRange(), h = mainTabs() + '<div class="row calbar"><div class="row"><button class="btn" data-act="cprev" aria-label="Previous">&lsaquo;</button><button class="btn" data-act="ctoday">Today</button><button class="btn" data-act="cnext" aria-label="Next">&rsaquo;</button></div><div class="row"><button class="btn" data-act="clegend">Legend</button>' + "</div></div>";
+    applySDock(); S.comboWas = comboOn(); document.body.classList.toggle("cal-combo", S.comboWas);
+    var c = S.cal, r = focusRange(), combo = comboOn(), h = mainTabs() + '<div class="row calbar"><div class="row"><button class="btn" data-act="cprev" aria-label="Previous">&lsaquo;</button><button class="btn" data-act="ctoday">Today</button><button class="btn" data-act="cnext" aria-label="Next">&rsaquo;</button></div><div class="row"><button class="btn" data-act="clegend">Legend</button>' + "</div></div>";
     h += '<h1 class="t">' + esc(calTitle(c, r)) + "</h1>";
     if (c.err) h += '<div class="card ph"><p class="bad">' + esc(c.err) + "</p></div>";
     else if (!c.data) h += '<p class="empty">Loading the calendar…</p>';
@@ -334,11 +383,12 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
       for (; d <= end; d.setDate(d.getDate() + 1)) days.push(iso(d));
       var docs = c.data.doctors || [];
       if (docs.length > 1) h += '<div class="row docs">' + docs.map(function (x, i) { return '<span class="chip"><i class="dot d' + (i % 4) + '"></i>' + esc(x.name) + "</span>"; }).join("") + "</div>";
-      h += c.mode === "month" ? monthHtml(c, r, byDay) : c.mode === "list" ? listHtml(c, days, byDay) : gridHtml(c, r, c.mode === "day" ? [c.date] : days.slice(0, cprefs().sun ? 7 : 6), byDay);
-      h += onlineHtml(c);
+      var cc = { mode: c.mode, date: c.date, data: Object.assign({}, c.data, { events: c.data.events.filter(function (e) { var k = e.start.slice(0, 10); return k >= r[0] && k <= r[1]; }) }) };
+      h += c.mode === "month" ? monthHtml(c, r, byDay) : c.mode === "list" ? listHtml(c, days, byDay) : gridHtml(cc, r, c.mode === "day" ? [c.date] : days.slice(0, cprefs().sun ? 7 : 6), byDay);
+      h += onlineHtml(cc);
       h += '<p class="hint">Read from eMD. To book or change an appointment, use eMD: <a href="' + esc(c.data.emdUrl) + '" target="_blank" rel="noopener">Open eMD</a> (then tap Calendar).</p>';
     }
-    $("#main").innerHTML = h;
+    $("#main").innerHTML = combo && c.data && !c.err ? '<div class="cmb"><div class="cmain">' + h + '</div><aside class="crail" aria-label="Other calendar views">' + railHtml(c, byDay) + "</aside></div>" : h;
   }
   var N = null;   // the new appointment being made
   var qlen = function (cur, extra) { var l = [15, 30, 45, 60, 90]; if (cur && l.indexOf(+cur) < 0) l.push(+cur); l.sort(function (a, b) { return a - b; }); return l.map(function (m) { return '<button type="button" class="btn" data-act="qlen" data-m="' + m + '" aria-pressed="' + (+cur === m) + '">' + (m >= 60 && m % 60 === 0 ? m / 60 + "h" : m >= 60 ? Math.floor(m / 60) + "h" + (m % 60) : m + "m") + "</button>"; }).join(""); },
@@ -441,6 +491,15 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     S.q = q; if (q.trim().length < 3) return toast("Type at least 3 letters or digits.", true);
     S.busy = true; renderHome(); api("api/search?q=" + encodeURIComponent(q.trim())).then(function (j) { S.rows = j.rows; }).catch(function (e) { S.rows = null; fail(e); }).then(function () { S.busy = false; if (S.view === "home") renderHome(); });
   }
+  function refreshView(b) {
+    if (b) { b.classList.add("spin"); setTimeout(function () { b.classList.remove("spin"); }, 900); }
+    try { pollPending(); } catch (x) {}
+    if (S.view === "home") return loadRecent().then(render, fail);
+    if (S.view === "queue") return loadQueue();
+    if (S.view === "calendar") return loadCal(true);
+    if (S.view === "patient" && S.pt) { var u = S.pt.patient.unid; S.visitsFor = null; S.visits = null; return api("api/patients/" + u).then(function (j) { S.pt = j; render(); toast("Refreshed."); }).catch(fail); }
+    render();
+  }
   function openPatient(u) {
     api("api/patients", "POST", { unid: u }).then(function () { return api("api/patients/" + u); }).then(function (j) { S.pt = j; S.view = "patient"; if (S.tab === "aid") S.tab = j.notes === null ? "imaging" : "notes"; if (S.tab === "chart" && !j.chart || S.tab === "notes" && j.notes === null) S.tab = j.notes === null ? "imaging" : "notes"; render(); window.scrollTo(0, 0); }).catch(fail);
   }
@@ -508,7 +567,8 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   /* ---------- odontogram (our own FDI chart: findings and treatments per tooth and surface; saved here, never written to eMD) ---------- */
   var ROWS = { pu: [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28], eu: [55,54,53,52,51,61,62,63,64,65], el: [85,84,83,82,81,71,72,73,74,75], pl: [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38] };
   var ARCH = { pu: "Permanent upper", eu: "Primary upper", el: "Primary lower", pl: "Permanent lower" };
-  function dentOf(j) { if (S.dent) return S.dent; var a = j.patient.age; return a != null && a < 6 ? "primary" : a != null && a < 13 ? "mixed" : "permanent"; }
+  function dentAges() { var p = (S.me && S.me.prefs) || {}, a = +p.dentPri, b = +p.dentMix; a = a >= 1 && a <= 20 ? a : 5; b = b >= 1 && b <= 30 ? b : 12; return { pri: a, mix: Math.max(a, b) }; }
+  function dentOf(j) { if (S.dent && S.dentFor === j.patient.unid) return S.dent; var a = j.patient.age, r = dentAges(); return a != null && a <= r.pri ? "primary" : a != null && a <= r.mix ? "mixed" : "permanent"; }
   function surfaceZones(t) {                    // which on-screen zone is which surface for this tooth
     var q = Math.floor(t / 10), upper = q === 1 || q === 2 || q === 5 || q === 6, right = q === 1 || q === 4 || q === 5 || q === 8, n = t % 10, ant = n <= 3;
     var mes = right ? "R" : "L";                // mesial faces the midline
@@ -627,11 +687,17 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Access</h2><p class="hint">Tick what each role may do. Admin always has everything. Changes apply the next time that person opens the app.</p><div id="accbox"><button class="btn" data-act="access">Show access settings</button></div></div>' +
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Bin</h2><p class="hint">Deleted notes, chart entries and images wait here until an admin restores them.</p><div id="binbox"><button class="btn" data-act="bin">Show the bin</button></div></div>';
     }
-    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Calendar</h2><p class="hint">Your own calendar settings.</p><form id="calprefs"><label>Default appointment length<select name="apptMins"><option value="">The doctor\'s own slot length</option>' + [10, 15, 20, 30, 45, 60, 90, 120].map(function (m) { return '<option value="' + m + '"' + (String(pf.apptMins || "") === String(m) ? " selected" : "") + ">" + m + " minutes</option>"; }).join("") + '</select></label><label>Calendar slot (the grid lines and where a click lands)<select name="slotMins">' + [5, 10, 15, 20, 30, 60].map(function (m) { return '<option value="' + m + '"' + (String(pf.slotMins || "30") === String(m) ? " selected" : "") + ">" + m + " minutes</option>"; }).join("") + '</select></label><label class="chk"><input type="checkbox" name="showSun"' + (pf.showSun === "1" ? " checked" : "") + '> Show Sundays in the week and month view</label><div class="row"><label>Day starts<input type="time" name="calStart" step="900" value="' + esc(pf.calStart || "07:00") + '"></label><label>Day ends<input type="time" name="calEnd" step="900" value="' + esc(pf.calEnd || "18:00") + '"></label></div><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="calprefsreset">Back to normal</button></div></form></div>';
+    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Calendar</h2><p class="hint">Your own calendar settings.</p><form id="calprefs"><label>Default appointment length<select name="apptMins"><option value="">The doctor\'s own slot length</option>' + [10, 15, 20, 30, 45, 60, 90, 120].map(function (m) { return '<option value="' + m + '"' + (String(pf.apptMins || "") === String(m) ? " selected" : "") + ">" + m + " minutes</option>"; }).join("") + '</select></label><label>Calendar slot (the grid lines and where a click lands)<select name="slotMins">' + [5, 10, 15, 20, 30, 60].map(function (m) { return '<option value="' + m + '"' + (String(pf.slotMins || "30") === String(m) ? " selected" : "") + ">" + m + " minutes</option>"; }).join("") + '</select></label><label class="chk"><input type="checkbox" name="showSun"' + (pf.showSun === "1" ? " checked" : "") + '> Show Sundays in the week and month view</label><label class="chk"><input type="checkbox" name="calCombo"' + (pf.calCombo !== "0" ? " checked" : "") + '> Combined view on large screens (the other views in the side space)</label><div class="row"><label>Day starts<input type="time" name="calStart" step="900" value="' + esc(pf.calStart || "07:00") + '"></label><label>Day ends<input type="time" name="calEnd" step="900" value="' + esc(pf.calEnd || "18:00") + '"></label></div><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="calprefsreset">Back to normal</button></div></form></div>';
+    var da = dentAges(); h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Odontogram</h2><p class="hint">The chart picks the type of teeth from the patient\'s age. You can still switch it by hand on a patient.</p><form id="dentprefs"><div class="row"><label>Primary teeth up to age<input type="number" name="pri" min="1" max="20" step="1" value="' + da.pri + '"></label><label>Mixed teeth up to age<input type="number" name="mix" min="1" max="30" step="1" value="' + da.mix + '"></label></div><p class="hint">Older than that: permanent (adult) teeth. At the moment: primary up to ' + da.pri + ', mixed ' + (da.pri + 1) + ' to ' + da.mix + ', permanent from ' + (da.mix + 1) + '.</p><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="dentprefsreset">Back to normal</button></div></form></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Menu dock</h2><p class="hint">Where the Patients, Visit queue and Calendar icons sit. To change their order, hold an icon until it wiggles, then drag; tap anywhere else to finish. The views of the open patient or calendar (clinical notes, odontogram, Day, Week...) sit in a second dock on the same side. Bottom is only offered on a computer or with the screen turned sideways.</p><div class="row">' + [["left", "Left"], ["right", "Right"], ["bottom", "Bottom"]].filter(function (x) { return x[0] !== "bottom" || bottomOk(); }).map(function (x) { return '<button class="btn" data-act="dockpos" data-p="' + x[0] + '" aria-pressed="' + (((S.me.prefs || {}).dockPos || "left") === x[0]) + '">' + x[1] + "</button>"; }).join("") + '<button class="btn" data-act="dockreset">Reset order</button></div></div>';
     h += '<div class="card" style="padding:14px"><h2>Account</h2><p class="hint">Signed in as ' + esc(S.me.name || S.me.email) + " (" + esc(ROLE[S.me.role] || "") + ').</p><div class="row"><button class="btn" data-act="qa">Quick Access (PIN or pattern)</button><button class="btn" data-act="pwchange">Change password</button><button class="btn" data-act="out">Sign out</button></div></div></div>';
     $("#main").innerHTML = h;
+    var cards = [].slice.call(document.querySelectorAll("#main .set > .card")), ids = cards.map(function (c) { var t = (c.querySelector("h2") || {}).textContent; return STAB[t] || null; });
+    S.stabs = ids.filter(Boolean); if (S.stabs.indexOf(S.stab) < 0) S.stab = S.stabs[0];
+    cards.forEach(function (c, i) { c.style.display = ids[i] === S.stab ? "" : "none"; });
   }
+  var STAB = { "eMD connection": "emd", "Access": "access", "Bin": "bin", "Calendar": "cal", "Odontogram": "dent", "Menu dock": "dock", "Account": "acct" },
+    STABL = { emd: "eMD connection", access: "Access", bin: "Bin", cal: "Calendar", dent: "Odontogram", dock: "Menu dock", acct: "Account" };
   var ACCR = ["doctor", "assistant", "receptionist"];
   function accSync() { ACCR.forEach(function (r) { var all = document.querySelector('#accbox input[data-all="' + r + '"]'); if (!all) return; var l = [].slice.call(document.querySelectorAll('#accbox input[data-r="' + r + '"]')), n = l.filter(function (c) { return c.checked; }).length; all.checked = n === l.length; all.indeterminate = n > 0 && n < l.length; }); }
   function accessShow() {
@@ -654,12 +720,15 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
 
   var SVGI = function (d) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + "</svg>"; },
     ICONS = { notes: SVGI('<path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 11h7M9 14.5h7M9 18h4"/>'), chart: SVGI('<path d="M7 4c-2.2 0-3.5 1.8-3.5 4 0 2 1 3.2 1.4 5 .4 2 .6 6.5 2.1 6.5 1.3 0 1.2-3.5 2-4.5.5-.6 1.3-.6 1.8-.6s1.3 0 1.8.6c.8 1 .7 4.5 2 4.5 1.5 0 1.7-4.5 2.1-6.5.4-1.800 1.400-3 1.400-5 0-2.200-1.300-4-3.500-4-1.500 0-2 .8-3.600.8S8.500 4 7 4z"/>'), visits: SVGI('<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M8 13l2.500 2.500L16 10.500"/>'), aid: SVGI('<path d="M12 3.500l7 2.500v5.500c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z"/><path d="M12 9v6M9 12h6"/>'), imaging: SVGI('<rect x="3.500" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.600"/><path d="M4 17l5-4.500 4 3.500 3-2.500 4 3.500"/>'), day: SVGI('<rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/><rect x="10" y="13" width="4" height="4" rx="1"/>'), week: SVGI('<rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4M7.500 14h9M7.500 17h9"/>'), month: SVGI('<rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/><path d="M8 13.500h.01M12 13.500h.01M16 13.500h.01M8 17h.01M12 17h.01M16 17h.01" stroke-width="2.400"/>'), list: SVGI('<path d="M9 6.500h11M9 12h11M9 17.500h11"/><circle cx="4.800" cy="6.500" r="1.200"/><circle cx="4.800" cy="12" r="1.200"/><circle cx="4.800" cy="17.500" r="1.200"/>') };
+  var SI = { emd: '<path d="M4 7c0-1.700 3.600-3 8-3s8 1.300 8 3-3.600 3-8 3-8-1.300-8-3z"/><path d="M4 7v5c0 1.700 3.600 3 8 3s8-1.300 8-3V7M4 12v5c0 1.700 3.600 3 8 3s8-1.300 8-3v-5"/>', access: '<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>', bin: '<path d="M4.500 7h15M9 7V4.500h6V7M6.500 7l.8 12.500h9.400L17.500 7M10 11v5.500M14 11v5.500"/>', cal: '<rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/>', dent: '<path d="M7 4c-2.200 0-3.500 1.800-3.500 4 0 2 1 3.200 1.400 5 .4 2 .6 6.500 2.100 6.500 1.300 0 1.200-3.500 2-4.500.5-.6 1.300-.6 1.800-.6s1.300 0 1.800.6c.8 1 .7 4.500 2 4.500 1.500 0 1.700-4.500 2.100-6.500.4-1.800 1.400-3 1.400-5 0-2.200-1.300-4-3.500-4-1.500 0-2.200.8-3.300.8S8.500 4 7 4z"/>', dock: '<rect x="3.500" y="4" width="6" height="16" rx="2"/><rect x="12.500" y="4" width="8" height="7" rx="2"/><rect x="12.500" y="13.500" width="8" height="6.500" rx="2"/>', acct: '<circle cx="12" cy="8.500" r="3.500"/><path d="M5 20c0-3.900 3.100-6.500 7-6.500s7 2.600 7 6.500"/>' };
+  Object.keys(SI).forEach(function (k) { ICONS["s_" + k] = SVGI(SI[k]); });
   var bottomOk = function () { try { return window.matchMedia("(min-width:1024px), (orientation:landscape)").matches; } catch (e) { return true; } };
   var dockPos = function () { var p = (S.me && S.me.prefs && S.me.prefs.dockPos) || "left"; return p === "bottom" && !bottomOk() ? "left" : p; };
   function sdockItems() {
     var j = S.pt;
     if (S.view === "calendar") return [["cmode", "m", "day", "Day"], ["cmode", "m", "week", "Week"], ["cmode", "m", "month", "Month"], ["cmode", "m", "list", "List"]].map(function (x) { return { act: x[0], key: x[1], v: x[2], label: x[3], on: S.cal.mode === x[2] }; });
     if (S.view === "patient" && j) { var l = []; if (j.notes !== null) l.push(["notes", "Clinical notes"]); if (j.chart) l.push(["chart", "Odontogram"]); if (can("visits")) l.push(["visits", "Visits"]); if (can("benefits")) l.push(["aid", "Medical aid"]); l.push(["imaging", "Imaging"]); return l.map(function (x) { return { act: "tab", key: "t", v: x[0], label: x[1], on: S.tab === x[0] }; }); }
+    if (S.view === "settings" && S.stabs && S.stabs.length > 1) return S.stabs.map(function (k) { return { act: "stab", key: "t", v: k, ic: "s_" + k, label: STABL[k], on: S.stab === k }; });
     return [];
   }
   function applySDock() {
@@ -667,7 +736,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     sd.hidden = !it.length; $("#docks").classList.toggle("bottom", pos === "bottom"); vd.style.maxHeight = sd.style.maxHeight = "";
     if (!it.length) return;
     sd.className = "vdock sdock" + (pos === "left" ? "" : " " + pos);
-    sd.innerHTML = it.map(function (x) { return '<button type="button" data-act="' + x.act + '" data-' + x.key + '="' + x.v + '" aria-label="' + x.label + '" title="' + x.label + '" aria-pressed="' + x.on + '">' + ICONS[x.v] + "</button>"; }).join("");
+    sd.innerHTML = it.map(function (x) { return '<button type="button" data-act="' + x.act + '" data-' + x.key + '="' + x.v + '" aria-label="' + x.label + '" title="' + x.label + '" aria-pressed="' + x.on + '">' + ICONS[x.ic || x.v] + "</button>"; }).join("");
     sd.style.top = sd.style.bottom = ""; vd.style.maxHeight = sd.style.maxHeight = "";
     if (pos === "bottom") return;
     var nv = vd.querySelectorAll("button:not([hidden])").length, ns = it.length, B = window.innerWidth >= 1024 ? 54 : window.innerWidth > 600 ? 44 : 46, nat = function (n) { return n * B + (n - 1) * (B > 46 ? 8 : 6) + (B > 46 ? 20 : 16); }, top0 = 64, avail = window.innerHeight - top0 - 8 - (main ? 8 : 0);
@@ -677,10 +746,10 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     sd.style.top = (main ? Math.round(r.bottom + 12) : top0) + "px";
   }
   document.addEventListener("click", function (e) { var a = e.target.closest && e.target.closest("#emdlink"); if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || !a.href || a.getAttribute("href") === "#") return; e.preventDefault(); var w = null; try { w = window.open(a.href, "_blank"); } catch (x) {} if (w) { try { w.opener = null; } catch (x) {} } else location.href = a.href; });
-  window.addEventListener("resize", function () { if (!S.me) return; var was = document.body.classList.contains("dp-bottom"), now = dockPos() === "bottom"; if (was !== now) render(); else applySDock(); });
+  window.addEventListener("resize", function () { if (!S.me) return; var was = document.body.classList.contains("dp-bottom"), now = dockPos() === "bottom"; if (was !== now) render(); else if (S.view === "calendar" && S.cal.data && S.comboWas !== comboOn()) { S.cal.have = null; loadCal(true); } else applySDock(); });
   function render() {
     applyDock(); var vd = $("#vdock"), showCal = can("calendar"), showQ = can("queue"), showAny = showCal || showQ; vd.hidden = !showAny; var dpos = dockPos(); vd.className = "vdock" + (dpos === "left" ? "" : " " + dpos); ["left", "right", "bottom"].forEach(function (k) { document.body.classList.toggle("dp-" + k, showAny && dpos === k); }); $("#docks").classList.toggle("bottom", dpos === "bottom"); $("#vdcal").hidden = !showCal; $("#vdq").hidden = !showQ;
-    markDock();
+    markDock(); if (S.view !== "calendar") document.body.classList.remove("cal-combo");
     $("#back").hidden = S.view === "home" || S.view === "calendar" || S.view === "queue"; $("#settings").setAttribute("aria-pressed", String(S.view === "settings"));
     if (S.view === "settings") renderSettings(); else if (S.view === "patient" && S.pt) renderPatient(); else if (S.view === "calendar") renderCal(); else if (S.view === "queue") renderQueue(); else renderHome();
     applySDock();
@@ -698,7 +767,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   function signOut() { api("api/account/logout", "POST").catch(function () {}).then(function () { try { sessionStorage.removeItem(TOKEN); localStorage.removeItem(TOKEN); } catch (e) {} location.reload(); }); }
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-act]"); if (!t) return; var a = t.dataset.act, id = t.dataset.id;
-    if (a === "dent") { S.dent = t.dataset.d; return render(); }
+    if (a === "dent") { S.dent = t.dataset.d; S.dentFor = S.pt.patient.unid; return render(); }
     if (a === "tooth") return toothDialog(t.dataset.t);
     if (a === "cedit") return toothDialog(S.pt.chart.filter(function (x) { return x.id === id; })[0].tooth, id);
     if (a === "chist") return chistDialog(id);
@@ -711,7 +780,14 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (a === "cprev" || a === "cnext") { var d = parseIso(S.cal.date); var sg = a === "cnext" ? 1 : -1; if (S.cal.mode === "month") d = new Date(d.getFullYear(), d.getMonth() + sg, 1); else d.setDate(d.getDate() + sg * (S.cal.mode === "day" ? 1 : 7)); S.cal.date = iso(d); return loadCal(); }
     if (a === "clegend") return legendDialog();
     if (a === "ctoday") { S.cal.date = iso(new Date()); return loadCal(); }
+    if (a === "refresh") { refreshView(t); return; }
+    if (a === "stab") { S.stab = t.dataset.t; renderSettings(); applySDock(); window.scrollTo(0, 0); return; }
     if (a === "cmode") { S.cal.mode = t.dataset.m; return loadCal(); }
+    if (a === "qmissed") return qSave({ qMissed: S.me.prefs && S.me.prefs.qMissed === "1" ? "0" : "1" });
+    if (a === "qshowdis") { S.qShowDis = !S.qShowDis; return renderQueue(); }
+    if (a === "qdismiss" || a === "qrestore") { var cur = qDis(), kk = t.dataset.k, live = (S.q2 && S.q2.rows || []).map(qKey); cur = cur.filter(function (x) { return x !== kk && live.indexOf(x) >= 0; }); if (a === "qdismiss") cur.push(kk); if (!cur.length) S.qShowDis = false; return qSave({ qDismiss: cur.join(",") }); }
+    if (a === "qclaim") return toast("Claim is coming soon.");
+    if (a === "cpick") { S.cal.date = t.dataset.d; return loadCal(); }
     if (a === "cday") { S.cal.date = t.dataset.d; S.cal.mode = "day"; return loadCal(); }
     if (a === "evt") return evDialog(+t.dataset.i);
     if (a === "cslot") { var rc = t.getBoundingClientRect(), sq = +t.dataset.slot || 15, mm = Math.floor((+t.dataset.lo + (e.clientY - rc.top) / +t.dataset.px) / sq) * sq; return newAppt(t.dataset.d, Math.max(0, Math.min(23 * 60 + 45, mm))); }
@@ -756,7 +832,8 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (a === "accsave") return accessSave();
     if (a === "restore") return api("api/patients/" + t.dataset.u + "/" + (t.dataset.k === "note" ? "notes" : t.dataset.k === "chart" ? "chart" : "imaging") + "/" + id + "/restore", "POST").then(function () { toast("Restored."); binShow(); }).catch(fail);
     if (a === "dockpos") { S.me.prefs = S.me.prefs || {}; S.me.prefs.dockPos = t.dataset.p; api("api/prefs", "PUT", { dockPos: t.dataset.p }).catch(function () {}); return render(); }
-    if (a === "calprefsreset") { var bd = { apptMins: "", slotMins: "30", calStart: "07:00", calEnd: "18:00", showSun: "0" }; return api("api/prefs", "PUT", bd).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings reset."); renderSettings(); }).catch(fail); }
+    if (a === "dentprefsreset") return api("api/prefs", "PUT", { dentPri: "5", dentMix: "12" }).then(function (j) { S.me.prefs = j.prefs; toast("Odontogram ages reset."); renderSettings(); }).catch(fail);
+    if (a === "calprefsreset") { var bd = { apptMins: "", slotMins: "30", calStart: "07:00", calEnd: "18:00", showSun: "0", calCombo: "1" }; return api("api/prefs", "PUT", bd).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings reset."); renderSettings(); }).catch(fail); }
     if (a === "dockreset") { S.me.prefs = S.me.prefs || {}; S.me.prefs.dock = "home,queue,calendar"; api("api/prefs", "PUT", { dock: "home,queue,calendar" }).catch(function () {}); return render(); }
     if (a === "pwchange") return pwDialog();
     if (a === "qa") return QA && QA.manage();
@@ -764,7 +841,8 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   });
   document.addEventListener("submit", function (e) {
     if (e.target.id === "sform") { e.preventDefault(); doSearch($("#q").value); }
-    if (e.target.id === "calprefs") { e.preventDefault(); var f2 = e.target, body = { apptMins: f2.apptMins.value, slotMins: f2.slotMins.value, calStart: f2.calStart.value || "07:00", calEnd: f2.calEnd.value || "18:00", showSun: f2.showSun.checked ? "1" : "0" }; if (body.calEnd <= body.calStart) return toast("The day must end after it starts.", true); return api("api/prefs", "PUT", body).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings saved."); }).catch(fail); }
+    if (e.target.id === "dentprefs") { e.preventDefault(); var f3 = e.target, pri = +f3.pri.value, mix = +f3.mix.value; if (!(pri >= 1 && pri <= 20) || !(mix >= 1 && mix <= 30)) return toast("Enter ages as whole numbers.", true); if (mix < pri) return toast("Mixed teeth must run to the same age or older than primary.", true); return api("api/prefs", "PUT", { dentPri: String(pri), dentMix: String(mix) }).then(function (j) { S.me.prefs = j.prefs; toast("Odontogram ages saved."); renderSettings(); }).catch(fail); }
+    if (e.target.id === "calprefs") { e.preventDefault(); var f2 = e.target, body = { apptMins: f2.apptMins.value, slotMins: f2.slotMins.value, calStart: f2.calStart.value || "07:00", calEnd: f2.calEnd.value || "18:00", showSun: f2.showSun.checked ? "1" : "0", calCombo: f2.calCombo.checked ? "1" : "0" }; if (body.calEnd <= body.calStart) return toast("The day must end after it starts.", true); return api("api/prefs", "PUT", body).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings saved."); }).catch(fail); }
     if (e.target.id === "emdf") { e.preventDefault(); var f = e.target; api("api/settings/emd", "PUT", { base: f.base.value, username: f.username.value, password: f.password.value, calShift: f.calShift.value }).then(function (j) { S.emd = j; render(); toast("Saved."); }).catch(fail); }
   });
   document.addEventListener("change", function (e) {
