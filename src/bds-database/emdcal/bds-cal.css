@@ -32,3 +32,6 @@ app-onlinebookings{display:block;background:var(--glass,rgba(255,255,255,.58));b
 /* no online bookings waiting: hide the panel and give the room to the calendar (the page script sets these classes) */
 html.bds-nobk .bds-ob-col{display:none!important}
 html.bds-nobk .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;width:100%!important}
+/* notes shown inside each appointment block */
+.bds-note{color:var(--text,#1b2233)!important;font-size:11px;line-height:1.25;font-style:italic;opacity:.8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.cal-week-view .cal-event:has(.bds-note){overflow:hidden}

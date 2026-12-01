@@ -20,7 +20,7 @@ function patchJs(text) {
   return { text: t, hits, ok: hits.servers && hits.cloud && hits.api >= 3 };
 }
 const patchHtml = h => String(h).replace(/<base href="\/">/i, '<base href="/emdcal/">')
-  .replace(/<\/head>/i, '<link rel="stylesheet" href="bds-cal.css"></head>').replace(/<\/body>/i, '<script src="bds-cal.js"></script></body>');   // BDS look and tweaks (emdcal/ folder)
+  .replace(/<head>/i, '<head><script src="bds-cal.js"></script>').replace(/<\/head>/i, '<link rel="stylesheet" href="bds-cal.css"></head>');   // BDS look and tweaks (emdcal/ folder)
 
 module.exports = function makeCalProxy({ config, fetchImpl }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a));

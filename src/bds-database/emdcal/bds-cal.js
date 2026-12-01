@@ -25,6 +25,7 @@
     var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
     if (ob && ob.parentElement && !ob.parentElement.classList.contains("bds-ob-col")) { ob.parentElement.classList.add("bds-ob-col"); if (ob.parentElement.previousElementSibling) ob.parentElement.previousElementSibling.classList.add("bds-cal-col"); }
     if (!ng || !ng.probe) return;
+    notes();
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view,mwl-calendar-month-view"), function (el) {
       try {
         var c = ng.probe(el).componentInstance; if (!c || same(c.excludeDays, ex)) return;
@@ -32,6 +33,22 @@
         c.ngOnChanges({ excludeDays: { currentValue: c.excludeDays, previousValue: [], firstChange: false, isFirstChange: function () { return false; } } });
         c.cdr.detectChanges();
       } catch (e) { /* leave this view as eMD draws it */ }
+    });
+  }
+  /* notes: eMD's own list drops them, but the data it receives has them; keep them by appointment id and show them in each appointment block */
+  var NOTES = {};
+  function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) NOTES[String(x.id)] = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); }); } catch (e) { /* not a list */ } }
+  try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
+  try { var fo = window.fetch; window.fetch = function (u) { var r = fo.apply(this, arguments); if (/\/calevents\//.test(String(u && u.url || u))) r.then(function (x) { return x.clone().text(); }).then(function (tx) { keep(tx); soon(); }).catch(function () {}); return r; }; } catch (e) { /* leave as is */ }
+  function notes() {
+    [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view-event"), function (el) {
+      try {
+        var c = window.ng.probe(el).componentInstance, ev = c.weekEvent && c.weekEvent.event, n = ev && NOTES[String(ev.id)], box = el.querySelector(".cal-event");
+        if (!box) return; var old = box.querySelector(".bds-note");
+        if (!n) { if (old) old.remove(); return; }
+        if (old) { if (old.textContent !== n) old.textContent = n; return; }
+        var d = doc.createElement("div"); d.className = "bds-note"; d.textContent = n; d.title = n; box.appendChild(d);
+      } catch (e) { /* leave this one as eMD draws it */ }
     });
   }
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(fix, 60); }
