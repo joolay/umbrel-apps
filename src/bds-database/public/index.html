@@ -98,8 +98,8 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 .vdock button:hover,.vdock button:focus-visible{z-index:5;border-radius:14px 0 0 14px;background:var(--solid);box-shadow:var(--shadow)}
 .vdock button:hover::after,.vdock button:focus-visible::after{box-shadow:none}
 .vdock button:hover::after,.vdock button:focus-visible::after{opacity:1;transform:none}
-.vdock button[aria-pressed="true"]::after,.sdock button.on::after{background:var(--accent-2);color:var(--accent-t);border-color:transparent}
-.vdock button[aria-pressed="true"]:hover,.sdock button.on:hover{background:var(--accent)}
+.vdock button[aria-pressed="true"]::after,.sdock button.on::after{background:var(--accent);color:var(--accent-t);border-color:transparent;opacity:1}
+.vdock button[aria-pressed="true"]:hover,.vdock button[aria-pressed="true"]:focus-visible,.sdock button.on:hover{background:var(--accent);color:var(--accent-t)}
 .vdock.right button::after{left:auto;right:100%;margin-left:0;margin-right:-14px;padding:0 24px 0 18px;border-left:1px solid var(--glass-line);border-right:0;border-radius:14px 0 0 14px;transform:translateX(8px)}
 .vdock.right button:hover,.vdock.right button:focus-visible{border-radius:0 14px 14px 0}
 #docks.bottom .vdock button::after,.vdock.bottom button::after{left:50%;right:auto;top:auto;bottom:100%;margin:0 0 8px;padding:8px 14px;border:1px solid var(--glass-line);border-radius:12px;transform:translate(-50%,6px)}
