@@ -9,11 +9,12 @@
   var $ = function (s, r) { return (r || doc).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || doc).querySelectorAll(s)); };
   var txt = function (e) { return (e.textContent || "").replace(/\s+/g, " ").trim(); };
   var post = function (m) { try { m.bdslp = true; parent.postMessage(m, location.origin); } catch (e) { /* standalone */ } };
-  function tabs() {
+  function tabs() {   // eMD's tabs are <a><li class="PatNav" data-nav-body=...>: the click handler is on the li, the open tab has data-background-color="orange"
     var seen = {}, out = [];
     $$("#mySidenav a").forEach(function (a) {
-      var t = txt(a).replace(/^[a-z_]+\s+(?=[A-Z])/, ""); if (!t || t === "Menu" || /^[a-z][a-z_ ]*$/.test(t) || seen[t] || REMOVED.test(t)) return; seen[t] = 1;
-      var li = a.closest("li"); out.push({ label: t, on: !!(li && /active/.test(li.className)) || /active/.test(a.className), el: a });
+      var li = a.querySelector("li.PatNav") || a.closest("li.PatNav"); if (!li) return;
+      var t = txt(li); if (!t || t === "Menu" || seen[t] || REMOVED.test(t)) return; seen[t] = 1;
+      out.push({ label: t, on: li.getAttribute("data-background-color") === "orange" || /active/.test(li.className), el: li });
     });
     return out;
   }
