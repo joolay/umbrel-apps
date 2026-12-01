@@ -446,15 +446,25 @@ function allowedNow(appId) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let queue = Promise.resolve(); // one app at a time
 let queueDepth = 0;            // updates waiting in or running on the queue
+const prog = {};               // { appId: { phase: 'queued'|'starting'|'updating'|'finishing', since, pct } } shown as the progress bar
+const pctOf = (a) => { for (const k of ['progress', 'installProgress', 'updateProgress']) { const v = Number(a && a[k]); if (Number.isFinite(v) && v > 0) return Math.max(1, Math.min(99, Math.round(v <= 1 ? v * 100 : v))); } return null; };
 
 function updateApp(item, reason) {
   const run = async () => {
     if (status.busy[item.id]) return;
     status.busy[item.id] = true;
+    prog[item.id] = { phase: 'starting', since: Date.now(), pct: null };
+    let watch = setInterval(async () => {          // read umbrelOS's own state every few seconds for the bar
+      try {
+        const list = await umbrelCall('apps.list', 'query'), a = (Array.isArray(list) ? list : []).find((x) => x && x.id === item.id), p = prog[item.id];
+        if (a && p) { if (a.state === 'updating' && p.phase !== 'finishing') p.phase = 'updating'; const v = pctOf(a); if (v) p.pct = v; }
+      } catch { /* the bar just stops moving */ }
+    }, 3000);
     const before = item.version;
     addLog('info', 'Updating ' + item.name + ' (' + reason + ')…', item.id);
     try {
       await umbrelCall('apps.update', 'mutation', { appId: item.id }, 20 * 60 * 1000);
+      if (prog[item.id]) prog[item.id].phase = 'finishing';
       // umbrelOS may answer before the app is back; wait until it leaves the "updating" state.
       for (let i = 0; i < 90; i++) {
         const list = await umbrelCall('apps.list', 'query');
@@ -477,9 +487,11 @@ function updateApp(item, reason) {
       status.lastResult[item.id] = { ok: false, at: Date.now(), error: err.message };
       addLog('error', item.name + ' update failed: ' + err.message, item.id);
     } finally {
+      clearInterval(watch); delete prog[item.id];
       delete status.busy[item.id];
     }
   };
+  if (!prog[item.id] && !status.busy[item.id]) prog[item.id] = { phase: 'queued', since: Date.now(), pct: null };
   queueDepth++;
   const done = () => { queueDepth--; };
   queue = queue.then(run, run);
@@ -610,12 +622,14 @@ function schedule() {
 
 /* ---------------------------------- API ----------------------------------- */
 
+const extSince = {};            // when an update started outside this app (umbrelOS own), for its timer
 function snapshot() {
   const apps = installedCache.map((a) => ({
     ...a,
     mode: settings.hidden[a.id] ? 'off' : (settings.apps[a.id] || 'off'),
     hidden: !!settings.hidden[a.id],
     busy: !!status.busy[a.id] || a.state === 'updating',
+    progress: prog[a.id] || (a.state === 'updating' ? { phase: 'updating', since: (extSince[a.id] = extSince[a.id] || Date.now()), pct: null } : (delete extSince[a.id], null)),
     detectedAt: status.detectedAt[a.id] ? status.detectedAt[a.id].at : null,
     result: status.lastResult[a.id] || null,
     waiting: a.update && !status.busy[a.id] && (settings.apps[a.id] || 'off') !== 'off' && !allowedNow(a.id),

@@ -676,15 +676,17 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     var r = main ? vd.getBoundingClientRect() : null;
     sd.style.top = (main ? Math.round(r.bottom + 12) : top0) + "px";
   }
+  document.addEventListener("click", function (e) { var a = e.target.closest && e.target.closest("#emdlink"); if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || !a.href || a.getAttribute("href") === "#") return; e.preventDefault(); var w = null; try { w = window.open(a.href, "_blank"); } catch (x) {} if (w) { try { w.opener = null; } catch (x) {} } else location.href = a.href; });
   window.addEventListener("resize", function () { if (!S.me) return; var was = document.body.classList.contains("dp-bottom"), now = dockPos() === "bottom"; if (was !== now) render(); else applySDock(); });
   function render() {
     applyDock(); var vd = $("#vdock"), showCal = can("calendar"), showQ = can("queue"), showAny = showCal || showQ; vd.hidden = !showAny; var dpos = dockPos(); vd.className = "vdock" + (dpos === "left" ? "" : " " + dpos); ["left", "right", "bottom"].forEach(function (k) { document.body.classList.toggle("dp-" + k, showAny && dpos === k); }); $("#docks").classList.toggle("bottom", dpos === "bottom"); $("#vdcal").hidden = !showCal; $("#vdq").hidden = !showQ;
-    [].forEach.call(vd.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === "calendar" ? S.view === "calendar" : b.dataset.v === "queue" ? S.view === "queue" : S.view === "home" || S.view === "patient")); });
+    markDock();
     $("#back").hidden = S.view === "home" || S.view === "calendar" || S.view === "queue"; $("#settings").setAttribute("aria-pressed", String(S.view === "settings"));
     if (S.view === "settings") renderSettings(); else if (S.view === "patient" && S.pt) renderPatient(); else if (S.view === "calendar") renderCal(); else if (S.view === "queue") renderQueue(); else renderHome();
     applySDock();
   }
-  function go(v) { S.view = v; if (v === "home") loadRecent().then(render, render); else if (v === "queue") loadQueue(); else if (v === "calendar") { if (!S.cal.date) S.cal.date = iso(new Date()); loadCal(); } else render(); window.scrollTo(0, 0); }
+  function markDock() { var vd = $("#vdock"); [].forEach.call(vd.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === "calendar" ? S.view === "calendar" : b.dataset.v === "queue" ? S.view === "queue" : S.view === "home" || S.view === "patient")); }); }
+  function go(v) { S.view = v; markDock(); if (v === "home") loadRecent().then(render, render); else if (v === "queue") loadQueue(); else if (v === "calendar") { if (!S.cal.date) S.cal.date = iso(new Date()); loadCal(); } else render(); window.scrollTo(0, 0); }
   function setTok(t) { try { var inLocal = localStorage.getItem(TOKEN) !== null; (inLocal ? localStorage : sessionStorage).setItem(TOKEN, t); if (inLocal) sessionStorage.removeItem(TOKEN); } catch (e) {} }
   function pwDialog() {
     open('<form method="dialog"><h2>Change your password</h2><label>Current password<input type="password" name="cur" autocomplete="current-password" required></label><label>New password (at least 8 characters)<input type="password" name="pw" autocomplete="new-password" minlength="8" required></label><label>New password again<input type="password" name="pw2" autocomplete="new-password" required></label><div class="dl-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Change</button></div></form>', function (f) {

@@ -224,6 +224,16 @@ const ICON_TICK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" s
 const ICON_UPDATE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 0 0-14.5-2.5M4 15a8 8 0 0 0 14.5 2.5"/><path d="M5 3v4h4M19 21v-4h-4"/></svg>';
 function icon(cls, svg, title) { const s = h('span', { class: cls, title }); s.innerHTML = svg; return s; }
 
+const PHASE = { queued: 'Waiting for its turn', starting: 'Starting the update', updating: 'Updating', finishing: 'Finishing, waiting for the app to start' };
+function clock(ms) { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function progressBar(p) {
+  const known = typeof p.pct === 'number', label = h('span', { class: 'plabel' }, PHASE[p.phase] || 'Updating'), t = h('span', { class: 'ptime', 'data-since': String(p.since) }, clock(Date.now() - p.since));
+  const bar = h('div', { class: 'pbar' + (known ? '' : ' ind'), role: 'progressbar', 'aria-label': 'Update progress' }, h('i', { style: known ? 'width:' + p.pct + '%' : '' }));
+  if (known) bar.setAttribute('aria-valuenow', String(p.pct));
+  return h('div', { class: 'prog' }, bar, h('div', { class: 'pmeta' }, label, known ? h('span', {}, p.pct + '%') : null, t));
+}
+setInterval(() => { for (const e of document.querySelectorAll('[data-since]')) e.textContent = clock(Date.now() - Number(e.dataset.since)); }, 1000);
+
 function renderApp(a) {
   const chips = [];
   if (a.busy) chips.push(h('span', { class: 'chip warn' }, 'Updating…'));
@@ -244,11 +254,12 @@ function renderApp(a) {
     right = btn;
   } else if (!a.update && !a.busy) right = icon('tick', ICON_TICK, 'Up to date');
 
-  const tile = h('div', { class: 'card app' },
+  const tile = h('div', { class: 'card app' + (a.progress ? ' upd' : '') },
     h('div', { class: 'main' },
       h('div', { class: 'id' }, h('span', { class: 'name', title: a.name }, a.name), h('span', { class: 'sub' }, sub)),
       h('div', { class: 'ctl' }, chips, seg)),
-    right ? h('div', { class: 'tside' }, right) : null);
+    right ? h('div', { class: 'tside' }, right) : null,
+    a.progress ? progressBar(a.progress) : null);
   holdToHide(tile, a);
   return tile;
 }
@@ -366,4 +377,4 @@ window.addEventListener('hashchange', route);
 route();
 
 refresh();
-setInterval(refresh, 5000);
+(function loop() { setTimeout(() => { refresh().finally(loop); }, view.data && view.data.apps && view.data.apps.some((a) => a.busy || a.progress) ? 2000 : 5000); })();
