@@ -1,0 +1,34 @@
+/* BDS look for eMD's own calendar (loaded after eMD's styles by calproxy.js). Colours come from BDS's Glass theme: bds-cal.js copies its variables into this page, so light and dark follow BDS. */
+html,body{background:transparent!important;color:var(--text,#1b2233)!important}
+body{font-family:inherit}
+/* the calendars themselves: frosted panels */
+.cal-week-view,.cal-month-view,.cal-day-view{background:var(--glass,rgba(255,255,255,.58))!important;border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;border-radius:var(--r,18px);box-shadow:var(--shadow,0 8px 30px rgba(31,42,68,.12));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);overflow:hidden;color:var(--text,#1b2233)}
+.cal-week-view .cal-day-headers,.cal-week-view .cal-day-headers .cal-header,.cal-week-view .cal-day-column,.cal-week-view .cal-hour,.cal-week-view .cal-hour-segment,.cal-week-view .cal-time-events,.cal-week-view .cal-all-day-events,.cal-month-view .cal-cell-row,.cal-month-view .cal-cell,.cal-month-view .cal-days,.cal-day-view .cal-hour-segment{border-color:var(--line,#e1e5ee)!important}
+.cal-week-view .cal-day-headers .cal-header{color:var(--text,#1b2233)!important;background:transparent!important}
+.cal-week-view .cal-day-headers .cal-header b,.cal-week-view .cal-day-headers .cal-header span{color:inherit}
+.cal-week-view .cal-day-headers .cal-header.cal-today,.cal-month-view .cal-day-cell.cal-today{background:color-mix(in srgb,var(--accent,#3b6df0) 16%,transparent)!important}
+.cal-week-view .cal-day-headers .cal-header.cal-weekend span,.cal-month-view .cal-day-cell.cal-weekend .cal-day-number{color:var(--danger,#d64545)!important;opacity:.85}
+.cal-month-view .cal-day-cell.cal-out-month{opacity:.45}
+.cal-week-view .cal-hour:nth-child(odd){background:transparent!important}
+.cal-week-view .cal-hour-segment:hover,.cal-month-view .cal-day-cell:hover,.cal-day-view .cal-hour-segment:hover{background:color-mix(in srgb,var(--accent,#3b6df0) 9%,transparent)!important}
+.cal-week-view .cal-time-label-column,.cal-day-view .cal-time-label-column{color:var(--muted,#6b7488);background:transparent!important}
+.cal-week-view .cal-current-time-marker{background:var(--accent,#3b6df0)!important}
+/* appointments keep eMD's colours (they carry meaning) but get softer corners and shadow */
+.cal-week-view .cal-event,.cal-day-view .cal-event,.cal-month-view .cal-event{border-radius:10px!important;box-shadow:0 2px 8px rgba(31,42,68,.16)!important}
+/* toolbar and buttons */
+.btn-primary.btn-rounded,.btn-secondary.btn-rounded,.btn.dropdown-toggle.btn-primary,.btn.btn-secondary.btn-sm,.btn.btn-primary.btn-sm{background:var(--glass-strong,rgba(255,255,255,.78))!important;color:var(--text,#1b2233)!important;border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;box-shadow:none!important;border-radius:var(--r-pill,99px)}
+.btn-primary.btn-rounded.active,.btn-primary.btn-rounded:active{background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))!important;color:var(--accent-t,#fff)!important;border-color:transparent!important}
+.btn-secondary.btn-rounded{color:var(--accent,#3b6df0)!important;font-weight:700}
+a.btn-floating.blue-gradient{background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))!important;box-shadow:var(--shadow)!important}
+.btn-floating.red,.btn-floating.green{box-shadow:var(--shadow)!important}
+.category,.title,h1,h2,h3,h4,h5,h6,label{color:var(--text,#1b2233)}
+/* online bookings panel and the pop-ups (legend, appointment details) */
+app-onlinebookings{display:block;background:var(--glass,rgba(255,255,255,.58));border:1px solid var(--glass-line,rgba(255,255,255,.65));border-radius:var(--r,18px);box-shadow:var(--shadow);padding:10px;color:var(--text,#1b2233)}
+.modal-content{background:var(--solid,#fbfcfe)!important;color:var(--text,#1b2233)!important;border:1px solid var(--glass-line,rgba(255,255,255,.65));border-radius:var(--r,18px)!important;box-shadow:var(--shadow)!important}
+.modal-content .modal-header,.modal-content .modal-footer{border-color:var(--line,#e1e5ee)!important;background:transparent!important;color:var(--text,#1b2233)!important}
+.modal-content .close,.modal-content .modal-title{color:var(--text,#1b2233)!important}
+.modal-content .form-control,.modal-content select,.modal-content input,.modal-content textarea{background:var(--chip,#eef1f8)!important;color:var(--text,#1b2233)!important;border-color:var(--line,#e1e5ee)!important;border-radius:var(--r-sm,12px)}
+.side-nav,.side-nav .collapsible a{background:var(--solid,#fbfcfe)!important;color:var(--text,#1b2233)!important}
+/* no online bookings waiting: hide the panel and give the room to the calendar (the page script sets these classes) */
+html.bds-nobk .bds-ob-col{display:none!important}
+html.bds-nobk .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;width:100%!important}

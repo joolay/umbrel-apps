@@ -308,6 +308,9 @@ async function emdCal(req, res, url) {
     if (file === "" && !url.searchParams.get("dbpath")) { res.writeHead(302, { location: "/emdcal/?dbpath=" + encodeURIComponent(cal.config().db) }); return res.end(); }
     const h = await calProxy.page(); res.writeHead(200, { "content-type": h.type, "cache-control": "no-store" }); return res.end(h.buf);
   }
+  if (file === "bds-cal.js" || file === "bds-cal.css") {   // BDS's own additions to the calendar page
+    const buf = fs.readFileSync(path.join(__dirname, "emdcal", file)); res.writeHead(200, { "content-type": file.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8", "cache-control": "no-cache" }); return res.end(buf);
+  }
   const a = await calProxy.asset(file); res.writeHead(200, { "content-type": a.type, "cache-control": "private, max-age=3600" }); return res.end(a.buf);
 }
 

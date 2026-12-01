@@ -302,8 +302,10 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   var PEND = { items: [], t: null };
   function pollPending() {
     var b = $("#pend"); if (!S.me || !can("calendar")) { if (b) b.hidden = true; return; }
-    api("api/calendar/pending").then(function (j) { PEND.items = j.items || []; b.hidden = !j.count; $("#pendn").textContent = j.count > 99 ? "99+" : String(j.count); b.title = j.count + " online booking" + (j.count === 1 ? "" : "s") + " waiting for an answer"; b.setAttribute("aria-label", b.title); }).catch(function () {});
+    api("api/calendar/pending").then(function (j) { PEND.items = j.items || []; pushBk(j.count); b.hidden = !j.count; $("#pendn").textContent = j.count > 99 ? "99+" : String(j.count); b.title = j.count + " online booking" + (j.count === 1 ? "" : "s") + " waiting for an answer"; b.setAttribute("aria-label", b.title); }).catch(function () {});
   }
+  /* the embedded calendar hides its Online Bookings panel unless some are waiting, and hides Sundays unless the person turned them on */
+  function pushBk(n) { if (n != null) PEND.n = n; var f = document.getElementById("ecal"); window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; try { if (f && f.contentWindow && f.contentWindow.BDSCal) { f.contentWindow.BDSCal.bookings(PEND.n || 0); f.contentWindow.BDSCal.fix(); } } catch (e) {} }
   function startPending() { clearInterval(PEND.t); pollPending(); PEND.t = setInterval(function () { if (!document.hidden) pollPending(); }, 60000); }
   document.addEventListener("visibilitychange", function () { if (!document.hidden) pollPending(); });
   document.addEventListener("click", function (e) { if (!e.target.closest("#pend")) return; var f = PEND.items[0]; S.cal.date = f ? f.start.slice(0, 10) : (S.cal.date || iso(new Date())); S.cal.mode = "day"; go("calendar"); });
@@ -345,7 +347,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (!S.ecalP) S.ecalP = api("api/calendar/embed").then(function (j) { S.ecal = !!(j && j.ok); }).catch(function () { S.ecal = false; }).then(function () { if (S.view === "calendar") { S.cal.have = null; loadCal(true); } });
     return "wait";
   }
-  function showEmbed() { applySDock(); document.body.classList.remove("cal-combo"); document.body.classList.add("cal-emb"); var m = $("#main"); if (!m.querySelector("#ecal")) m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; }
+  function showEmbed() { applySDock(); document.body.classList.remove("cal-combo"); document.body.classList.add("cal-emb"); var m = $("#main"); if (!m.querySelector("#ecal")) { window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; document.getElementById("ecal").addEventListener("load", function () { pushBk(); }); } }
   window.addEventListener("message", function (e) {   // the calendar talks to its parent page by messages: answer its handshake and pass its changes on to eMD
     var f = document.getElementById("ecal"), d = e.data;
     if (!f || e.source !== f.contentWindow || e.origin !== location.origin || !d || typeof d !== "object" || !d.cmd) return;
@@ -1213,7 +1215,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   document.addEventListener("submit", function (e) {
     if (e.target.id === "sform") { e.preventDefault(); doSearch($("#q").value); }
     if (e.target.id === "dentprefs") { e.preventDefault(); var f3 = e.target, pri = +f3.pri.value, mix = +f3.mix.value; if (!(pri >= 1 && pri <= 20) || !(mix >= 1 && mix <= 30)) return toast("Enter ages as whole numbers.", true); if (mix < pri) return toast("Mixed teeth must run to the same age or older than primary.", true); return api("api/prefs", "PUT", { dentPri: String(pri), dentMix: String(mix) }).then(function (j) { S.me.prefs = j.prefs; toast("Odontogram ages saved."); renderSettings(); }).catch(fail); }
-    if (e.target.id === "calprefs") { e.preventDefault(); var f2 = e.target, body = { apptMins: f2.apptMins.value, slotMins: f2.slotMins.value, calStart: f2.calStart.value || "07:00", calEnd: f2.calEnd.value || "18:00", showSun: f2.showSun.checked ? "1" : "0", calCombo: f2.calCombo.checked ? "1" : "0", calEmbed: f2.calEmbed.checked ? "1" : "0" }; if (body.calEnd <= body.calStart) return toast("The day must end after it starts.", true); return api("api/prefs", "PUT", body).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings saved."); }).catch(fail); }
+    if (e.target.id === "calprefs") { e.preventDefault(); var f2 = e.target, body = { apptMins: f2.apptMins.value, slotMins: f2.slotMins.value, calStart: f2.calStart.value || "07:00", calEnd: f2.calEnd.value || "18:00", showSun: f2.showSun.checked ? "1" : "0", calCombo: f2.calCombo.checked ? "1" : "0", calEmbed: f2.calEmbed.checked ? "1" : "0" }; if (body.calEnd <= body.calStart) return toast("The day must end after it starts.", true); return api("api/prefs", "PUT", body).then(function (j) { S.me.prefs = j.prefs; pushBk(); toast("Calendar settings saved."); }).catch(fail); }
     if (e.target.id === "emdf") { e.preventDefault(); var f = e.target; api("api/settings/emd", "PUT", { base: f.base.value, username: f.username.value, password: f.password.value, calShift: f.calShift.value }).then(function (j) { S.emd = j; render(); toast("Saved."); }).catch(fail); }
   });
   document.addEventListener("change", function (e) {

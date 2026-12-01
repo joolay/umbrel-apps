@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY server.js accounts.js emd.js store.js idinfo.js cal.js calproxy.js visits.js version.js whatsapp.js ./
+COPY emdcal ./emdcal
 COPY public ./public
 ENV PORT=3931 DATA_DIR=/data JAB_DIR=/jab NODE_ENV=production
 EXPOSE 3931
