@@ -1,0 +1,63 @@
+/* BDS changes inside eMD's own calendar (loaded by calproxy.js into the proxied calendar page). Everything here is optional: if eMD changes its page, the calendar still works, it just looks like plain eMD again.
+   - copies BDS's Glass theme variables (light / dark) into this page, and keeps them in step
+   - hides the days BDS is told to hide (window.parent.BDS_EXCL, e.g. [0] for Sunday) in the week and month views
+   - hides the Online Bookings panel unless BDS says there are bookings (BDSCal.bookings(n)) */
+(function () {
+  "use strict";
+  var P = null; try { if (window.parent && window.parent !== window) { void window.parent.document; P = window.parent; } } catch (e) { P = null; }
+  var doc = document, root = doc.documentElement;
+  var VARS = ["accent", "accent-2", "accent-t", "solid", "bg", "text", "muted", "line", "chip", "glass", "glass-strong", "glass-line", "shadow", "r", "r-sm", "r-pill", "g1", "g2", "g3", "danger", "ok", "warn"];
+  function theme() {
+    if (!P) return;
+    try {
+      var cs = P.getComputedStyle(P.document.documentElement);
+      VARS.forEach(function (k) { var v = cs.getPropertyValue("--" + k); if (v && v.trim()) root.style.setProperty("--" + k, v.trim()); });
+      root.style.colorScheme = cs.colorScheme && cs.colorScheme !== "normal" ? cs.colorScheme : "";
+    } catch (e) { /* the parent went away */ }
+  }
+  theme();
+  try { new P.MutationObserver(theme).observe(P.document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] }); P.matchMedia("(prefers-color-scheme:dark)").addEventListener("change", theme); } catch (e) { /* no parent */ }
+
+  var same = function (a, b) { a = a || []; b = b || []; return a.length === b.length && a.every(function (x, i) { return x === b[i]; }); };
+  function excl() { try { var x = P && P.BDS_EXCL; return Array.isArray(x) ? x : []; } catch (e) { return []; } }
+  function fix() {
+    var ex = excl(), ng = window.ng;
+    var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
+    if (ob && ob.parentElement && !ob.parentElement.classList.contains("bds-ob-col")) { ob.parentElement.classList.add("bds-ob-col"); if (ob.parentElement.previousElementSibling) ob.parentElement.previousElementSibling.classList.add("bds-cal-col"); }
+    if (!ng || !ng.probe) return;
+    notes(); vsw();
+    [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view,mwl-calendar-month-view"), function (el) {
+      try {
+        var c = ng.probe(el).componentInstance; if (!c || same(c.excludeDays, ex)) return;
+        c.excludeDays = ex.slice();
+        c.ngOnChanges({ excludeDays: { currentValue: c.excludeDays, previousValue: [], firstChange: false, isFirstChange: function () { return false; } } });
+        c.cdr.detectChanges();
+      } catch (e) { /* leave this view as eMD draws it */ }
+    });
+  }
+  /* notes: eMD's own list drops them, but the data it receives has them; keep them by appointment id and show them in each appointment block */
+  var NOTES = {};
+  function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) NOTES[String(x.id)] = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); }); } catch (e) { /* not a list */ } }
+  try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
+  try { var fo = window.fetch; window.fetch = function (u) { var r = fo.apply(this, arguments); if (/\/calevents\//.test(String(u && u.url || u))) r.then(function (x) { return x.clone().text(); }).then(function (tx) { keep(tx); soon(); }).catch(function () {}); return r; }; } catch (e) { /* leave as is */ }
+  function notes() {
+    [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view-event"), function (el) {
+      try {
+        var c = window.ng.probe(el).componentInstance, ev = c.weekEvent && c.weekEvent.event, n = ev && NOTES[String(ev.id)], box = el.querySelector(".cal-event");
+        if (!box) return; var old = box.querySelector(".bds-note");
+        if (!n) { if (old) old.remove(); return; }
+        if (old) { if (old.textContent !== n) old.textContent = n; return; }
+        var d = doc.createElement("div"); d.className = "bds-note"; d.textContent = n; d.title = n; box.appendChild(d);
+      } catch (e) { /* leave this one as eMD draws it */ }
+    });
+  }
+  /* Day / Week / Month: BDS shows these in its own left dock; the buttons here are hidden and clicked for it */
+  function vbtns() { var o = {}; [].forEach.call(doc.querySelectorAll("button.btn-rounded"), function (b) { var k = b.textContent.trim().toLowerCase(); if (k === "day" || k === "week" || k === "month") o[k] = b; }); return o; }
+  function vsw() { var b = vbtns(), g = b.week && b.week.parentElement; if (g && !g.classList.contains("bds-vsw") && b.day && b.month && b.day.parentElement === g) g.classList.add("bds-vsw"); }
+  function vmode() { var b = vbtns(); for (var k in b) if (b[k].classList.contains("active")) return k; return ""; }
+  function vset(k) { var b = vbtns(); if (!b[k]) return false; b[k].click(); return true; }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(fix, 60); }
+  try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
+  root.classList.add("bds-nobk");
+  window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset };
+})();

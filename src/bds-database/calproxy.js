@@ -16,9 +16,11 @@ function patchJs(text) {
   hits.servers = swap('available_servers:["https://www.e-md.co.za"', 'available_servers:["*","https://www.e-md.co.za"');   // also ask a parent page on any address (the handshake goes to "*")
   hits.cloud = swap('cloudServer:"https://www.e-md.co.za"', 'cloudServer:"*"');                                           // and let it post its messages to any parent
   t = t.replace(/https:\/\/node\.e-md\.co\.za:(3011|3015)/g, (m, port) => (hits.api++, "p" + port));                      // its data calls go to /emdcal/p3011/... and /emdcal/p3015/... (relative to <base href="/emdcal/">)
+  t = t.split("../../assets/").join("assets/").split("../assets/").join("assets/");                                      // its icons are written as ../assets/..., which at /emdcal/ would land outside it
   return { text: t, hits, ok: hits.servers && hits.cloud && hits.api >= 3 };
 }
-const patchHtml = h => String(h).replace(/<base href="\/">/i, '<base href="/emdcal/">');
+const patchHtml = h => String(h).replace(/<base href="\/">/i, '<base href="/emdcal/">')
+  .replace(/<head>/i, '<head><script src="bds-cal.js"></script>').replace(/<\/head>/i, '<link rel="stylesheet" href="bds-cal.css"></head>');   // BDS look and tweaks (emdcal/ folder)
 
 module.exports = function makeCalProxy({ config, fetchImpl }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a));

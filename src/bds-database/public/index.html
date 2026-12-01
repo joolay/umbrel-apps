@@ -91,14 +91,20 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 .sdock button.on{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t)}body.dp-left .wrap{padding-left:68px}body.dp-right .wrap{padding-right:68px}body.dp-bottom .wrap{padding-bottom:110px}
 @media(max-width:600px){.vdock button{width:46px;height:46px;flex-basis:46px}.vdock:not(.bottom) button svg{height:min(28px,62%)}body.dp-left .wrap{padding-left:66px}body.dp-right .wrap{padding-right:66px}}
 @media(min-width:1024px){.vdock{gap:8px;padding:10px 8px}.vdock button{width:54px;height:54px;flex-basis:54px;border-radius:14px}.vdock:not(.bottom) button svg{height:min(30px,58%)}body.dp-left .wrap{padding-left:84px}body.dp-right .wrap{padding-right:84px}body.dp-bottom .wrap{padding-bottom:120px}#docks.bottom .vdock button{max-width:54px;flex-basis:54px}#docks.bottom .vdock button svg{max-width:30px}#docks.bottom{gap:16px}}
-/* Desktop with a mouse: hovering (or tabbing to) a dock icon expands it to show its name */
+/* Desktop with a mouse: hovering (or tabbing to) a dock icon reveals ITS name beside it; the dock itself never changes size */
 @media(min-width:1024px) and (hover:hover){
-.vdock button{display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap}
-.vdock button svg{flex:none}
-.vdock button::after{content:attr(aria-label);display:block;max-width:0;opacity:0;overflow:hidden;font-size:.92rem;font-weight:600;transition:max-width .2s ease,opacity .2s ease,margin .2s ease}
-.vdock button:hover,.vdock button:focus-visible{width:auto;min-width:54px;padding:0 18px 0 14px;justify-content:flex-start}
-.vdock button:hover::after,.vdock button:focus-visible::after{max-width:220px;opacity:1;margin-left:10px}
-#docks.bottom .vdock button:hover,#docks.bottom .vdock button:focus-visible{max-width:none;flex:0 0 auto;aspect-ratio:auto;width:auto}
+.vdock button{position:relative;overflow:visible;white-space:nowrap}
+.vdock button::after{content:attr(aria-label);position:absolute;left:100%;top:-1px;bottom:-1px;margin-left:-14px;padding:0 18px 0 24px;display:flex;align-items:center;font-size:.92rem;font-weight:600;color:var(--text);background:var(--solid);border:1px solid var(--glass-line);border-left:0;border-radius:0 14px 14px 0;box-shadow:var(--shadow);opacity:0;transform:translateX(-8px);pointer-events:none;transition:opacity .15s ease,transform .15s ease;z-index:-1}
+.vdock button:hover,.vdock button:focus-visible{z-index:5;border-radius:14px 0 0 14px;background:var(--solid);box-shadow:var(--shadow)}
+.vdock button:hover::after,.vdock button:focus-visible::after{box-shadow:none}
+.vdock button:hover::after,.vdock button:focus-visible::after{opacity:1;transform:none}
+.vdock button[aria-pressed="true"]::after,.sdock button.on::after{background:var(--accent-2);color:var(--accent-t);border-color:transparent}
+.vdock button[aria-pressed="true"]:hover,.sdock button.on:hover{background:var(--accent)}
+.vdock.right button::after{left:auto;right:100%;margin-left:0;margin-right:-14px;padding:0 24px 0 18px;border-left:1px solid var(--glass-line);border-right:0;border-radius:14px 0 0 14px;transform:translateX(8px)}
+.vdock.right button:hover,.vdock.right button:focus-visible{border-radius:0 14px 14px 0}
+#docks.bottom .vdock button::after,.vdock.bottom button::after{left:50%;right:auto;top:auto;bottom:100%;margin:0 0 8px;padding:8px 14px;border:1px solid var(--glass-line);border-radius:12px;transform:translate(-50%,6px)}
+#docks.bottom .vdock button:hover::after,.vdock.bottom button:hover::after,#docks.bottom .vdock button:focus-visible::after{transform:translate(-50%,0)}
+#docks.bottom .vdock button:hover,#docks.bottom .vdock button:focus-visible,.vdock.bottom button:hover{border-radius:14px}
 }
 .tabs{display:flex;gap:6px;margin:0 0 12px}.tabs button{flex:1}
 .tabs button[aria-pressed="true"]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);border-color:transparent}
@@ -302,8 +308,10 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   var PEND = { items: [], t: null };
   function pollPending() {
     var b = $("#pend"); if (!S.me || !can("calendar")) { if (b) b.hidden = true; return; }
-    api("api/calendar/pending").then(function (j) { PEND.items = j.items || []; b.hidden = !j.count; $("#pendn").textContent = j.count > 99 ? "99+" : String(j.count); b.title = j.count + " online booking" + (j.count === 1 ? "" : "s") + " waiting for an answer"; b.setAttribute("aria-label", b.title); }).catch(function () {});
+    api("api/calendar/pending").then(function (j) { PEND.items = j.items || []; pushBk(j.count); b.hidden = !j.count; $("#pendn").textContent = j.count > 99 ? "99+" : String(j.count); b.title = j.count + " online booking" + (j.count === 1 ? "" : "s") + " waiting for an answer"; b.setAttribute("aria-label", b.title); }).catch(function () {});
   }
+  /* the embedded calendar hides its Online Bookings panel unless some are waiting, and hides Sundays unless the person turned them on */
+  function pushBk(n) { if (n != null) PEND.n = n; var f = document.getElementById("ecal"); window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; try { if (f && f.contentWindow && f.contentWindow.BDSCal) { f.contentWindow.BDSCal.bookings(PEND.n || 0); f.contentWindow.BDSCal.fix(); } } catch (e) {} }
   function startPending() { clearInterval(PEND.t); pollPending(); PEND.t = setInterval(function () { if (!document.hidden) pollPending(); }, 60000); }
   document.addEventListener("visibilitychange", function () { if (!document.hidden) pollPending(); });
   document.addEventListener("click", function (e) { if (!e.target.closest("#pend")) return; var f = PEND.items[0]; S.cal.date = f ? f.start.slice(0, 10) : (S.cal.date || iso(new Date())); S.cal.mode = "day"; go("calendar"); });
@@ -345,7 +353,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (!S.ecalP) S.ecalP = api("api/calendar/embed").then(function (j) { S.ecal = !!(j && j.ok); }).catch(function () { S.ecal = false; }).then(function () { if (S.view === "calendar") { S.cal.have = null; loadCal(true); } });
     return "wait";
   }
-  function showEmbed() { applySDock(); document.body.classList.remove("cal-combo"); document.body.classList.add("cal-emb"); var m = $("#main"); if (!m.querySelector("#ecal")) m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; }
+  function showEmbed() { applySDock(); document.body.classList.remove("cal-combo"); document.body.classList.add("cal-emb"); var m = $("#main"); if (!m.querySelector("#ecal")) { window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; document.getElementById("ecal").addEventListener("load", function () { pushBk(); var tk = 0, iv = setInterval(function () { var f = document.getElementById("ecal"), m = ""; try { m = f.contentWindow.BDSCal.mode(); } catch (e) {} if (m && m !== S.cal.mode) { S.cal.mode = m; applySDock(); } if (++tk > 20 || !f) clearInterval(iv); }, 500); }); } }
   window.addEventListener("message", function (e) {   // the calendar talks to its parent page by messages: answer its handshake and pass its changes on to eMD
     var f = document.getElementById("ecal"), d = e.data;
     if (!f || e.source !== f.contentWindow || e.origin !== location.origin || !d || typeof d !== "object" || !d.cmd) return;
@@ -1069,7 +1077,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   var dockPos = function () { return "left"; };      // the main dock always sits on the left
   function sdockItems() {
     var j = S.pt;
-    if (S.view === "calendar") return calEmbed() === true ? [] : [["cmode", "m", "day", "Day"], ["cmode", "m", "week", "Week"], ["cmode", "m", "month", "Month"]].map(function (x) { return { act: x[0], key: x[1], v: x[2], label: x[3], on: S.cal.mode === x[2] }; });
+    if (S.view === "calendar") return calEmbed() === "wait" ? [] : [["cmode", "m", "day", "Day"], ["cmode", "m", "week", "Week"], ["cmode", "m", "month", "Month"]].map(function (x) { return { act: x[0], key: x[1], v: x[2], label: x[3], on: S.cal.mode === x[2] }; });
     if (S.view === "patient" && j) { var l = []; if (j.notes !== null) l.push(["notes", "Clinical notes"]); if (j.chart) l.push(["chart", "Odontogram"]); if (can("visits")) l.push(["visits", "Visits"]); if (can("benefits")) l.push(["aid", "Medical aid"]); if (waOn()) l.push(["wa", "WhatsApp"]); l.push(["imaging", "Imaging"]); return l.map(function (x) { return { act: "tab", key: "t", v: x[0], label: x[1], on: S.tab === x[0] }; }); }
     if (S.view === "settings" && S.stabs && S.stabs.length > 1) return S.stabs.map(function (k) { return { act: "stab", key: "t", v: k, ic: "s_" + k, label: STABL[k], on: S.stab === k }; });
     return [];
@@ -1137,7 +1145,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (a === "wasave") { return api("api/whatsapp/link", "PUT", { unid: S.pt.patient.unid, phone: $("#waphone").value.trim() }).then(function () { toast("Number saved."); WA.pt = null; loadWaPt(); }).catch(fail); }
     if (a === "wasend") { var tx = $("#watext"), ph = $("#waphone") ? $("#waphone").value.trim() : t.dataset.phone; if (!tx.value.trim()) return toast("Write a message first.", true); if (t.disabled) return; t.disabled = true; return api("api/whatsapp/send", "POST", { phone: ph, text: tx.value, unid: t.dataset.unid || (S.view === "patient" && S.pt ? S.pt.patient.unid : "") }).then(function () { tx.value = ""; toast("Sent."); if (S.view === "patient") { WA.pt = null; loadWaPt(); } else waRefresh(); }).catch(fail).then(function () { t.disabled = false; }); }
     if (a === "stab") { S.stab = t.dataset.t; renderSettings(); applySDock(); window.scrollTo(0, 0); return; }
-    if (a === "cmode") { S.cal.mode = t.dataset.m; return loadCal(); }
+    if (a === "cmode") { S.cal.mode = t.dataset.m; var ef = document.getElementById("ecal"); if (ef) { try { ef.contentWindow.BDSCal.view(S.cal.mode); } catch (e) {} return applySDock(); } return loadCal(); }
     if (a === "qmissed") return qSave({ qMissed: qHide() ? "0" : "1" });
     if (a === "qmiss") {
       var mr = (S.q2 && S.q2.rows || []).filter(function (x) { return qKey(x) === t.dataset.k; })[0]; if (!mr) return;
@@ -1213,7 +1221,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   document.addEventListener("submit", function (e) {
     if (e.target.id === "sform") { e.preventDefault(); doSearch($("#q").value); }
     if (e.target.id === "dentprefs") { e.preventDefault(); var f3 = e.target, pri = +f3.pri.value, mix = +f3.mix.value; if (!(pri >= 1 && pri <= 20) || !(mix >= 1 && mix <= 30)) return toast("Enter ages as whole numbers.", true); if (mix < pri) return toast("Mixed teeth must run to the same age or older than primary.", true); return api("api/prefs", "PUT", { dentPri: String(pri), dentMix: String(mix) }).then(function (j) { S.me.prefs = j.prefs; toast("Odontogram ages saved."); renderSettings(); }).catch(fail); }
-    if (e.target.id === "calprefs") { e.preventDefault(); var f2 = e.target, body = { apptMins: f2.apptMins.value, slotMins: f2.slotMins.value, calStart: f2.calStart.value || "07:00", calEnd: f2.calEnd.value || "18:00", showSun: f2.showSun.checked ? "1" : "0", calCombo: f2.calCombo.checked ? "1" : "0", calEmbed: f2.calEmbed.checked ? "1" : "0" }; if (body.calEnd <= body.calStart) return toast("The day must end after it starts.", true); return api("api/prefs", "PUT", body).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings saved."); }).catch(fail); }
+    if (e.target.id === "calprefs") { e.preventDefault(); var f2 = e.target, body = { apptMins: f2.apptMins.value, slotMins: f2.slotMins.value, calStart: f2.calStart.value || "07:00", calEnd: f2.calEnd.value || "18:00", showSun: f2.showSun.checked ? "1" : "0", calCombo: f2.calCombo.checked ? "1" : "0", calEmbed: f2.calEmbed.checked ? "1" : "0" }; if (body.calEnd <= body.calStart) return toast("The day must end after it starts.", true); return api("api/prefs", "PUT", body).then(function (j) { S.me.prefs = j.prefs; pushBk(); toast("Calendar settings saved."); }).catch(fail); }
     if (e.target.id === "emdf") { e.preventDefault(); var f = e.target; api("api/settings/emd", "PUT", { base: f.base.value, username: f.username.value, password: f.password.value, calShift: f.calShift.value }).then(function (j) { S.emd = j; render(); toast("Saved."); }).catch(fail); }
   });
   document.addEventListener("change", function (e) {
