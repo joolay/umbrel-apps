@@ -47,6 +47,15 @@
     $$("a[onclick^='PatNavAction']").forEach(function (a) { var u = a.closest("ul"); if (u && !u.classList.contains("bds-hide")) u.classList.add("bds-hide"); });
     var m = $("#mySidenav"); if (m && !m.classList.contains("bds-hide")) { m.classList.add("bds-hide"); var s = m.nextElementSibling; if (s) s.classList.add("bds-wide"); }
   }
+  // eMD's clinical-notes app (#InclusivePatientMEAN, an iframe 100vh tall) stays on top of the page when another tab is chosen, so the other tabs end up pushed out of sight: hide it unless Clinical Notes is the chosen tab
+  function meanFix(li) {
+    var m = $("#InclusivePatientMEAN"), nb = li && li.getAttribute && li.getAttribute("data-nav-body"); if (!m || nb === "PatBodyClinicalHist") return;
+    if (window.jQuery) window.jQuery(m).hide(); else m.style.display = "none";
+  }
+  doc.addEventListener("click", function (e) {
+    var li = e.target && e.target.closest && e.target.closest("li.PatNav"); if (!li) return;
+    [0, 150, 600, 1500].forEach(function (ms) { setTimeout(function () { meanFix(li); }, ms); });
+  }, true);
   doc.addEventListener("DOMContentLoaded", function () {
     open(); chrome();
     try { new MutationObserver(function () { chrome(); soon(); }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); } catch (e) { /* no observer */ }
