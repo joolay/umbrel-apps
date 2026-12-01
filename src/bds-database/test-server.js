@@ -92,6 +92,8 @@ const fake = http.createServer((req, res) => {
     const a = mk("0.8.6", 'id: joolay-x\nversion: "0.9.0"\n', 1000); assert.strictEqual(a.info().since, 1000); await a.refresh(); assert.strictEqual(a.info().latest, "0.9.0");
     assert.strictEqual(mk("0.8.6", "", 5000).info().since, 1000, "same version keeps its first start");
     assert.strictEqual(mk("0.9.0", "", 9000).info().since, 9000, "a new version restarts the clock");
+    const h = mk("0.9.0", "", 9000).info().history; assert.deepStrictEqual(h.map(x => x.version), ["0.8.6", "0.9.0"], "history keeps each version once");
+    const n = mk("0.9.0", 'version: "1"\nreleaseNotes: "Newer thing. Before: Older \\"quoted\\" thing."\n', 9000); await n.refresh(); assert.ok(/Newer thing\. Before: Older "quoted" thing/.test(n.info().notes), "release notes are read");
     assert.strictEqual(a.parse("version: banana"), null);
     const r = await fetch("http://127.0.0.1:" + server.address().port + "/api/version"); assert.strictEqual(r.status, 200); const j = await r.json(); assert.ok(j.version && j.since);
   });
