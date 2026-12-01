@@ -92,7 +92,7 @@ module.exports = function makeStore(dataDir) {
   const chartFile = u => path.join(dir(u), "chart.json");
   const chartOf = u => rj(chartFile(u), { items: [] });
   const TEETH = new Set([].concat(...[[11,18],[21,28],[31,38],[41,48],[51,55],[61,65],[71,75],[81,85]].map(([a,b]) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i)))));
-  const CONDITIONS = ["Caries", "Composite filling", "Amalgam filling", "Temporary filling", "Gold filling", "Filling", "Crown", "Bridge", "Root canal", "Implant", "Missing", "Extracted", "Fracture", "Sealant", "Veneer", "Wear / erosion", "Mobility", "Impacted", "Other"];
+  const CONDITIONS = ["Caries", "Composite filling", "Amalgam filling", "Temporary filling", "Gold filling", "Filling", "Porcelain crown", "PFM crown", "Gold crown", "Zirconia crown", "Temporary crown", "Crown", "Bridge", "Root canal", "Implant", "Missing", "Extracted", "Fracture", "Sealant", "Veneer", "Wear / erosion", "Mobility", "Impacted", "Other"];
   const STATUS = ["existing", "planned", "done"];
   const SURF = /^[MDOIBL]{0,5}$/;
   function chartFields(o, base) {
