@@ -12,7 +12,7 @@
   function tabs() {
     var seen = {}, out = [];
     $$("#mySidenav a").forEach(function (a) {
-      var t = txt(a).replace(/^[a-z_]+\s+(?=[A-Z])/, ""); if (!t || t === "Menu" || seen[t] || REMOVED.test(t)) return; seen[t] = 1;
+      var t = txt(a).replace(/^[a-z_]+\s+(?=[A-Z])/, ""); if (!t || t === "Menu" || /^[a-z][a-z_ ]*$/.test(t) || seen[t] || REMOVED.test(t)) return; seen[t] = 1;
       var li = a.closest("li"); out.push({ label: t, on: !!(li && /active/.test(li.className)) || /active/.test(a.className), el: a });
     });
     return out;
@@ -43,6 +43,7 @@
     }, 250);
   }
   function chrome() {   // mark eMD's own menu column and the column next to it so the style sheet can hide the one and widen the other
+    $$("a[onclick^='PatNavAction']").forEach(function (a) { var u = a.closest("ul"); if (u && !u.classList.contains("bds-hide")) u.classList.add("bds-hide"); });
     var m = $("#mySidenav"); if (m && !m.classList.contains("bds-hide")) { m.classList.add("bds-hide"); var s = m.nextElementSibling; if (s) s.classList.add("bds-wide"); }
   }
   doc.addEventListener("DOMContentLoaded", function () {

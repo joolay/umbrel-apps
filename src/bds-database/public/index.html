@@ -1122,7 +1122,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     td.className = "vdock sdock tdock" + (pos === "left" ? "" : " " + pos);
     td.innerHTML = items.map(function (x) { return '<button type="button" data-act="' + x[0] + '" data-n="' + x[1] + '" aria-label="' + x[2] + '" title="' + x[2] + '" aria-pressed="false">' + (ICONS[x[3]] || ICONS.list) + "</button>"; }).join("");
     td.style.top = td.style.maxHeight = td.style.left = td.style.right = ""; document.body.classList.toggle("lp-tools", !!lpt && pos !== "bottom");
-    if (lpt && pos !== "bottom") { td.style.top = "72px"; td.style.maxHeight = Math.max(80, window.innerHeight - 80) + "px"; if (pos === "left") { td.style.left = "auto"; td.style.right = "8px"; } else { td.style.right = "auto"; td.style.left = "8px"; } return; }
+    if (lpt && pos !== "bottom") { td.style.top = "72px"; td.style.maxHeight = Math.max(80, window.innerHeight - 80) + "px"; td.className = "vdock sdock tdock" + (pos === "left" ? " right" : ""); return; }
     if (pos === "bottom") return;
     var prev = !sd.hidden ? sd : (!vd.hidden ? vd : null);
     var tp = prev ? Math.round(prev.getBoundingClientRect().bottom + 12) : 64; td.style.top = tp + "px"; td.style.maxHeight = Math.max(80, window.innerHeight - tp - 8) + "px";
