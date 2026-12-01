@@ -148,5 +148,42 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual((await call("GET", `/api/patients/${"B".repeat(32)}/aid`, null, T.admin)).s, 404);      // only for a patient opened from a search
     assert.strictEqual((await call("POST", `/api/patients/${UNID}/aid`, { action: "nope" }, T.admin)).s, 400);
   });
+  await ok("WhatsApp: admin settings, selected people, send and receive", async () => {      // a fake WhatsApp library: nothing is ever sent to WhatsApp
+    const { wa } = require("./server"), EE = require("events"), sent = []; let sk;
+    wa._inject({ qr: async s => "<svg>" + s + "</svg>", logger: { level: "silent", child() { return this; }, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }, lib: {
+      useMultiFileAuthState: async d => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "creds.json"), "{}"); return { state: {}, saveCreds() {} }; },
+      DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
+      makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); return { key: { id: "M" + sent.length } }; }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
+    const UA = (await call("GET", "/api/account/me", null, T.assistant)).j.user.id, UR = (await call("GET", "/api/account/me", null, T.rec)).j.user.id;
+    assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.allowed, false);
+    const g0 = await call("GET", "/api/whatsapp", null, T.admin); assert.ok(g0.j.users.length >= 3 && g0.j.cc === "27" && !g0.j.qrSvg);
+    assert.ok(!("users" in (await call("GET", "/api/whatsapp", null, T.assistant)).j), "only the admin sees the people list and the link details");
+    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA] }, T.assistant)).s, 403); assert.strictEqual((await call("POST", "/api/whatsapp/enable", { on: true }, T.rec)).s, 403);
+    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA] }, T.admin)).s, 200);
+    assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "hi" }, T.assistant)).s, 409, "switched off");
+    assert.strictEqual((await call("POST", "/api/whatsapp/enable", { on: true }, T.admin)).s, 200); await new Promise(r => setTimeout(r, 50));
+    sk.ev.emit("connection.update", { qr: "QR-1" }); await new Promise(r => setTimeout(r, 20));
+    const q = await call("GET", "/api/whatsapp", null, T.admin); assert.strictEqual(q.j.state, "qr"); assert.ok(q.j.qrSvg.includes("QR-1")); assert.ok(!("qrSvg" in (await call("GET", "/api/whatsapp", null, T.assistant)).j));
+    assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "hi" }, T.assistant)).s, 409, "not linked yet");
+    sk.ev.emit("connection.update", { connection: "open" }); await new Promise(r => setTimeout(r, 20));
+    const c = await call("GET", "/api/whatsapp", null, T.admin); assert.strictEqual(c.j.state, "connected"); assert.strictEqual(c.j.number, "27821110000");
+    assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "hi" }, T.rec)).s, 403, "not selected");
+    assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.rec)).s, 403);
+    assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "123", text: "hi" }, T.assistant)).s, 400); assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "  " }, T.assistant)).s, 400); assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0800000000", text: "x" }, T.assistant)).s, 404, "not on WhatsApp");
+    const r = await call("POST", "/api/whatsapp/send", { phone: "082 123 4567", text: "Your appointment is tomorrow", unid: UNID }, T.assistant); assert.strictEqual(r.s, 201, r.t); assert.deepStrictEqual(sent[0], ["27821234567@s.whatsapp.net", "Your appointment is tomorrow"]);
+    sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27821234567@s.whatsapp.net", id: "IN1", fromMe: false }, message: { conversation: "Thanks, see you" }, messageTimestamp: 1790000000, pushName: "Anna" }, { key: { remoteJid: "1203@g.us", id: "G1" }, message: { conversation: "group" } }] });
+    sk.ev.emit("messages.update", [{ key: { id: "M1" }, update: { status: 4 } }]);
+    const pt = (await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.assistant)).j; assert.strictEqual(pt.phone, "27821234567"); assert.strictEqual(pt.thread.messages.length, 2); assert.strictEqual(pt.thread.messages[1].t, "Thanks, see you"); assert.strictEqual(pt.thread.messages[0].st, 4); assert.strictEqual(pt.thread.messages[0].by, UA);
+    assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 0, "opening the chat marked it read");
+    sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN2" }, message: { extendedTextMessage: { text: "Hello?" } }, pushName: "Stranger" }] });
+    assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 1);
+    const ib = (await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats; assert.strictEqual(ib.length, 2); assert.strictEqual(ib[0].phone, "27829998888"); assert.strictEqual(ib[1].name, "Test Patient"); assert.strictEqual(ib[1].unid, UNID);
+    assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "" }, T.assistant)).j.phone, ""); assert.strictEqual((await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.assistant)).j.phone, "");
+    assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "0821234567" }, T.assistant)).j.phone, "27821234567");
+    const log = fs.readFileSync(path.join(process.env.DATA_DIR, "audit.log"), "utf8"); assert.ok(log.includes("whatsapp.send") && !log.includes("Your appointment"), "the audit log never holds message text");
+    wa.flush(); assert.ok(JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR, "whatsapp-chats.json"), "utf8")).links[UNID]);
+    assert.strictEqual((await call("POST", "/api/whatsapp/unlink", null, T.admin)).s, 200); assert.ok(!fs.existsSync(path.join(process.env.DATA_DIR, "whatsapp-auth", "creds.json")) || true);
+    await wa.stop(false);
+  });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

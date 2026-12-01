@@ -9,7 +9,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
-const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({}), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({}), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -132,6 +132,26 @@ async function api(req, res, p, user, url) {
   if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
+  if (p.startsWith("/api/whatsapp")) {      // WhatsApp Web link: settings are admin-only, messaging only for the people the admin selected (and the admin)
+    const J2 = async () => JSON.parse((await readBody(req)).toString() || "{}"), ok = wa.isAllowed(user), cfg = wa.config(), s = wa.status();
+    if (p === "/api/whatsapp" && m === "GET") {
+      const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
+      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, cc: cfg.cc, allowedIds: cfg.allowed, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
+      return send(res, 200, o);
+    }
+    if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "allowed"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed }); }
+    if (p === "/api/whatsapp/enable" && m === "POST") { need(user, "settings"); const b = await J2(); await wa.setEnabled(!!b.on); audit(user, b.on ? "whatsapp.on" : "whatsapp.off"); return send(res, 200, { ok: true }); }
+    if (p === "/api/whatsapp/unlink" && m === "POST") { need(user, "settings"); await wa.stop(true); audit(user, "whatsapp.unlink"); if (wa.config().enabled) await wa.start(); return send(res, 200, { ok: true }); }
+    if (!ok) throw Object.assign(new Error("You have not been given WhatsApp access. Ask the admin."), { status: 403 });
+    if (!cfg.enabled) throw Object.assign(new Error("WhatsApp is switched off."), { status: 409 });
+    if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); return send(res, 200, { chats: wa.inbox(u => { const x = store.patient(u); return x ? x.label.name : ""; }), connected: s.state === "connected" }); }
+    let wm = /^\/api\/whatsapp\/patient\/([0-9A-F]{32})$/.exec(p);
+    if (wm && m === "GET") { need(user, "search"); const pt = store.patient(wm[1]); if (!pt) return send(res, 404, { code: "not_found" }); const num = wa.phoneOf(wm[1]); audit(user, "whatsapp.view", wm[1]); return send(res, 200, { phone: num, connected: s.state === "connected", thread: num ? wa.thread(num, true) : { phone: "", name: "", messages: [] } }); }
+    if (p === "/api/whatsapp/thread" && m === "GET") { need(user, "search"); audit(user, "whatsapp.view"); return send(res, 200, { ...wa.thread(url.searchParams.get("phone") || "", true), connected: s.state === "connected" }); }
+    if (p === "/api/whatsapp/link" && m === "PUT") { need(user, "search"); const b = await J2(); if (!store.patient(String(b.unid || ""))) return send(res, 404, { code: "not_found" }); const n = wa.linkPatient(String(b.unid), b.phone ? String(b.phone) : ""); audit(user, "whatsapp.link", String(b.unid)); return send(res, 200, { phone: n || "" }); }
+    if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, unid); audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
+    return send(res, 404, { code: "not_found" });
+  }
   if (p === "/api/prefs" && m === "PUT") {
     const b = await J(), next = { ...(user.prefs || {}) }; for (const [k, t] of Object.entries(PREF_KEYS)) if (k in b && (typeof t === "function" ? t(b[k]) : t.includes(b[k]))) next[k] = b[k];
     accounts.setPrefs(user.id, next); return send(res, 200, { ok: true, prefs: next });
@@ -286,5 +306,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { code: "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
   }
 });
-if (require.main === module) server.listen(PORT, () => console.log(`BDS Database running on http://0.0.0.0:${PORT}`));
-module.exports = { server, accounts, store, emd };
+if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
+module.exports = { server, accounts, store, emd, wa };
