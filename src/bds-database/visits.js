@@ -28,13 +28,16 @@ module.exports = function makeVisits({ fetchImpl, detail }) {
     for (const m of String(text).matchAll(/(?:\b(?:tooth|teeth|tth)\b|#)\s*((?:\d{2}\s*(?:,|and|&|\/|-)?\s*)+)/gi)) add(m[1]);
     return [...out].sort((a, b) => +a - +b);
   }
+  // "Composite filling - 2 surfaces" / "one surface" / "single surface": how many surfaces the CODE covers (null when the description does not say). Only the surfaces may be corrected, never the code.
+  const NUMW = { one: 1, single: 1, two: 2, three: 3, four: 4, five: 5 };
+  function surfaceLimit(text) { const m = /\b(\d|one|single|two|three|four|five)\s*[- ]?\s*surfaces?\b/i.exec(String(text || "")); if (!m) return null; const n = /^\d$/.test(m[1]) ? +m[1] : NUMW[m[1].toLowerCase()]; return n >= 1 && n <= 5 ? n : null; }
   const BILL = /claim|invoice|payment|statement|receipt|account|quote|estimate/i;
   function entry(e) {
     const cd = String(e && e.cdata && e.cdata.description || "").split(/\r?\n/).map(strip).filter(Boolean), two = cd.length > 1;
     const code = (two ? cd[0] : "").slice(0, 20), text = (two ? cd.slice(1).join(" ") : cd[0] || strip(e.entbody)).replace(/\s+/g, " ").trim().slice(0, 200), type = strip(e.enttype).slice(0, 30), icd = strip(e.icd).slice(0, 20);
     const tariff = /^\d{3,5}[A-Za-z]?$/.test(code), plan = /quote|estimate/i.test(type);
     const kind = tariff ? "treatment" : icd && !BILL.test(type) ? "diagnosis" : BILL.test(type) ? "billing" : "other";
-    return { type, code, text: text.length > 3 && text === text.toUpperCase() ? text.charAt(0) + text.slice(1).toLowerCase() : text, icd, doctor: strip(e.patDr).slice(0, 80), kind, plan, teeth: teethOf(e, text), qty: num(pick(e, /^(qty|quantity|units)$/i)), amount: num(pick(e, /^(amount|amt|total|price|fee|value|cost|charge)$/i)) };
+    return { type, code, text: text.length > 3 && text === text.toUpperCase() ? text.charAt(0) + text.slice(1).toLowerCase() : text, icd, doctor: strip(e.patDr).slice(0, 80), kind, plan, maxSurf: tariff ? surfaceLimit(text) : null, teeth: teethOf(e, text), qty: num(pick(e, /^(qty|quantity|units)$/i)), amount: num(pick(e, /^(amount|amt|total|price|fee|value|cost|charge)$/i)) };
   }
   function shape(tl) {
     const out = [];
@@ -58,7 +61,7 @@ module.exports = function makeVisits({ fetchImpl, detail }) {
     for (const l of d.lines) {
       const dx = /icd/i.test(l.type), code = String(l.code || l.icd || "").slice(0, 20), teeth = teethFrom(l.tooth);
       out.push(dx ? { type: "ICD-10", code, text: l.desc, icd: code, doctor, kind: "diagnosis", plan: false, teeth, qty: null, amount: null }
-        : { type: l.type.slice(0, 30), code, text: l.desc, icd: /^all\b/i.test(l.icd) ? "" : l.icd.slice(0, 20), doctor, kind: "treatment", plan: false, teeth, surfaces: l.surfaces || "", qty: num(l.qty), amount: num(l.price) });
+        : { type: l.type.slice(0, 30), code, text: l.desc, icd: /^all\b/i.test(l.icd) ? "" : l.icd.slice(0, 20), doctor, kind: "treatment", plan: false, maxSurf: surfaceLimit(l.desc), teeth, surfaces: l.surfaces || "", qty: num(l.qty), amount: num(l.price) });
     }
     const c = d.claim; if (c && c.sent) out.push({ type: "Claim", code: "", text: "Sent to " + c.target + " · batch " + c.batch + " · " + c.at, icd: "", doctor, kind: "billing", plan: false, teeth: [], qty: null, amount: null });
     return out;
@@ -94,5 +97,7 @@ module.exports = function makeVisits({ fetchImpl, detail }) {
     });
     chain = p.catch(() => {}); return p;
   }
-  return { visits, shape };
+  // the treatment line a correction is about (so the server, not the browser, decides how many surfaces the code allows)
+  async function line(unid, date, code, tooth) { const r = await visits(unid); for (const v of r.visits) if (v.date === date) for (const e of v.entries) if (e.kind === "treatment" && e.code === code && e.teeth.includes(tooth)) return e; return null; }
+  return { visits, shape, line, surfaceLimit };
 };

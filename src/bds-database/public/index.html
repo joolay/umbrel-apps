@@ -711,7 +711,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   function surfOf(v) { var o = ""; String(v || "").split(/[,;\s]+/).forEach(function (w) { var c = w.charAt(0).toUpperCase(); if ("MDOIBL".indexOf(c) >= 0 && o.indexOf(c) < 0) o += c; }); return o; }   // eMD surfaces (M,O or Mesial,Occlusal) -> letters
   function treatedFromVisits() {        // read-only entries for the odontogram, derived from eMD visits (never saved in the chart)
     var out = []; if (!S.pt || S.visitsFor !== S.pt.patient.unid || !S.visits) return out;
-    S.visits.forEach(function (v) { v.entries.forEach(function (e) { if (e.kind !== "treatment" || !e.teeth || !e.teeth.length) return; var gone = /extract|exodont|surgical removal|removal of (a )?(tooth|teeth|root)/i.test(e.text), sf = surfOf(e.surfaces); e.teeth.forEach(function (t) { out.push({ id: "v:" + v.date + ":" + e.code + ":" + t, tooth: t, kind: gone ? "finding" : "treatment", status: gone ? "existing" : e.plan ? "planned" : "done", surfaces: gone ? "" : sf, label: gone ? "Extracted" : e.text || e.code, note: "eMD visit " + dmy(v.date) + (e.code ? " · " + e.code : ""), noteId: "", at: v.date + "T12:00:00", byName: "eMD visits", edits: 0, virtual: true }); }); }); });
+    S.visits.forEach(function (v) { v.entries.forEach(function (e) { if (e.kind !== "treatment" || !e.teeth || !e.teeth.length) return; var gone = /extract|exodont|surgical removal|removal of (a )?(tooth|teeth|root)/i.test(e.text), sf = surfOf(e.surfaces); e.teeth.forEach(function (t) { var fx = !gone && ((S.pt.chartFixes || {})[v.date + "|" + e.code + "|" + t]); out.push({ vdate: v.date, vcode: e.code, max: gone ? 0 : e.maxSurf || 0, fixed: !!fx, id: "v:" + v.date + ":" + e.code + ":" + t, tooth: t, kind: gone ? "finding" : "treatment", status: gone ? "existing" : e.plan ? "planned" : "done", surfaces: gone ? "" : fx ? fx.surfaces : sf, label: gone ? "Extracted" : e.text || e.code, note: "eMD visit " + dmy(v.date) + (e.code ? " · " + e.code : "") + (fx ? " · surfaces corrected by " + fx.byName : ""), noteId: "", at: v.date + "T12:00:00", byName: "eMD visits", edits: 0, virtual: true }); }); }); });
     return out;
   }
   var chartList = function (j) { return j.chart.concat(treatedFromVisits()); };
@@ -732,7 +732,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     return '<div class="card ent"><div class="sp"><b>Tooth ' + esc(c.tooth) + (c.surfaces ? " · " + esc(c.surfaces) : "") + " · " + esc(c.label) + '</b>' + (c.note ? '<span class="hint" style="margin:2px 0 0">' + esc(c.note) + "</span>" : "") + (ln ? '<span class="hint" style="margin:2px 0 0">Note: ' + esc(ln) + "</span>" : "") +
       '<div class="meta" style="margin-top:4px"><span>' + esc(c.byName) + " · " + (c.virtual ? dmy(c.at.slice(0, 10)) : fmt(c.at)) + "</span>" + (c.edits && !c.virtual ? '<button class="btn" data-act="chist" data-id="' + c.id + '">Edited ' + c.edits + "×</button>" : "") + "</div></div>" +
       (c.kind === "treatment" ? '<span class="chip st-' + c.status + '">' + (c.status === "done" ? "Done" : "Planned") + "</span>" : "") +
-      (w && !c.virtual ? '<div style="display:grid;gap:6px">' + (c.kind === "treatment" && c.status !== "done" ? '<button class="btn" data-act="cdone" data-id="' + c.id + '">Mark done</button>' : "") + '<button class="btn" data-act="cedit" data-id="' + c.id + '">Edit</button></div>' : "") + "</div>";
+      (w && c.virtual && c.max ? '<div style="display:grid;gap:6px"><button class="btn" data-act="csurf" data-id="' + esc(c.id) + '">Correct surfaces</button></div>' : "") + (w && !c.virtual ? '<div style="display:grid;gap:6px">' + (c.kind === "treatment" && c.status !== "done" ? '<button class="btn" data-act="cdone" data-id="' + c.id + '">Mark done</button>' : "") + '<button class="btn" data-act="cedit" data-id="' + c.id + '">Edit</button></div>' : "") + "</div>";
   }
   function surfPicker(z, cur) {
     var P = { top: "0,0 30,0 21,9 9,9", bot: "0,30 30,30 21,21 9,21", L: "0,0 9,9 9,21 0,30", R: "30,0 21,9 21,21 30,30" }, on = function (l) { return cur.indexOf(l) >= 0; },
@@ -761,6 +761,15 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
       var u = "api/patients/" + S.pt.patient.unid + "/chart"; api(c ? u + "/" + c.id : u, c ? "PUT" : "POST", body).then(function () { toast("Saved."); return refreshPatient(); }).catch(fail);
     });
     var k = dlg.querySelector("#ckind"); if (k) { var sync = function () { var t = k.value === "treatment"; dlg.querySelector("#cfwrap").hidden = t; dlg.querySelector("#ctwrap").hidden = !t; dlg.querySelector("#cswrap").hidden = !t; }; k.addEventListener("change", sync); sync(); }
+  }
+  function csurfDialog(id) {      // correct WHICH surfaces an eMD treatment covers; the treatment and its code cannot be changed here
+    var c = chartList(S.pt).filter(function (x) { return x.id === id; })[0]; if (!c || !c.max) return; S.csurf = { date: c.vdate, code: c.vcode, tooth: c.tooth };
+    var z = surfaceZones(+c.tooth), cur = c.surfaces || "", n = cur.length;
+    open('<form method="dialog" data-max="' + c.max + '"><h2>Correct surfaces · tooth ' + esc(c.tooth) + '</h2><p class="hint"><b>' + esc(c.label) + "</b> (" + esc(c.vcode) + ") covers exactly " + c.max + " surface" + (c.max > 1 ? "s" : "") + ". Only which surfaces can be changed; the treatment and its code stay as eMD has them. Saved here, nothing is written to eMD.</p>" + surfPicker(z, cur) +
+      '<p class="hint" id="sfn">' + n + " of " + c.max + ' chosen</p><div class="dl-actions"><button class="btn" value="cancel">Cancel</button>' + (c.fixed ? '<button class="btn" type="button" data-act="csurfreset">Back to eMD\'s</button>' : "") + '<button class="btn pri" value="ok" id="sfok"' + (n === c.max ? "" : " disabled") + ">Save</button></div></form>", function (f) {
+      var sf = Array.prototype.map.call(f.querySelectorAll("[name=sf]:checked"), function (x) { return x.value; }).join("");
+      api("api/patients/" + S.pt.patient.unid + "/chart-surfaces", "PUT", { date: S.csurf.date, code: S.csurf.code, tooth: S.csurf.tooth, surfaces: sf }).then(function () { toast("Surfaces saved."); return refreshPatient(); }).catch(fail);
+    });
   }
   function chistDialog(id) {
     api("api/patients/" + S.pt.patient.unid + "/chart/" + id + "/history").then(function (j) {
@@ -929,7 +938,14 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     if (a === "calpat") { dlg.close(); return openPatient(t.dataset.u); }
     if (a === "calopen") { if (t.dataset.k !== "patient") return toast("This booking has no patient name in eMD's calendar."); S.view = "home"; S.q = t.dataset.t; S.rows = null; render(); return doSearch(S.q); }
     if (a === "caltest") { var rr = $("#calres"); rr.className = "hint"; rr.textContent = "Testing…"; var td = iso(new Date()); return api("api/calendar?from=" + td + "&to=" + td).then(function (j) { rr.className = "hint ok"; rr.textContent = "Calendar reachable: " + j.doctors.length + " doctor(s), " + j.events.length + " appointment(s) today."; }).catch(function (e) { rr.className = "hint bad"; rr.textContent = e.message; }); }
-    if (a === "sfz") { var sv = t.dataset.s, cb = dlg.querySelector('input[name=sf][value="' + sv + '"]'); if (cb) { cb.checked = !cb.checked; t.classList.toggle("on", cb.checked); } return; }
+    if (a === "sfz") {
+      var sv = t.dataset.s, cb = dlg.querySelector('input[name=sf][value="' + sv + '"]'), fm = dlg.querySelector("form"), lim = fm && +fm.dataset.max || 0;
+      if (cb) { if (lim && !cb.checked && dlg.querySelectorAll("input[name=sf]:checked").length >= lim) { toast("This treatment covers " + lim + " surface" + (lim > 1 ? "s" : "") + ". Untap one first."); return; } cb.checked = !cb.checked; t.classList.toggle("on", cb.checked); }
+      if (lim) { var k = dlg.querySelectorAll("input[name=sf]:checked").length, nn = $("#sfn"), okb = $("#sfok"); if (nn) nn.textContent = k + " of " + lim + " chosen"; if (okb) okb.disabled = k !== lim; }
+      return;
+    }
+    if (a === "csurf") return csurfDialog(id);
+    if (a === "csurfreset") { dlg.close(); return api("api/patients/" + S.pt.patient.unid + "/chart-surfaces", "PUT", { date: S.csurf.date, code: S.csurf.code, tooth: S.csurf.tooth, surfaces: "" }).then(function () { toast("Back to what eMD has."); return refreshPatient(); }).catch(fail); }
     if (a === "vopen") { var vx = t.closest(".vx"), dd = t.dataset.d; S.vOpen = S.vOpen || {}; S.vOpen[dd] = !vx.classList.contains("open"); vx.classList.toggle("open", S.vOpen[dd]); return syncVAll(); }
     if (a === "vall") { var on = !(S.visits || []).every(function (v) { return S.vOpen && S.vOpen[v.date]; }); S.vOpen = {}; (S.visits || []).forEach(function (v) { S.vOpen[v.date] = on; }); [].forEach.call(document.querySelectorAll(".vx"), function (x) { x.classList.toggle("open", on); }); return syncVAll(); }
     if (a === "tab") { S.tab = t.dataset.t; if (S.tab === "aid" && S.aidFor !== S.pt.patient.unid) { var au = S.pt.patient.unid; S.aid = null; S.aidErr = ""; S.aidRes = null; api("api/patients/" + au + "/aid").then(function (j) { S.aid = j; S.aidFor = au; }).catch(function (e) { S.aidErr = e.message; }).then(function () { if (S.view === "patient") render(); }); } if (S.tab === "visits") loadVisits(); return render(); }

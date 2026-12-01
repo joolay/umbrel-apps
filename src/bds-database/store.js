@@ -122,7 +122,18 @@ module.exports = function makeStore(dataDir) {
     if (on) { if (user.role !== "admin" && e.by !== user.id) throw fail(403, "You can only delete entries you made."); e.deleted = { at: now(), ...who(user) }; } else e.deleted = null;
     wj(chartFile(unid), d); return e;
   }
+  // Surface corrections for treatments that come from eMD visits: key "date|code|tooth" -> the surfaces chosen here. The code and treatment are never touched; nothing is written to eMD.
+  const FIXKEY = /^\d{4}-\d{2}-\d{2}\|[\w.\-]{1,20}\|\d{2}$/;
+  const fixesOf = u => chartOf(u).fixes || {};
+  function setSurfaceFix(unid, user, key, surfaces, limit) {
+    if (!patient(unid)) throw fail(404, "Open the patient from a search first."); if (!FIXKEY.test(key)) throw fail(400, "That treatment is not valid.");
+    let sf = String(surfaces == null ? "" : surfaces).toUpperCase(); if (!SURF.test(sf)) throw fail(400, "Surfaces can only be M, D, O, I, B and L."); sf = [...new Set(sf.split(""))].join("");
+    const d = chartOf(unid); d.fixes = d.fixes || {}; const was = d.fixes[key];
+    if (!sf) { delete d.fixes[key]; wj(chartFile(unid), d); return { surfaces: "" }; }
+    if (!limit) throw fail(409, "That treatment does not say how many surfaces it covers, so its surfaces cannot be corrected."); if (sf.length !== limit) throw fail(400, "This treatment covers exactly " + limit + " surface" + (limit > 1 ? "s" : "") + ". Choose " + limit + ".");
+    d.fixes[key] = { surfaces: sf, at: now(), ...who(user), edits: [...(was ? was.edits || [] : []), ...(was ? [{ at: was.at, was: was.surfaces, by: was.by, byName: was.byName }] : [])].slice(-20) }; wj(chartFile(unid), d); return { surfaces: sf };
+  }
   const bin = () => { const out = []; for (const p of listPatients(true)) { for (const n of notesOf(p.unid).notes) if (n.deleted) out.push({ kind: "note", unid: p.unid, patient: p.label.name, id: n.id, text: n.text.slice(0, 80), deleted: n.deleted }); for (const i of imgOf(p.unid).items) if (i.deleted) out.push({ kind: "image", unid: p.unid, patient: p.label.name, id: i.id, text: i.name, deleted: i.deleted }); for (const c of chartOf(p.unid).items) if (c.deleted) out.push({ kind: "chart", unid: p.unid, patient: p.label.name, id: c.id, text: "Tooth " + c.tooth + " · " + c.label, deleted: c.deleted }); } return out; };
 
-  return { upsertPatient, setAddress, patient, listPatients, recentList, touchRecent, clearRecent, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, CONDITIONS, IMG_TYPES, MIME, UNID };
+  return { upsertPatient, setAddress, patient, listPatients, recentList, touchRecent, clearRecent, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, fixesOf, setSurfaceFix, CONDITIONS, IMG_TYPES, MIME, UNID };
 };

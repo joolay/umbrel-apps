@@ -142,6 +142,27 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual(d.entries.find(e => e.kind === "billing").text, "Sent to DENIS-KEYHEALTH · batch 00004376 · 2026/10/30 00:49");
     assert.strictEqual(r.visits[0].detail, false); assert.ok(/could not be read line by line/.test(r.warn) && r.warn.includes("eMD is down")); assert.ok(!JSON.stringify(r).includes("SECRET"));
   });
+  await ok("surface corrections: exactly the surfaces the code covers, never the code, saved here only, reset to eMD's", async () => {
+    const V = require("./visits")({}), L = V.surfaceLimit;
+    assert.deepStrictEqual(["Composite filling - 2 surfaces", "Amalgam - one surface", "Composite 3-surface", "Single surface restoration", "Crown", "Extraction - tooth", "Composite 9 surfaces"].map(L), [2, 1, 3, 1, null, null, null]);
+    const sh = V.shape([{ date: "2026-Oct-28", entries: [{ enttype: "Claim", cdata: { description: "8341\nComposite filling - 2 surfaces tooth 36" } }, { enttype: "Claim", cdata: { description: "8161\nCrown tooth 36" } }] }])[0].entries;
+    assert.deepStrictEqual(sh.map(e => e.maxSurf), [2, null]);
+    const store = require("./store")(path.join(tmp, "fixes")), P = "D".repeat(32), u = { id: "u1", name: "Dr T", role: "admin" }; store.upsertPatient({ unid: P, name: "Test P", id: "" });
+    const K = "2026-10-28|8341|36";
+    assert.throws(() => store.setSurfaceFix(P, u, K, "M", 2), /exactly 2/); assert.throws(() => store.setSurfaceFix(P, u, K, "MOD", 2), /exactly 2/);
+    assert.throws(() => store.setSurfaceFix(P, u, K, "MX", 2), /M, D, O, I, B and L/); assert.throws(() => store.setSurfaceFix(P, u, K, "MO", null), /does not say how many/); assert.throws(() => store.setSurfaceFix(P, u, "bad key", "MO", 2), /not valid/);
+    assert.deepStrictEqual(store.setSurfaceFix(P, u, K, "mo", 2), { surfaces: "MO" }); assert.strictEqual(store.fixesOf(P)[K].surfaces, "MO");
+    store.setSurfaceFix(P, u, K, "DO", 2); const f = store.fixesOf(P)[K]; assert.strictEqual(f.surfaces, "DO"); assert.strictEqual(f.edits.length, 1); assert.strictEqual(f.edits[0].was, "MO");
+    assert.deepStrictEqual(Object.keys(f).sort(), ["at", "by", "byName", "edits", "surfaces"]);   // no code or treatment field can exist
+    store.setSurfaceFix(P, u, K, "", 2); assert.deepStrictEqual(store.fixesOf(P), {}); assert.deepStrictEqual(store.chartOf(P).items, []);
+  });
+  await ok("surface corrections: route needs chart.write and an opened patient", async () => {
+    const body = { date: "2026-10-28", code: "8341", tooth: "36", surfaces: "" };
+    assert.strictEqual((await call("PUT", `/api/patients/${UNID}/chart-surfaces`, body, T.rec)).s, 403);
+    assert.strictEqual((await call("PUT", `/api/patients/${"C".repeat(32)}/chart-surfaces`, body, T.admin)).s, 404);
+    assert.strictEqual((await call("PUT", `/api/patients/${UNID}/chart-surfaces`, body, T.admin)).s, 200);
+    assert.ok("chartFixes" in (await call("GET", `/api/patients/${UNID}`, null, T.admin)).j);
+  });
   await ok("visits: receptionist refused, shaped from the timeline, token never returned", async () => {
     const fk = async (u) => ({ ok: true, json: async () => (u.includes("/auth/token/") ? { token: "SECRETTOKEN", roles: "x" } : [{ date: "2025-Sep-9", entries: [{ enttype: "Claim", cdata: { description: "8101\nAcute pain" }, icd: "R52.0", patDr: "Dr Test", entbody: "x" }] }, { date: "2026-Feb-27", entries: [{ enttype: "Quote", cdata: { description: "Plain text" }, icd: "", patDr: "Dr Test" }] }]) });
     const v = require("./visits")({ fetchImpl: fk }), r = await v.visits(UNID); assert.deepStrictEqual(r.visits.map(x => x.date), ["2026-02-27", "2025-09-09"]); assert.strictEqual(r.visits[1].entries[0].code, "8101"); assert.strictEqual(r.visits[1].entries[0].text, "Acute pain"); assert.ok(!JSON.stringify(r).includes("SECRET"));

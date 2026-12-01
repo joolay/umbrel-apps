@@ -218,7 +218,7 @@ async function api(req, res, p, user, url) {
     need(user, "search"); const pt = store.patient(mm[1]); if (!pt) return send(res, 404, { code: "not_found", message: "No notes or images are saved for that patient yet." });
     const nr = can(user, "notes.read"), ir = can(user, "img.read"), keep = x => !x.deleted;
     audit(user, "view", pt.unid);
-    return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, chart: can(user, "chart.read") ? store.chartOf(pt.unid).items.filter(keep).map(c => ({ ...c, edits: c.edits.length, canDelete: user.role === "admin" || c.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
+    return send(res, 200, { patient: { ...pt, ...(idInfo(pt.label.id) || {}) }, notes: nr ? store.notesOf(pt.unid).notes.filter(keep).map(n => ({ ...n, edits: n.edits.length, canDelete: user.role === "admin" || n.by === user.id })) : null, chartFixes: can(user, "chart.read") ? store.fixesOf(pt.unid) : null, chart: can(user, "chart.read") ? store.chartOf(pt.unid).items.filter(keep).map(c => ({ ...c, edits: c.edits.length, canDelete: user.role === "admin" || c.by === user.id })) : null, imaging: ir ? store.imgOf(pt.unid).items.filter(keep).map(i => ({ ...i, canDelete: user.role === "admin" || i.by === user.id })) : [] });
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/aid$/.exec(p);      // medical aid checks: who the aid is (GET), then membership validation / benefit check / Discovery savings check (POST, asks the scheme live)
   if (mm && (m === "GET" || m === "POST")) {
@@ -237,6 +237,13 @@ async function api(req, res, p, user, url) {
     if (id && !sub && m === "DELETE") { need(user, "notes.write"); store.binNote(unid, user, id, true); audit(user, "note.bin", unid); return send(res, 200, { ok: true }); }
     if (id && sub === "history" && m === "GET") { need(user, "notes.read"); const n = store.notesOf(unid).notes.find(x => x.id === id); return n ? send(res, 200, { edits: n.edits }) : send(res, 404, { code: "not_found" }); }
     if (id && sub === "restore" && m === "POST") { need(user, "bin"); store.binNote(unid, user, id, false); audit(user, "note.restore", unid); return send(res, 200, { ok: true }); }
+  }
+  mm = /^\/api\/patients\/([0-9A-F]{32})\/chart-surfaces$/.exec(p);    // correct WHICH surfaces an eMD-visit treatment covers (never the treatment or its code; saved here only)
+  if (mm && m === "PUT") {
+    need(user, "chart.write"); const unid = mm[1], b = await J(), date = String(b.date || ""), code = String(b.code || ""), tooth = String(b.tooth || "");
+    if (!store.patient(unid)) return send(res, 404, { code: "not_found", message: "Open the patient from a search first." });
+    const e = String(b.surfaces || "") === "" ? { maxSurf: null } : await visits.line(unid, date, code, tooth); if (!e) return send(res, 404, { code: "not_found", message: "That treatment is not in the patient's eMD visits." });
+    const r = store.setSurfaceFix(unid, user, date + "|" + code + "|" + tooth, b.surfaces, e.maxSurf); audit(user, "chart.surfaces", unid); return send(res, 200, r);
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/chart(?:\/([\w-]+)(?:\/(history|restore))?)?$/.exec(p);
   if (mm) {
