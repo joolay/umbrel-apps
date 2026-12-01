@@ -68,9 +68,9 @@ async function accountRoutes(req, res, p) {
       const u = accounts.login(String(body.email || ""), String(body.password || ""));
       send(res, 200, { token: issue(u, !!body.remember), user: accounts.publicUser(u) }); return true;
     }
-    if (p === "/api/account/forgot" && req.method === "POST") {   // there is no email in JAB: the admin sets a new password in JAB Admin
+    if (p === "/api/account/forgot" && req.method === "POST") {   // there is no email in JAB: the admin sets a new password under Settings > Admin in JoolzApp Biz
       if (throttled(req, "forgot", 5, 3600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again later." }), true;
-      send(res, 200, { ok: true, message: "Ask the practice admin to set a new password for you in JAB Admin." }); return true;
+      send(res, 200, { ok: true, message: "Ask the practice admin to set a new password for you (JoolzApp Biz, Settings, Admin)." }); return true;
     }
     if (p === "/api/account/logout" && req.method === "POST") { clearSessionCookie(res); send(res, 200, { ok: true }); return true; }
     const u = currentUser(req);

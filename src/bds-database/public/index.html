@@ -90,6 +90,15 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 .sdock button.on{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t)}body.dp-left .wrap{padding-left:68px}body.dp-right .wrap{padding-right:68px}body.dp-bottom .wrap{padding-bottom:110px}
 @media(max-width:600px){.vdock button{width:46px;height:46px;flex-basis:46px}.vdock:not(.bottom) button svg{height:min(28px,62%)}body.dp-left .wrap{padding-left:66px}body.dp-right .wrap{padding-right:66px}}
 @media(min-width:1024px){.vdock{gap:8px;padding:10px 8px}.vdock button{width:54px;height:54px;flex-basis:54px;border-radius:14px}.vdock:not(.bottom) button svg{height:min(30px,58%)}body.dp-left .wrap{padding-left:84px}body.dp-right .wrap{padding-right:84px}body.dp-bottom .wrap{padding-bottom:120px}#docks.bottom .vdock button{max-width:54px;flex-basis:54px}#docks.bottom .vdock button svg{max-width:30px}#docks.bottom{gap:16px}}
+/* Desktop with a mouse: hovering (or tabbing to) a dock icon expands it to show its name */
+@media(min-width:1024px) and (hover:hover){
+.vdock button{display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap}
+.vdock button svg{flex:none}
+.vdock button::after{content:attr(aria-label);display:block;max-width:0;opacity:0;overflow:hidden;font-size:.92rem;font-weight:600;transition:max-width .2s ease,opacity .2s ease,margin .2s ease}
+.vdock button:hover,.vdock button:focus-visible{width:auto;min-width:54px;padding:0 18px 0 14px;justify-content:flex-start}
+.vdock button:hover::after,.vdock button:focus-visible::after{max-width:220px;opacity:1;margin-left:10px}
+#docks.bottom .vdock button:hover,#docks.bottom .vdock button:focus-visible{max-width:none;flex:0 0 auto;aspect-ratio:auto;width:auto}
+}
 .tabs{display:flex;gap:6px;margin:0 0 12px}.tabs button{flex:1}
 .tabs button[aria-pressed="true"]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);border-color:transparent}
 .note{padding:12px 14px;margin:0 0 10px}.note .txt{white-space:pre-wrap;word-break:break-word;margin:0 0 8px}
