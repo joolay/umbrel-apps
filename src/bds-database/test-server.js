@@ -123,7 +123,7 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual(r.date, "2026-10-28"); assert.strictEqual(r.notes, "scaling and polish"); assert.strictEqual(r.lines.length, 5);
     assert.deepStrictEqual([r.lines[0].type, r.lines[0].code, r.lines[0].price], ["ICD-10 Code", "Z01.2", "0.00"]);
     assert.deepStrictEqual([r.lines[3].type, r.lines[3].qty, r.lines[3].code, r.lines[3].price], ["Procedure", "2", "8109", "59.56"]);
-    assert.deepStrictEqual([r.lines[4].desc, r.lines[4].tooth, r.lines[4].surfaces, r.lines[4].icd], ["Extraction - tooth or exposed tooth roots & more", "28", "MO", "K04.1"]);
+    assert.deepStrictEqual([r.lines[4].desc, r.lines[4].tooth, r.lines[4].surfaces, r.lines[4].icd], ["Extraction - tooth or exposed tooth roots & more", "28", "M,O", "K04.1"]);
     assert.deepStrictEqual(r.claim, { sent: true, target: "DENIS-KEYHEALTH", batch: "00004376", at: "2026/10/30 00:49" });
     assert.strictEqual(require("./emd")({ dataDir: process.env.DATA_DIR }).parseVisit("nothing useful").found, false);
   });

@@ -244,7 +244,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
   function surfacesOf(blk) {
     const m = new RegExp("<select\\b" + TAG + "\\bid\\s*=\\s*[\"']ToothSurface_\\d+[\"']" + TAG + ">([\\s\\S]*?)</select>", "i").exec(blk); if (!m) return "";
     const out = []; for (const o of m[1].matchAll(new RegExp("<option\\b(" + TAG + ")>([^<]*)", "gi"))) if (/\bselected\b/i.test(o[1])) { const v = (attrOf(o[1], "value") || decodeAll(o[2])).trim(); if (v) out.push(v); }
-    return out.join("");
+    return out.join(",");
   }
   function parseVisit(t) {
     const recs = {}; for (const r of String(t || "").split("$|$")) { const i = r.indexOf("$~$"); if (i > 0) { const id = r.slice(0, i).trim().replace(/_\d+$/, ""); if (!(id in recs)) recs[id] = r.slice(i + 3); } }
