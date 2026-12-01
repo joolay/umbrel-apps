@@ -9,7 +9,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
-const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -163,6 +163,7 @@ async function api(req, res, p, user, url) {
   }
   if (p === "/api/calendar" && m === "GET") { need(user, "calendar"); audit(user, "calendar"); const cr = await cal.events(url.searchParams.get("from") || "", url.searchParams.get("to") || ""); remember(cr.events.filter(x => x.unid).map(x => ({ unid: x.unid, name: x.title, id: x.id13, plan: x.plan, acc: x.acc, file: "" }))); return send(res, 200, { doctors: cr.doctors, events: cr.events.map(x => { const { id13, ...o } = x; return o; }), emdUrl: emd.publicSettings().base + "/emd/dr76/emdd7680a.nsf/cloud?OpenForm" }); }
   if (p === "/api/medaids" && m === "GET") { need(user, "patients.create"); const l = await emd.schemes(url.searchParams.get("doctor") || ""); return send(res, 200, { schemes: l }); }
+  if (p === "/api/queue/missed" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.markMissed(b); audit(user, "appointment.missed", b.unid && String(b.unid).slice(0, 40), { date: String(b.date || "").slice(0, 10), time: String(b.time || "").slice(0, 5), told: !!r.told }); return send(res, 200, r); }
   if (p === "/api/calendar/cancel" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.cancel(b.id, b); audit(user, "appointment.cancel", undefined, { event: String(b.id).slice(0, 60), texted: r.texted }); return send(res, 200, r); }
   if (p === "/api/calendar/move" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.move(b.id, b); audit(user, "appointment.move", undefined, { event: String(b.id).slice(0, 60), to: String(b.date || "") + " " + String(b.time || ""), texted: r.texted }); return send(res, 200, r); }
   if (p === "/api/calendar/booking" && m === "POST") { need(user, "calendar.book"); const b = await J(); const r = await cal.respond(b.id, b.action); audit(user, "booking." + b.action, undefined, { event: String(b.id).slice(0, 60) }); return send(res, 200, r); }
