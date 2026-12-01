@@ -3,12 +3,14 @@
 //   GET https://node.e-md.co.za:3031/api/auth/token/<patientUNID>                                  -> a short-lived read token
 //   GET https://node.e-md.co.za:3031/api/patients/timeline/<dbpath>/<patientUNID>/mem  (x-access-token)  -> [{date, entries:[...]}]
 // The token stays on the server and is never sent to the browser. Only called for a patient someone opened from a search; never writes.
+// The timeline folds a whole visit into ONE entry (enttype "Visit", unid = the visit's id) with all its lines run together, so it is only used to list the visits.
+// The real lines (code, description, tooth, quantity, amount, diagnosis vs treatment, claim sent) come from eMD's own visit screen through `detail(patientUNID, visitUNID)` (emd.visit). If that fails the old timeline text is shown with a warning.
 const HOST = "https://node.e-md.co.za:3031", DBPATH = "emd/dr76/emdd7680a.nsf";
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const z = n => (n < 10 ? "0" : "") + n;
 const strip = s => String(s == null ? "" : s).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-module.exports = function makeVisits({ fetchImpl }) {
+module.exports = function makeVisits({ fetchImpl, detail }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a)); let last = 0, chain = Promise.resolve(); const cache = new Map();
   async function get(url, headers) {
     const gap = 800 - (Date.now() - last); if (gap > 0) await new Promise(r => setTimeout(r, gap)); last = Date.now();
@@ -48,13 +50,47 @@ module.exports = function makeVisits({ fetchImpl }) {
     }
     return out.sort((a, b) => b.date.localeCompare(a.date));
   }
+  const HEX = /^[0-9A-F]{32}$/i, MAXDETAIL = 30, dcache = new Map();
+  const teethFrom = v => [...new Set((String(v || "").match(/\d{2}/g) || []).filter(m => FDI.has(m)))].sort((a, b) => +a - +b);
+  const r2 = n => Math.round(n * 100) / 100;
+  function fromDetail(d, doctor) {
+    const out = [];
+    for (const l of d.lines) {
+      const dx = /icd/i.test(l.type), code = String(l.code || l.icd || "").slice(0, 20), teeth = teethFrom(l.tooth);
+      out.push(dx ? { type: "ICD-10", code, text: l.desc, icd: code, doctor, kind: "diagnosis", plan: false, teeth, qty: null, amount: null }
+        : { type: l.type.slice(0, 30), code, text: l.desc, icd: /^all\b/i.test(l.icd) ? "" : l.icd.slice(0, 20), doctor, kind: "treatment", plan: false, teeth, surfaces: l.surfaces || "", qty: num(l.qty), amount: num(l.price) });
+    }
+    const c = d.claim; if (c && c.sent) out.push({ type: "Claim", code: "", text: "Sent to " + c.target + " · batch " + c.batch + " · " + c.at, icd: "", doctor, kind: "billing", plan: false, teeth: [], qty: null, amount: null });
+    return out;
+  }
+  async function detailOf(pat, vunid) {
+    const hit = dcache.get(vunid); if (hit && Date.now() - hit.t < 10 * 60e3) return hit.v;
+    const v = await detail(pat, vunid); dcache.set(vunid, { t: Date.now(), v }); if (dcache.size > 400) dcache.clear(); return v;
+  }
+  async function build(pat, tl) {
+    if (!detail) return shape(tl);
+    const out = []; let budget = MAXDETAIL, warn = "";
+    for (const g of Array.isArray(tl) ? tl : []) {
+      const iso = isoOf(g.date); if (!iso || !Array.isArray(g.entries)) continue;
+      const vis = g.entries.filter(e => /^visit$/i.test(strip(e.enttype)) && HEX.test(String(e.unid || "")));
+      if (!vis.length) { out.push(...shape([g])); continue; }
+      if (vis.length > budget) { out.push(...shape([g]).map(v => ({ ...v, detail: false }))); warn = warn || "Only the most recent visits show their full lines; older ones show eMD's summary."; continue; }
+      try {
+        const ds = []; for (const e of vis) { budget--; ds.push([await detailOf(pat, String(e.unid).toUpperCase()), strip(e.patDr).slice(0, 80)]); }
+        const rest = shape([{ date: g.date, entries: g.entries.filter(e => !vis.includes(e)) }]), entries = ds.flatMap(([d, dr]) => fromDetail(d, dr)).concat(rest.length ? rest[0].entries : []);
+        const pay = entries.filter(e => e.kind === "treatment" && e.amount != null);
+        out.push({ date: iso, doctors: [...new Set(ds.map(x => x[1]).filter(Boolean))], total: pay.length ? r2(pay.reduce((a, e) => a + e.amount, 0)) : null, notes: ds.map(x => x[0].notes).filter(Boolean).join(" · ").slice(0, 600), entries, detail: true });
+      } catch (e) { warn = warn || "Some visits could not be read line by line from eMD (" + (e && e.message ? e.message : "no answer") + "); they show eMD's summary instead."; out.push(...shape([g]).map(v => ({ ...v, detail: false }))); }
+    }
+    out.sort((a, b) => b.date.localeCompare(a.date)); return warn ? { list: out, warn } : { list: out };
+  }
   function visits(unid) {
     if (!/^[0-9A-F]{32}$/.test(unid)) throw fail(400, "That is not a valid eMD record ID.");
     const hit = cache.get(unid); if (hit && Date.now() - hit.t < 60e3) return Promise.resolve(hit.v);
     const p = chain.then(async () => {
       const t = await get(HOST + "/api/auth/token/" + unid); if (!t || !t.token) throw fail(502, "eMD did not give a read token for that patient.");
       const tl = await get(HOST + "/api/patients/timeline/" + encodeURIComponent(DBPATH) + "/" + unid + "/mem", { "x-access-token": String(t.token) });
-      const v = { visits: shape(tl) }; cache.set(unid, { t: Date.now(), v }); if (cache.size > 100) cache.clear(); return v;
+      const b = await build(unid, tl), v = { visits: Array.isArray(b) ? b : b.list }; if (b.warn) v.warn = b.warn; cache.set(unid, { t: Date.now(), v }); if (cache.size > 100) cache.clear(); return v;
     });
     chain = p.catch(() => {}); return p;
   }

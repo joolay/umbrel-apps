@@ -107,6 +107,41 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual(r[0].total, 780); assert.deepStrictEqual(r[0].doctors, ["Dr T"]);
     assert.deepStrictEqual(v.shape([{ date: "2026-Feb-27", entries: [{ enttype: "Claim", cdata: { description: "8101\nExam 99 and 100" } }] }])[0].entries[0].teeth, []);
   });
+  // Shaped like eMD's real LoadVisitPatByUnid answer (read 1/12/2026): records "id$~$html" joined by "$|$"; each line is a keyContainer block of inputs.
+  const mkLine = (n, type, desc, qty, code, icd, tariff, price, tooth, surf) => `<div class="container-fluid"><div class="row"><div id='keyContainer_${n}' class='keyContainer'><div class="col-lg-12 panel"><span>${desc}</span></div>` +
+    `<input type="text" class="form-control Claimtype ClaimData" data-claimID="1540282" id="type_${n}" value="${type}" disabled /><input type="text" id="Claimdesc_${n}" class="form-control" value="${desc}" disabled />` +
+    `<input type="number" id="ClaimQTY_${n}" value="${qty}" /><input id="ClaimICD_${n}" value="${icd}" /><input class="x" id="ClaimCode_${n}" value='${code}' /><input id="ClaimTARRIF_${n}" value="${tariff}" /><input id="ClaimPRICE_${n}" value="${price}" />` +
+    `<input type="text" id="ToothNo_${n}" value="${tooth}" /><select Class="form-control patData select2 ClaimData" id="ToothSurface_${n}" multiple="multiple" data-x="a>b"><option value="M"${/M/.test(surf) ? " selected" : ""}>M</option><option value="O"${/O/.test(surf) ? " selected" : ""}>O</option></select></div></div></div>`;
+  const VISIT = ["patNameFirstLastVisit$~$<span>Test</span>", "ClaimsGridContainer_1$~$" + [
+    mkLine(1, "ICD-10 Code", "Dental examination", 1, "Z01.2", "Z01.2", "0.00", "0.00", "", ""), mkLine(2, "ICD-10 Code", "Necrosis of pulp", 1, "K04.1", "K04.1", "0.00", "0.00", "", ""),
+    mkLine(3, "Consult", "Oral examination", 1, "8101", "ALL ICD10", "311.37", "311.37", "", ""), mkLine(4, "Procedure", "Infection control/barrier techniques", 2, "8109", "ALL ICD10", "59.56", "59.56", "", ""),
+    mkLine(5, "Procedure", "Extraction - tooth or exposed tooth roots &amp; more", 1, "8201", "K04.1", "191.06", "191.06", "28", "MO")].join(""),
+    "visitDateContainer_1540282$~$<b>Visit Date : 2026-10-28</b>", "visitNotesContainer_1540282$~$<b>Notes:</b> scaling and polish",
+    "claimResponse$~$<i>multiple_stop</i> Click For more info Response Response 1<br>Sent via EDI for processing : <br>Target: DENIS-KEYHEALTH<br>Batch Number: 00004376<br>Process Date: 2026/10/30 00:49:05 &nbsp;", "SubmitClaimBtn$~$"].join("$|$");
+  await ok("visit lines: parsed from eMD's visit screen (type, code, description, tooth, quantity, line total, surfaces, claim sent, notes)", async () => {
+    const r = require("./emd")({ dataDir: process.env.DATA_DIR }).parseVisit(VISIT);
+    assert.strictEqual(r.date, "2026-10-28"); assert.strictEqual(r.notes, "scaling and polish"); assert.strictEqual(r.lines.length, 5);
+    assert.deepStrictEqual([r.lines[0].type, r.lines[0].code, r.lines[0].price], ["ICD-10 Code", "Z01.2", "0.00"]);
+    assert.deepStrictEqual([r.lines[3].type, r.lines[3].qty, r.lines[3].code, r.lines[3].price], ["Procedure", "2", "8109", "59.56"]);
+    assert.deepStrictEqual([r.lines[4].desc, r.lines[4].tooth, r.lines[4].surfaces, r.lines[4].icd], ["Extraction - tooth or exposed tooth roots & more", "28", "MO", "K04.1"]);
+    assert.deepStrictEqual(r.claim, { sent: true, target: "DENIS-KEYHEALTH", batch: "00004376", at: "2026/10/30 00:49" });
+    assert.strictEqual(require("./emd")({ dataDir: process.env.DATA_DIR }).parseVisit("nothing useful").found, false);
+  });
+  await ok("visits: real lines per visit, diagnosis vs treatment, tooth, quantity, total, claim, notes; falls back with a warning", async () => {
+    const em = require("./emd")({ dataDir: process.env.DATA_DIR }), A = "A".repeat(32), B = "B".repeat(32), P = "C".repeat(32), asked = [];
+    const fk = async (u) => ({ ok: true, json: async () => (u.includes("/auth/token/") ? { token: "SECRETTOKEN" } : [
+      { date: "2026-Oct-28", entries: [{ enttype: "Visit", unid: A, patDr: "Dr Test", icd: "Z01.2,K04.1", cdata: { description: "8101,Dental examination,Deposits" } }] },
+      { date: "2026-Nov-30", entries: [{ enttype: "Visit", unid: B, patDr: "Dr Test", cdata: { description: "x" } }, { enttype: "Invoice", cdata: { description: "Statement" } }] }]) });
+    const detail = async (p, v) => { asked.push(p + ":" + v[0]); if (v === B) throw Object.assign(new Error("eMD is down"), { status: 502 }); return em.parseVisit(VISIT); };
+    const v = require("./visits")({ fetchImpl: fk, detail }), r = await v.visits(P);
+    assert.deepStrictEqual(asked, [P + ":A", P + ":B"]); assert.deepStrictEqual(r.visits.map(x => x.date), ["2026-11-30", "2026-10-28"]);
+    const d = r.visits[1]; assert.strictEqual(d.detail, true); assert.strictEqual(d.notes, "scaling and polish"); assert.deepStrictEqual(d.doctors, ["Dr Test"]);
+    assert.deepStrictEqual(d.entries.filter(e => e.kind === "diagnosis").map(e => e.icd + "|" + e.text), ["Z01.2|Dental examination", "K04.1|Necrosis of pulp"]);
+    const t = d.entries.filter(e => e.kind === "treatment"); assert.deepStrictEqual(t.map(e => e.code + "|" + e.qty + "|" + e.amount), ["8101|1|311.37", "8109|2|59.56", "8201|1|191.06"]);
+    assert.deepStrictEqual(t[2].teeth, ["28"]); assert.strictEqual(t[2].icd, "K04.1"); assert.strictEqual(t[0].icd, ""); assert.strictEqual(d.total, 561.99);
+    assert.strictEqual(d.entries.find(e => e.kind === "billing").text, "Sent to DENIS-KEYHEALTH · batch 00004376 · 2026/10/30 00:49");
+    assert.strictEqual(r.visits[0].detail, false); assert.ok(/could not be read line by line/.test(r.warn) && r.warn.includes("eMD is down")); assert.ok(!JSON.stringify(r).includes("SECRET"));
+  });
   await ok("visits: receptionist refused, shaped from the timeline, token never returned", async () => {
     const fk = async (u) => ({ ok: true, json: async () => (u.includes("/auth/token/") ? { token: "SECRETTOKEN", roles: "x" } : [{ date: "2025-Sep-9", entries: [{ enttype: "Claim", cdata: { description: "8101\nAcute pain" }, icd: "R52.0", patDr: "Dr Test", entbody: "x" }] }, { date: "2026-Feb-27", entries: [{ enttype: "Quote", cdata: { description: "Plain text" }, icd: "", patDr: "Dr Test" }] }]) });
     const v = require("./visits")({ fetchImpl: fk }), r = await v.visits(UNID); assert.deepStrictEqual(r.visits.map(x => x.date), ["2026-02-27", "2025-09-09"]); assert.strictEqual(r.visits[1].entries[0].code, "8101"); assert.strictEqual(r.visits[1].entries[0].text, "Acute pain"); assert.ok(!JSON.stringify(r).includes("SECRET"));
