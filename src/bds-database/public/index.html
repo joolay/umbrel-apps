@@ -94,11 +94,13 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 /* Desktop with a mouse: hovering (or tabbing to) a dock icon reveals ITS name beside it; the dock itself never changes size */
 @media(min-width:1024px) and (hover:hover){
 .vdock button{position:relative;overflow:visible;white-space:nowrap}
-.vdock button::after{content:attr(aria-label);position:absolute;left:100%;top:-1px;bottom:-1px;margin-left:-8px;padding:0 18px 0 16px;display:flex;align-items:center;font-size:.92rem;font-weight:600;color:var(--text);background:var(--glass-strong);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid var(--glass-line);border-left:0;border-radius:0 14px 14px 0;box-shadow:var(--shadow);opacity:0;transform:translateX(-8px);pointer-events:none;transition:opacity .15s ease,transform .15s ease;z-index:-1}
-.vdock button:hover,.vdock button:focus-visible{z-index:5;border-radius:14px 0 0 14px}
+.vdock button::after{content:attr(aria-label);position:absolute;left:100%;top:-1px;bottom:-1px;margin-left:-14px;padding:0 18px 0 24px;display:flex;align-items:center;font-size:.92rem;font-weight:600;color:var(--text);background:var(--solid);border:1px solid var(--glass-line);border-left:0;border-radius:0 14px 14px 0;box-shadow:var(--shadow);opacity:0;transform:translateX(-8px);pointer-events:none;transition:opacity .15s ease,transform .15s ease;z-index:-1}
+.vdock button:hover,.vdock button:focus-visible{z-index:5;border-radius:14px 0 0 14px;background:var(--solid);box-shadow:var(--shadow)}
+.vdock button:hover::after,.vdock button:focus-visible::after{box-shadow:none}
 .vdock button:hover::after,.vdock button:focus-visible::after{opacity:1;transform:none}
 .vdock button[aria-pressed="true"]::after,.sdock button.on::after{background:var(--accent-2);color:var(--accent-t);border-color:transparent}
-.vdock.right button::after{left:auto;right:100%;margin-left:0;margin-right:-8px;padding:0 16px 0 18px;border-left:1px solid var(--glass-line);border-right:0;border-radius:14px 0 0 14px;transform:translateX(8px)}
+.vdock button[aria-pressed="true"]:hover,.sdock button.on:hover{background:var(--accent)}
+.vdock.right button::after{left:auto;right:100%;margin-left:0;margin-right:-14px;padding:0 24px 0 18px;border-left:1px solid var(--glass-line);border-right:0;border-radius:14px 0 0 14px;transform:translateX(8px)}
 .vdock.right button:hover,.vdock.right button:focus-visible{border-radius:0 14px 14px 0}
 #docks.bottom .vdock button::after,.vdock.bottom button::after{left:50%;right:auto;top:auto;bottom:100%;margin:0 0 8px;padding:8px 14px;border:1px solid var(--glass-line);border-radius:12px;transform:translate(-50%,6px)}
 #docks.bottom .vdock button:hover::after,.vdock.bottom button:hover::after,#docks.bottom .vdock button:focus-visible::after{transform:translate(-50%,0)}
