@@ -3,11 +3,11 @@
 // codes live here, in <data>/users.json, and nothing is shared with PocketBase or the JoolzApp Dashboard (only the look comes from the shared Glass template).
 // The JAB dashboard (server.js) and JAB Admin (admin.js) run from the same image and mount the same data folder, so both use this one file:
 // every change re-reads it under a small lock and writes it back whole (temp file + rename), so the two programs never overwrite each other.
-// Roles: admin, assistant, receptionist (the practice's own three roles). Older files with editor/member/viewonly are mapped on read:
+// Roles: admin, doctor, assistant, receptionist (the practice's own four roles). Older files with editor/member/viewonly are mapped on read:
 // editor -> assistant, member and viewonly -> receptionist.
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 
-const ROLES = ["admin", "assistant", "receptionist"];
+const ROLES = ["admin", "doctor", "assistant", "receptionist"];
 const LEGACY = { editor: "assistant", member: "receptionist", viewonly: "receptionist" };
 const KINDS = { pin4: /^\d{4}$/, pin6: /^\d{6}$/, pattern: /^p:(?!.*(\d).*\1)[0-8]{4,9}$/ };      // a pattern joins 4 to 9 different dots
 const TTL = 90 * 86400e3;                                                                          // signed in until 90 days after last use (cookie is renewed as you use the app)

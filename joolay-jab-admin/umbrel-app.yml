@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-jab-admin
 category: productivity
 name: JAB Admin
-version: "1.2.0"
+version: "1.2.1"
 tagline: People and settings for JoolzApp Biz
 description: >-
   JAB Admin is the admin panel for JoolzApp Biz (JAB), the practice's private dashboard. Add and remove people, give them a role
@@ -20,7 +20,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Roles are now Admin, Assistant and Receptionist (Editor becomes Assistant; Member and View-only become Receptionist)."
+releaseNotes: "New Doctor role alongside Admin, Assistant and Receptionist."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-jab-admin/icon.svg

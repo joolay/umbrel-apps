@@ -77,6 +77,12 @@ const fake = http.createServer((req, res) => {
     fs.writeFileSync(path.join(process.env.DATA_DIR, "emd.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR, "emd.json"), "utf8")), calShift: 2 }));
     const r2 = await require("./cal")({ dataDir: process.env.DATA_DIR, fetchImpl: fk }).events("2026-12-04", "2026-12-04"); assert.strictEqual(r2.events[0].start, "2026-12-04T10:00");
   });
+  await ok("access: Doctor role exists, defaults to everything but admin-only, saves its own ticks", async () => {
+    assert.ok(require("./accounts").ROLES.includes("doctor"));
+    const g = await call("GET", "/api/access", null, T.admin); assert.ok(Array.isArray(g.j.roles.doctor) && g.j.roles.doctor.length >= g.j.roles.assistant.length && !g.j.roles.doctor.includes("bin"));
+    const p = await call("PUT", "/api/access", { doctor: ["search"], assistant: g.j.roles.assistant, receptionist: g.j.roles.receptionist }, T.admin); assert.deepStrictEqual(p.j.roles.doctor, ["search"]);
+    await call("PUT", "/api/access", g.j.roles, T.admin);
+  });
   await ok("visits: tooth numbers, quantity, amount, kinds and merged repeats", async () => {
     const v = require("./visits")({}), r = v.shape([{ date: "2026-Feb-27", entries: [
       { enttype: "Claim", cdata: { description: "8201\nExtraction simple tooth 38" }, icd: "K02.1", patDr: "Dr T", amount: "R 780.00" },
