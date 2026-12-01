@@ -17,13 +17,34 @@ module.exports = function makeVisits({ fetchImpl }) {
     try { return await r.json(); } catch { throw fail(502, "eMD's visit history sent something unexpected."); }
   }
   const isoOf = s => { const m = /^(\d{4})-([A-Za-z]{3})-(\d{1,2})$/.exec(String(s || "")); return m && MON[m[2].toLowerCase()] ? m[1] + "-" + z(MON[m[2].toLowerCase()]) + "-" + z(+m[3]) : ""; };
+  const FDI = new Set([].concat(...[[11, 18], [21, 28], [31, 38], [41, 48], [51, 55], [61, 65], [71, 75], [81, 85]].map(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i)))));
+  const pick = (o, re) => { for (const src of [o, o && o.cdata]) { if (src && typeof src === "object") for (const k of Object.keys(src)) if (re.test(k) && src[k] != null && typeof src[k] !== "object" && String(src[k]).trim() !== "") return src[k]; } return null; };
+  const num = v => { if (v == null) return null; const n = parseFloat(String(v).replace(/[^0-9.,-]/g, "").replace(",", ".")); return Number.isFinite(n) ? Math.round(n * 100) / 100 : null; };
+  function teethOf(e, text) {
+    const out = new Set(), add = str => { for (const m of String(str || "").match(/\d{2}/g) || []) if (FDI.has(m)) out.add(m); };
+    add(pick(e, /^(teeth|tooth|tooth_?(no|num|number)s?|tth)$/i));
+    for (const m of String(text).matchAll(/(?:\b(?:tooth|teeth|tth)\b|#)\s*((?:\d{2}\s*(?:,|and|&|\/|-)?\s*)+)/gi)) add(m[1]);
+    return [...out].sort((a, b) => +a - +b);
+  }
+  const BILL = /claim|invoice|payment|statement|receipt|account|quote|estimate/i;
+  function entry(e) {
+    const cd = String(e && e.cdata && e.cdata.description || "").split(/\r?\n/).map(strip).filter(Boolean), two = cd.length > 1;
+    const code = (two ? cd[0] : "").slice(0, 20), text = (two ? cd.slice(1).join(" ") : cd[0] || strip(e.entbody)).replace(/\s+/g, " ").trim().slice(0, 200), type = strip(e.enttype).slice(0, 30), icd = strip(e.icd).slice(0, 20);
+    const tariff = /^\d{3,5}[A-Za-z]?$/.test(code), plan = /quote|estimate/i.test(type);
+    const kind = tariff ? "treatment" : icd && !BILL.test(type) ? "diagnosis" : BILL.test(type) ? "billing" : "other";
+    return { type, code, text: text.length > 3 && text === text.toUpperCase() ? text.charAt(0) + text.slice(1).toLowerCase() : text, icd, doctor: strip(e.patDr).slice(0, 80), kind, plan, teeth: teethOf(e, text), qty: num(pick(e, /^(qty|quantity|units)$/i)), amount: num(pick(e, /^(amount|amt|total|price|fee|value|cost|charge)$/i)) };
+  }
   function shape(tl) {
     const out = [];
     for (const g of Array.isArray(tl) ? tl : []) {
       const iso = isoOf(g.date); if (!iso || !Array.isArray(g.entries)) continue;
-      const entries = g.entries.map(e => { const cd = String(e && e.cdata && e.cdata.description || "").split(/\r?\n/).map(strip).filter(Boolean);
-        return { type: strip(e.enttype).slice(0, 30), code: cd.length > 1 ? cd[0].slice(0, 20) : "", text: (cd.length > 1 ? cd.slice(1).join(" ") : cd[0] || strip(e.entbody)).slice(0, 200), icd: strip(e.icd).slice(0, 20), doctor: strip(e.patDr).slice(0, 80) }; });
-      out.push({ date: iso, entries });
+      const seen = new Map(), entries = [];
+      for (const raw of g.entries) {
+        const e = entry(raw), key = [e.kind, e.code, e.text, e.type, e.teeth.join(","), e.icd].join("|"), hit = seen.get(key);
+        if (hit) { hit.qty = (hit.qty || 1) + (e.qty || 1); if (e.amount != null) hit.amount = Math.round(((hit.amount || 0) + e.amount) * 100) / 100; } else { if (e.qty == null) e.qty = null; seen.set(key, e); entries.push(e); }
+      }
+      const doctors = [...new Set(entries.map(e => e.doctor).filter(Boolean))], pay = entries.filter(e => e.kind === "treatment" && !e.plan && e.amount != null);
+      out.push({ date: iso, doctors, total: pay.length ? Math.round(pay.reduce((a, e) => a + e.amount, 0) * 100) / 100 : null, entries });
     }
     return out.sort((a, b) => b.date.localeCompare(a.date));
   }

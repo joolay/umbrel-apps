@@ -77,6 +77,16 @@ const fake = http.createServer((req, res) => {
     fs.writeFileSync(path.join(process.env.DATA_DIR, "emd.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR, "emd.json"), "utf8")), calShift: 2 }));
     const r2 = await require("./cal")({ dataDir: process.env.DATA_DIR, fetchImpl: fk }).events("2026-12-04", "2026-12-04"); assert.strictEqual(r2.events[0].start, "2026-12-04T10:00");
   });
+  await ok("visits: tooth numbers, quantity, amount, kinds and merged repeats", async () => {
+    const v = require("./visits")({}), r = v.shape([{ date: "2026-Feb-27", entries: [
+      { enttype: "Claim", cdata: { description: "8201\nExtraction simple tooth 38" }, icd: "K02.1", patDr: "Dr T", amount: "R 780.00" },
+      { enttype: "Claim", cdata: { description: "8161\nX-ray bitewing teeth 16, 26" }, patDr: "Dr T" }, { enttype: "Claim", cdata: { description: "8161\nX-ray bitewing teeth 16, 26" }, patDr: "Dr T" },
+      { enttype: "Quote", cdata: { description: "Quote Q-1" } }, { enttype: "Diagnosis", cdata: { description: "Caries" }, icd: "K02.1" }] }]);
+    const e = r[0].entries; assert.deepStrictEqual(e[0].teeth, ["38"]); assert.strictEqual(e[0].amount, 780); assert.strictEqual(e[0].kind, "treatment");
+    assert.strictEqual(e.length, 4); assert.strictEqual(e[1].qty, 2); assert.deepStrictEqual(e[1].teeth, ["16", "26"]); assert.strictEqual(e[2].kind, "billing"); assert.strictEqual(e[3].kind, "diagnosis");
+    assert.strictEqual(r[0].total, 780); assert.deepStrictEqual(r[0].doctors, ["Dr T"]);
+    assert.deepStrictEqual(v.shape([{ date: "2026-Feb-27", entries: [{ enttype: "Claim", cdata: { description: "8101\nExam 99 and 100" } }] }])[0].entries[0].teeth, []);
+  });
   await ok("visits: receptionist refused, shaped from the timeline, token never returned", async () => {
     const fk = async (u) => ({ ok: true, json: async () => (u.includes("/auth/token/") ? { token: "SECRETTOKEN", roles: "x" } : [{ date: "2025-Sep-9", entries: [{ enttype: "Claim", cdata: { description: "8101\nAcute pain" }, icd: "R52.0", patDr: "Dr Test", entbody: "x" }] }, { date: "2026-Feb-27", entries: [{ enttype: "Quote", cdata: { description: "Plain text" }, icd: "", patDr: "Dr Test" }] }]) });
     const v = require("./visits")({ fetchImpl: fk }), r = await v.visits(UNID); assert.deepStrictEqual(r.visits.map(x => x.date), ["2026-02-27", "2025-09-09"]); assert.strictEqual(r.visits[1].entries[0].code, "8101"); assert.strictEqual(r.visits[1].entries[0].text, "Acute pain"); assert.ok(!JSON.stringify(r).includes("SECRET"));
