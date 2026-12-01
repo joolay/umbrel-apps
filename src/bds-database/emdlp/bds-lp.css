@@ -1,0 +1,13 @@
+/* BDS look for eMD's patient launchpad (loaded after eMD's styles by lpproxy.js). Colours come from BDS's Glass theme variables. */
+html.bds-lp,html.bds-lp body{background:transparent!important}
+html.bds-lp #sidebarCont,html.bds-lp .guidelinesAPP,html.bds-lp .whatsappBot,html.bds-lp .ticketSystemHelp,html.bds-lp #stickyItem,html.bds-lp #mainPanelCont>nav,html.bds-lp nav.navbar,html.bds-lp .bds-hide{display:none!important}
+html.bds-lp #addDependantAction{position:absolute!important;left:-9999px!important;top:0!important;width:1px;height:1px;overflow:hidden}
+html.bds-lp .bds-wide{flex:0 0 100%!important;max-width:100%!important;width:100%!important}
+html.bds-lp .main-panel,html.bds-lp #mainPanelCont{width:100%!important;margin-left:0!important;float:none!important;background:transparent!important}
+html.bds-lp .content{padding-top:8px!important}
+html.bds-lp .card{background:var(--glass,rgba(255,255,255,.58))!important;border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;border-radius:var(--r,18px)!important;box-shadow:var(--shadow,0 8px 30px rgba(31,42,68,.12))!important;color:var(--text,#1b2233)}
+html.bds-lp .card .card-header,html.bds-lp .card-header{background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))!important;color:var(--accent-t,#fff)!important;border-radius:var(--r,18px) var(--r,18px) 0 0!important}
+html.bds-lp .form-control,html.bds-lp select,html.bds-lp textarea,html.bds-lp input[type=text],html.bds-lp input[type=email],html.bds-lp input[type=date]{background:var(--chip,#eef1f8)!important;color:var(--text,#1b2233)!important;border-color:var(--line,#e1e5ee)!important;border-radius:var(--r-sm,12px)!important}
+html.bds-lp label,html.bds-lp .control-label,html.bds-lp td,html.bds-lp th,html.bds-lp p{color:var(--text,#1b2233)}
+html.bds-lp .btn-default,html.bds-lp .btn-sm{border-radius:var(--r-pill,99px)!important}
+html.bds-lp .modal-content,html.bds-lp .ui-dialog{background:var(--solid,#fbfcfe)!important;color:var(--text,#1b2233)!important;border-radius:var(--r,18px)!important}

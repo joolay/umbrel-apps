@@ -53,11 +53,16 @@
   }
   /* Day / Week / Month: BDS shows these in its own left dock; the buttons here are hidden and clicked for it */
   function vbtns() { var o = {}; [].forEach.call(doc.querySelectorAll("button.btn-rounded"), function (b) { var k = b.textContent.trim().toLowerCase(); if (k === "day" || k === "week" || k === "month") o[k] = b; }); return o; }
-  function vsw() { var b = vbtns(), g = b.week && b.week.parentElement; if (g && !g.classList.contains("bds-vsw") && b.day && b.month && b.day.parentElement === g) g.classList.add("bds-vsw"); }
+  function vsw() { var td = doc.querySelector("[mwlcalendartoday]"), ng = td && td.parentElement; if (ng && !ng.classList.contains("bds-vsw")) ng.classList.add("bds-vsw"); var b = vbtns(), g = b.week && b.week.parentElement; if (g && !g.classList.contains("bds-vsw") && b.day && b.month && b.day.parentElement === g) g.classList.add("bds-vsw"); }
   function vmode() { var b = vbtns(); for (var k in b) if (b[k].classList.contains("active")) return k; return ""; }
+  function extra(k) { var want = { walkin: /walk/i, theatre: /theatre/i, bulk: /bulk/i }[k], l = [].slice.call(doc.querySelectorAll(".fixed-action-btn a, .fixed-action-btn button")); for (var i = 0; i < l.length; i++) { var tp = l[i].getAttribute("mdbtooltip") || l[i].getAttribute("ng-reflect-mdb-tooltip") || l[i].title || ""; if (want && want.test(tp)) { l[i].click(); return true; } } return false; }
+  function nav(k) { var e = doc.querySelector(k === "prev" ? "[mwlcalendarpreviousview]" : k === "next" ? "[mwlcalendarnextview]" : "[mwlcalendartoday]"); if (e) e.click(); return !!e; }
   function vset(k) { var b = vbtns(); if (!b[k]) return false; b[k].click(); return true; }
+  /* eMD lays its calendar out for about 1100 px; on narrower screens shrink it to fit instead of cutting it off */
+  function fit() { var w = window.innerWidth || root.clientWidth, z = w < 1100 ? Math.max(0.5, w / 1100) : 1; if (root.getAttribute("data-bdsz") !== String(z)) { root.setAttribute("data-bdsz", String(z)); root.style.zoom = z === 1 ? "" : String(z); } }
+  fit(); window.addEventListener("resize", fit);
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(fix, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
-  window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset };
+  window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra };
 })();
