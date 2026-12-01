@@ -1,6 +1,6 @@
 /* BDS look for eMD's patient launchpad (loaded after eMD's styles by lpproxy.js). Colours come from BDS's Glass theme variables. */
 html.bds-lp,html.bds-lp body{background:transparent!important}
-html.bds-lp #sidebarCont,html.bds-lp .guidelinesAPP,html.bds-lp .whatsappBot,html.bds-lp .ticketSystemHelp,html.bds-lp #stickyItem,html.bds-lp #mainPanelCont>nav,html.bds-lp nav.navbar,html.bds-lp .bds-hide{display:none!important}
+html.bds-lp #sidebarCont,html.bds-lp .guidelinesAPP,html.bds-lp .whatsappBot,html.bds-lp .ticketSystemHelp,html.bds-lp #stickyItem,html.bds-lp #mainPanelCont>nav,html.bds-lp nav.navbar,html.bds-lp .bds-hide,html.bds-lp #InclusivePatientMEAN{display:none!important}
 html.bds-lp #addDependantAction{position:absolute!important;left:-9999px!important;top:0!important;width:1px;height:1px;overflow:hidden}
 html.bds-lp .bds-wide{flex:0 0 100%!important;max-width:100%!important;width:100%!important}
 html.bds-lp .main-panel,html.bds-lp #mainPanelCont{width:100%!important;margin-left:0!important;float:none!important;background:transparent!important}
