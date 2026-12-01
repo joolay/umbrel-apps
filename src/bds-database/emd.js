@@ -70,6 +70,24 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
       }
     });
   }
+  // Pass-through for eMD's own web pages (the patient launchpad shown inside BDS, see lpproxy.js). Not serialised and not slowed like req(): one launchpad page makes dozens of calls.
+  async function pass({ path: p, method, headers, body }) {
+    const c = load(); if (!c.username || !c.password) throw fail(409, "eMD is not connected yet. An admin can add the login in Settings.");
+    if (!/^\/emd\/[\w\-.\/()$%~+,:@ ]*$/.test(p.split("?")[0]) || /\.\.|%2e/i.test(p.split("?")[0])) throw fail(400, "Not allowed.");
+    if (!loggedAt || Date.now() - loggedAt > 25 * 60e3) await run(async () => { if (!loggedAt || Date.now() - loggedAt > 25 * 60e3) await login(); });
+    const base = baseOf(c);
+    for (let go = 0; go < 2; go++) {
+      const h = { "user-agent": "BDS-Database/1", cookie: jar(), origin: base, referer: base + DB + "/cloud?OpenForm" };
+      for (const k of ["content-type", "accept", "x-requested-with"]) if (headers && headers[k]) h[k] = headers[k];
+      let res; try { res = await doFetch(base + p, { method: method || "GET", redirect: "manual", signal: AbortSignal.timeout(60000), headers: h, body: body && body.length ? body : undefined }); }
+      catch (e) { throw fail(502, e && e.name === "TimeoutError" ? "eMD did not answer in time." : "Could not reach eMD from the Umbrel."); }
+      absorb(res); const buf = Buffer.from(await res.arrayBuffer()), type = res.headers.get("content-type") || "application/octet-stream";
+      const loc = res.headers.get("location") || "", html = /text\/html/i.test(type) ? buf.toString("utf8", 0, 4000) : "";
+      if (go === 0 && (res.status === 401 || res.status === 403 || /names\.nsf\?Login/i.test(loc) || (/text\/html/i.test(type) && /name="Password"/i.test(html) && /names\.nsf/i.test(html)))) { await run(async () => { await login(); }); continue; }
+      return { status: res.status, type, disposition: res.headers.get("content-disposition") || "", location: loc, buf };
+    }
+    throw fail(401, "eMD signed us out again. Check the login in Settings.");
+  }
   async function test() {
     const t0 = Date.now();
     return run(async () => {
@@ -268,5 +286,5 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     if (!/^[0-9A-Fa-f]{32}$/.test(String(patUnid)) || !/^[0-9A-Fa-f]{32}$/.test(String(drUnid))) throw fail(400, "Missing patient or doctor reference.");
     return agent("patRefUNID=" + patUnid + " $$ drRefUNID=" + drUnid + " $$ userLN=" + String(userName || "").replace(/[$\r\n]/g, " ") + " $$ userAction=" + (action || "appointmentNotKept") + " $$ ", "calendarActions", "", 30000);
   }
-  return { calendarAction, publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
+  return { pass, base: () => baseOf(load()), calendarAction, publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
 };

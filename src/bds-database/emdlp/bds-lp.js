@@ -1,0 +1,58 @@
+/* BDS changes inside eMD's own page (loaded by lpproxy.js into the proxied page). BDS opens the patient given in ?bdsunid=, hides eMD's menus,
+   and the dock buttons in BDS click eMD's own tabs and buttons through window.BDSLP. If eMD changes its page this only loses the tidy-up, never the patient. */
+(function () {
+  "use strict";
+  var doc = document, root = doc.documentElement, q = new URLSearchParams(location.search), UNID = (q.get("bdsunid") || "").toUpperCase();
+  if (!/^[0-9A-F]{32}$/.test(UNID)) return;                       // a normal eMD page: leave it alone
+  root.classList.add("bds-lp");
+  var REMOVED = /^(pathology|growth chart|clinical sketchpad)$/i, WRITE = { edit: 1, update: 1, claim: 1, dependant: 1, tools: 1 };
+  var $ = function (s, r) { return (r || doc).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || doc).querySelectorAll(s)); };
+  var txt = function (e) { return (e.textContent || "").replace(/\s+/g, " ").trim(); };
+  var post = function (m) { try { m.bdslp = true; parent.postMessage(m, location.origin); } catch (e) { /* standalone */ } };
+  function tabs() {
+    var seen = {}, out = [];
+    $$("#mySidenav a").forEach(function (a) {
+      var t = txt(a).replace(/^[a-z_]+\s+(?=[A-Z])/, ""); if (!t || t === "Menu" || seen[t] || REMOVED.test(t)) return; seen[t] = 1;
+      var li = a.closest("li"); out.push({ label: t, on: !!(li && /active/.test(li.className)) || /active/.test(a.className), el: a });
+    });
+    return out;
+  }
+  var TOOLDEF = [["edit", "Edit", "#addDependantAction button.btn", /^edit$/i], ["update", "Update patient", "#UpdateInclusivePatAction", null], ["claim", "New claim", "#addDependantAction button", /^claim$/i], ["dependant", "New dependant", "#newDependantBtn", null], ["benefits", "Patient benefits", "#addDependantAction button", /patient benefits$/i], ["tools", "Tools", "#addDependantAction button", /tools$/i], ["selfreg", "Self registration", "#patientSelfRegistrationBtn", null]];
+  function tool(k) {
+    for (var i = 0; i < TOOLDEF.length; i++) if (TOOLDEF[i][0] === k) {
+      var d = TOOLDEF[i], l = $$(d[2]); if (d[3]) l = l.filter(function (b) { return d[3].test(txt(b).replace(/^[a-z_]+\s+(?=[A-Z])/, "")); });
+      return l[0] || null;
+    }
+    return null;
+  }
+  function info() {
+    var hd = $$("#InclusivePatient .card-title, #InclusivePatient h4, #InclusivePatient h3").map(txt).filter(function (t) { return /Launchpad/i.test(t); })[0] || "";
+    return { unid: UNID, title: hd, tabs: tabs().map(function (t, i) { return { i: i, label: t.label, on: t.on }; }), tools: TOOLDEF.map(function (d) { var e = tool(d[0]); return e && (d[0] !== "update" && d[0] !== "dependant" || e.offsetParent) ? { k: d[0], label: d[1], w: !!WRITE[d[0]] } : null; }).filter(Boolean) };
+  }
+  var last = "", t0 = 0;
+  function push() { var i = info(), s = JSON.stringify(i); if (s !== last) { last = s; post({ type: "info", info: i }); } }
+  function soon() { clearTimeout(t0); t0 = setTimeout(push, 120); }
+  function open() {
+    var n = 0, iv = setInterval(function () {
+      n++;
+      if (window.jQuery && typeof window.LoadInclusivePatientMain === "function" && $("#InclusivePatient")) {
+        clearInterval(iv);
+        try { window.LoadInclusivePatientMain("read", UNID, "initialize"); } catch (e) { post({ type: "error", message: "eMD would not open this patient." }); }
+        post({ type: "opened" }); soon(); setTimeout(push, 1500); setTimeout(push, 4000);
+      } else if (n > 120) { clearInterval(iv); post({ type: "error", message: "eMD's page did not load." }); }
+    }, 250);
+  }
+  function chrome() {   // mark eMD's own menu column and the column next to it so the style sheet can hide the one and widen the other
+    var m = $("#mySidenav"); if (m && !m.classList.contains("bds-hide")) { m.classList.add("bds-hide"); var s = m.nextElementSibling; if (s) s.classList.add("bds-wide"); }
+  }
+  doc.addEventListener("DOMContentLoaded", function () {
+    open(); chrome();
+    try { new MutationObserver(function () { chrome(); soon(); }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); } catch (e) { /* no observer */ }
+  });
+  window.BDSLP = {
+    info: info,
+    tab: function (i) { var t = tabs()[i]; if (t) { t.el.click(); soon(); return true; } return false; },
+    tool: function (k) { var e = tool(k); if (e) { e.click(); soon(); return true; } return false; },
+    open: function (u) { if (/^[0-9A-Fa-f]{32}$/.test(u)) try { window.LoadInclusivePatientMain("read", String(u).toUpperCase(), "initialize"); return true; } catch (e) { return false; } return false; }
+  };
+})();

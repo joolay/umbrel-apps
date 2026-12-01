@@ -12,6 +12,7 @@ const idInfo = require("./idinfo");
 const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
 
 const calProxy = require("./calproxy")({ config: () => cal.config() });
+const lp = require("./lpproxy")({ emd });
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -105,20 +106,23 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
    until then these defaults apply. A write permission always needs its read permission. */
 const FEATURES = [
   ["search", "Search and open patients"], ["queue", "See the visit queue"], ["calendar", "See the calendar"], ["calendar.book", "Accept or decline online bookings (texts the patient)"], ["calendar.new", "Make new appointments by clicking the calendar"], ["calendar.edit", "Cancel or move appointments (can text the patient)"], ["patients.create", "Create new patients in eMD (from a new appointment)"], ["visits", "See visit history"], ["benefits", "Check medical aid membership and benefits (asks the scheme)"],
-  ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"]
+  ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"],
+  ["launchpad", "Open eMD's patient launchpad (all its tabs)"], ["launchpad.edit", "Edit patients in eMD's launchpad (saves into eMD)"]
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
 const autoMem = new Map();
-const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "img.read", "img.write"] };
+const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "img.read", "img.write", "launchpad", "launchpad.edit"] };
+const NEWKEYS = ["launchpad", "launchpad.edit"];   // introduced in 0.10.0: a saved access list that predates them gets them switched on
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
-function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("queue")) set.add("search"); if (set.has("benefits")) set.add("search"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
+function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("launchpad.edit")) set.add("launchpad"); if (set.has("launchpad")) set.add("search"); if (set.has("queue")) set.add("search"); if (set.has("benefits")) set.add("search"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
 function access() {
-  try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); const up = l => (j.v >= 2 || !Array.isArray(l) || !l.includes("notes.write") ? l : l.concat(["chart.read", "chart.write"])); accessCache = { doctor: Array.isArray(j.doctor) ? normalise(j.doctor) : DEFAULTS.doctor, assistant: normalise(up(j.assistant)), receptionist: normalise(up(j.receptionist)) }; accessSig = sg; } }
+  try { const st = fs.statSync(ACCESS_FILE), sg = st.mtimeMs + ":" + st.size; if (!accessCache || sg !== accessSig) { const j = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8")); const up = l => (j.v >= 2 || !Array.isArray(l) || !l.includes("notes.write") ? l : l.concat(["chart.read", "chart.write"])); const known = Array.isArray(j.known) ? j.known : KEYS.filter(k => !NEWKEYS.includes(k)), fresh = KEYS.filter(k => !known.includes(k)), nw = l => (Array.isArray(l) ? l.concat(fresh) : l);   /* a feature added later is switched on for every role until the admin unticks it */
+ accessCache = { doctor: Array.isArray(j.doctor) ? normalise(nw(j.doctor)) : DEFAULTS.doctor, assistant: normalise(nw(up(j.assistant))), receptionist: normalise(nw(up(j.receptionist))) }; accessSig = sg; } }
   catch { accessCache = null; accessSig = ""; }
   return accessCache || { doctor: DEFAULTS.doctor, assistant: DEFAULTS.assistant, receptionist: DEFAULTS.receptionist };
 }
-function saveAccess(b) { const a = { v: 2, doctor: normalise(b && b.doctor), assistant: normalise(b && b.assistant), receptionist: normalise(b && b.receptionist) }; fs.mkdirSync(DATA_DIR, { recursive: true }); const t = ACCESS_FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(a)); fs.renameSync(t, ACCESS_FILE); accessCache = null; return access(); }
+function saveAccess(b) { const a = { v: 3, known: KEYS.slice(), doctor: normalise(b && b.doctor), assistant: normalise(b && b.assistant), receptionist: normalise(b && b.receptionist) }; fs.mkdirSync(DATA_DIR, { recursive: true }); const t = ACCESS_FILE + ".tmp"; fs.writeFileSync(t, JSON.stringify(a)); fs.renameSync(t, ACCESS_FILE); accessCache = null; return access(); }
 const permsOf = role => (role === "admin" ? KEYS.concat(ADMIN_ONLY) : access()[role] || []);
 const can = (u, k) => permsOf(u.role).includes(k);
 const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };
@@ -286,6 +290,24 @@ async function api(req, res, p, user, url) {
 
 // eMD's own calendar through BDS (see calproxy.js): /emdcal/ is its page and files, /emdcal/p3011/ and /emdcal/p3015/ its data calls
 function rawBody(req, max) { return new Promise((resolve, reject) => { const a = []; let n = 0; req.on("data", c => { n += c.length; if (n > max) { reject(Object.assign(new Error("Too big."), { status: 413 })); req.destroy(); } else a.push(c); }); req.on("end", () => resolve(Buffer.concat(a))); req.on("error", reject); }); }
+// eMD's patient launchpad through BDS (see lpproxy.js)
+async function emdLp(req, res, url) {
+  const user = currentUser(req), deny = (c, m) => { res.writeHead(c, { "content-type": "text/plain" }); return res.end(m); };
+  if (!user || user.disabled) return deny(401, "Sign in first.");
+  if (!can(user, "launchpad")) return deny(403, "Your role cannot open eMD's launchpad.");
+  const target = req.url, write = lp.isWrite(req.method, target);
+  if (write && !can(user, "launchpad.edit")) { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: "Your role (" + user.role + ") cannot change patients in eMD.", successMsg: "" })); }
+  const body = ["GET", "HEAD"].includes(req.method) ? undefined : await rawBody(req, 12 * 1024 * 1024);
+  if (write) audit(user, "emdlp." + req.method.toLowerCase(), undefined, { path: decodeURIComponent(target.split("?")[0]).slice(-70), q: (target.split("?")[1] || "").replace(/\+/g, " ").slice(0, 120) });
+  let r; try { r = await lp.handle({ method: req.method, target, headers: req.headers, body }); } catch (e) { return deny(e.status || 502, e.status ? e.message : "Could not reach eMD."); }
+  const h = { "content-type": r.type, "cache-control": r.staticFile ? "private, max-age=600" : "no-store" }; if (r.disposition) h["content-disposition"] = r.disposition; if (r.location) h.location = r.location;
+  res.writeHead(r.status, h); return res.end(r.buf);
+}
+function emdLpAsset(req, res, url) {
+  const user = currentUser(req); if (!user || user.disabled) { res.writeHead(401); return res.end(); }
+  const f = url.pathname.slice("/emdlp/".length); if (f !== "bds-lp.js" && f !== "bds-lp.css") { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": f.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8", "cache-control": "no-cache" }); return res.end(fs.readFileSync(path.join(__dirname, "emdlp", f)));
+}
 async function emdCal(req, res, url) {
   const user = currentUser(req);
   if (!user || user.disabled || !can(user, "calendar")) { res.writeHead(user ? 403 : 401, { "content-type": "text/plain" }); return res.end(user ? "Your role cannot see the calendar." : "Sign in first."); }
@@ -326,6 +348,8 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/version" && req.method === "GET") { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(versionInfo.info())); }
     if (p === "/healthz" || p === "/api/link") { res.writeHead(200, { "content-type": "text/plain" }); return res.end("ok"); }
     if (p === "/emdcal" || p.startsWith("/emdcal/")) return await emdCal(req, res, url);
+    if (p.startsWith("/emd/")) return await emdLp(req, res, url);
+    if (p.startsWith("/emdlp/")) return emdLpAsset(req, res, url);
     const isPage = p === "/" || p === "/index.html", isData = p.startsWith("/api/") && !p.startsWith("/api/account/") && p !== "/api/app-config";
     if (p === "/api/app-config") return send(res, 200, { accounts: true, signups: false, google: false, portalUrl: "", setup: accounts.count() === 0 });
     if (await accountRoutes(req, res, p)) return;
