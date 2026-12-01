@@ -1,7 +1,8 @@
 // JoolzApp Biz (JAB): the private dashboard for the dental practice's apps. Zero-dependency Node server.
 // JAB is its own network: its people, roles, passwords, PIN/pattern codes and preferences live in this app's data folder (accounts.js), never in
 // the JoolzApp (PocketBase) accounts, and nothing else is shared with the family apps except the look (the Glass template).
-// People are added and managed in JAB Admin (admin.js, same image, same data folder). The practice name, groups and app tiles are in <data>/jab.json.
+// People, roles and the practice name are managed by admins in the Admin panel under Settings (routes under /api/admin/, admin-only, checked here on the server);
+// the very first admin is made on the one-time setup page while nobody exists yet. The practice name, groups and app tiles are in <data>/jab.json.
 "use strict";
 const http = require("http");
 const fs = require("fs");
@@ -11,6 +12,8 @@ const accounts = require("./accounts")({ dataDir: DATA_DIR });
 const store = require("./config")(DATA_DIR);
 
 const PORT = +process.env.PORT || 3927;
+const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8")).version; } catch { return ""; } })();
+const overview = () => { const users = accounts.list(), cfg = store.load(); return { users, roles: accounts.ROLES, practice: cfg.practice, appCount: cfg.apps.length, version: VERSION }; };
 const PUBLIC_DIR = path.join(__dirname, "public");
 const MAX_BODY = 256 * 1024;
 
@@ -67,9 +70,9 @@ async function accountRoutes(req, res, p) {
       const u = accounts.login(String(body.email || ""), String(body.password || ""));
       send(res, 200, { token: issue(u, !!body.remember), user: accounts.publicUser(u) }); return true;
     }
-    if (p === "/api/account/forgot" && req.method === "POST") {   // there is no email in JAB: the admin sets a new password in JAB Admin
+    if (p === "/api/account/forgot" && req.method === "POST") {   // there is no email in JAB: the admin sets a new password under Settings > Admin
       if (throttled(req, "forgot", 5, 3600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again later." }), true;
-      send(res, 200, { ok: true, message: "Ask the practice admin to set a new password for you in JAB Admin." }); return true;
+      send(res, 200, { ok: true, message: "Ask the practice admin to set a new password for you (Settings, Admin, People)." }); return true;
     }
     if (p === "/api/account/logout" && req.method === "POST") { clearSessionCookie(res); send(res, 200, { ok: true }); return true; }
     const u = currentUser(req);
@@ -112,24 +115,46 @@ const server = http.createServer(async (req, res) => {
     if (p === "/healthz" || p === "/api/link") { res.writeHead(200, { "content-type": "text/plain" }); return res.end("ok"); }
     const isPage = p === "/" || p === "/index.html", isData = p.startsWith("/api/") && !p.startsWith("/api/account/") && p !== "/api/app-config";
     if (p === "/api/app-config") return send(res, 200, { accounts: true, signups: false, google: false, portalUrl: "", setup: accounts.count() === 0 });
+    if (p === "/api/setup" && req.method === "POST") {   // one-time: makes the first admin, and only while nobody exists yet
+      if (accounts.count() > 0) return send(res, 409, { code: "already_set_up", message: "JoolzApp Biz is already set up. Sign in instead." });
+      if (throttled(req, "setup", 10, 600e3)) return send(res, 429, { code: "slow_down", message: "Too many attempts. Try again in a few minutes." });
+      const b = JSON.parse((await readBody(req)).toString() || "{}");
+      try { const u = accounts.create({ email: b.email, name: b.name, role: "admin", password: b.password }); setSessionCookie(req, res, accounts.mint(u.id), true); return send(res, 201, { ok: true }); } catch (e) { return sendErr(res, e); }
+    }
     if (await accountRoutes(req, res, p)) return;
 
     let user = null;
     if (isPage || isData) {
       user = currentUser(req);
       if (!user) {
-        if (isPage) { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); return fs.createReadStream(path.join(PUBLIC_DIR, "gate.html")).pipe(res); }
+        if (isPage) { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); return fs.createReadStream(path.join(PUBLIC_DIR, accounts.count() === 0 ? "setup.html" : "gate.html")).pipe(res); }
         return send(res, 401, { code: "signin_required", message: "Sign in to continue." });
       }
     }
     if (p === "/api/jab" && req.method === "GET") {
       const cfg = store.load(), admin = user.role === "admin";
-      return send(res, 200, { config: admin ? cfg : { ...cfg, apps: cfg.apps.filter(a => !a.adminOnly) }, me: { ...accounts.publicUser(user), adminUrl: admin ? store.adminUrl() : "" } });
+      return send(res, 200, { config: admin ? cfg : { ...cfg, apps: cfg.apps.filter(a => !a.adminOnly) }, me: accounts.publicUser(user), version: VERSION });
     }
     if (p === "/api/jab" && req.method === "PUT") {   // admin only: the apps and groups are saved in one go (the practice name is kept from the file: JAB Admin owns it)
       if (user.role !== "admin") return send(res, 403, { code: "admin_only", message: "Only an admin can change the dashboard." });
       const b = JSON.parse((await readBody(req)).toString() || "{}"), c = b.config || b, cur = store.load();
       return send(res, 200, { ok: true, config: store.save({ ...c, practice: cur.practice }) });
+    }
+    if (p.startsWith("/api/admin/")) {   // the Admin panel: people, roles and the practice name. Admins only, whatever the page shows.
+      if (user.role !== "admin") return send(res, 403, { code: "admin_only", message: "Only an admin can do that." });
+      const m = req.method, body = m === "GET" || m === "DELETE" ? {} : JSON.parse((await readBody(req)).toString() || "{}");
+      if (p === "/api/admin/overview" && m === "GET") return send(res, 200, overview());
+      if (p === "/api/admin/users" && m === "POST") { const u = accounts.create({ email: body.email, name: body.name, role: body.role, password: body.password }); return send(res, 201, { user: u, ...overview() }); }
+      const um = /^\/api\/admin\/users\/([\w-]{1,40})(\/(password|signout))?$/.exec(p);
+      if (um) {
+        const id = um[1], act = um[3];
+        if (!act && m === "PATCH") { const o = {}; for (const k of ["name", "email", "role", "disabled"]) if (k in body) o[k] = body[k]; accounts.update(id, o); return send(res, 200, overview()); }
+        if (!act && m === "DELETE") { accounts.remove(id); return send(res, 200, overview()); }
+        if (act === "password" && m === "POST") { accounts.resetPassword(id, body.password); return send(res, 200, overview()); }
+        if (act === "signout" && m === "POST") { accounts.signOutEverywhere(id); return send(res, 200, overview()); }
+      }
+      if (p === "/api/admin/practice" && m === "PUT") { const cur = store.load(); store.save({ ...cur, practice: { name: body.name, tagline: body.tagline } }); return send(res, 200, overview()); }
+      return send(res, 404, { code: "not_found", message: "Not found" });
     }
     if (p === "/api/prefs" && req.method === "PUT") {   // settings live on the person's account, never only on the device
       const b = JSON.parse((await readBody(req)).toString() || "{}"), next = { ...(user.prefs || {}) };
@@ -148,7 +173,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" });
     fs.createReadStream(f).pipe(res);
   } catch (e) {
-    console.error(e);
+    if (!(e && e.status)) console.error(e);
     if (!res.headersSent) send(res, e.status || 500, { code: "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
   }
 });

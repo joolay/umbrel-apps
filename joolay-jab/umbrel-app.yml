@@ -2,13 +2,13 @@ manifestVersion: 1
 id: joolay-jab
 category: productivity
 name: JoolzApp Biz
-version: "1.2.1"
+version: "1.3.0"
 tagline: The private dashboard for the practice's apps
 description: >-
   JoolzApp Biz (JAB) is the private home screen for the dental practice's own apps: patient records, the shop display and whatever else the practice runs.
   It looks and works like the JoolzApp Dashboard (same glass theme, press and hold to rearrange) but it is a separate network: its own people, roles
-  (Admin, Assistant, Receptionist), passwords and PIN or pattern sign-in, none of it shared with your JoolzApp accounts or PocketBase.
-  People are added in JAB Admin (install it too). Admins get an Admin folder on the dashboard with JAB Admin and any app marked admin only.
+  (Admin, Doctor, Assistant, Receptionist), passwords and PIN or pattern sign-in, none of it shared with your JoolzApp accounts or PocketBase.
+  Admins add and manage people (roles, passwords, sign-out everywhere) and set the practice name in the Admin panel under Settings, and get an Admin folder on the dashboard with any app marked admin only.
   The admin groups the apps, links each one to its address and picks its icon and colours right on the dashboard.
 developer: joolay
 website: https://github.com/joolay/umbrel-apps/tree/main/src/jab
@@ -20,7 +20,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "New Doctor role alongside Admin, Assistant and Receptionist."
+releaseNotes: "JAB Admin is now part of JoolzApp Biz: people, roles, passwords and the practice name are managed in a new Admin panel under Settings (admins only), and the first admin is created on a one-time welcome page. The separate JAB Admin app is gone: you can uninstall it, nothing it did is lost. Before: New Doctor role alongside Admin, Assistant and Receptionist."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-jab/icon.svg
