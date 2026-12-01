@@ -9,7 +9,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
-const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({});
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR }), visits = require("./visits")({}), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -120,7 +120,7 @@ function saveAccess(b) { const a = { v: 2, doctor: normalise(b && b.doctor), ass
 const permsOf = role => (role === "admin" ? KEYS.concat(ADMIN_ONLY) : access()[role] || []);
 const can = (u, k) => permsOf(u.role).includes(k);
 const need = (u, k) => { if (!can(u, k)) throw Object.assign(new Error("Your role (" + u.role + ") cannot do that."), { status: 403 }); };
-const PREF_KEYS = { theme: ["light", "dark", ""], dockPos: ["left", "right", "bottom"], slotMins: ["5", "10", "15", "20", "30", "60"], showSun: ["0", "1"], apptMins: v => v === "" || (/^\d{1,3}$/.test(v) && +v >= 5 && +v <= 240), calStart: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), calEnd: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), dock: v => typeof v === "string" && /^(home|queue|calendar)(,(home|queue|calendar)){0,2}$/.test(v) && new Set(v.split(",")).size === v.split(",").length };
+const PREF_KEYS = { theme: ["light", "dark", ""], dockPos: ["left", "right", "bottom"], slotMins: ["5", "10", "15", "20", "30", "60"], showSun: ["0", "1"], qMissed: ["0", "1"], qDismiss: v => typeof v === "string" && v.length <= 8000 && /^([0-9A-Za-z]{6,64}(,[0-9A-Za-z]{6,64})*)?$/.test(v), calCombo: ["0", "1"], dentPri: v => /^\d{1,2}$/.test(v) && +v >= 1 && +v <= 20, dentMix: v => /^\d{1,2}$/.test(v) && +v >= 1 && +v <= 30, apptMins: v => v === "" || (/^\d{1,3}$/.test(v) && +v >= 5 && +v <= 240), calStart: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), calEnd: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v), dock: v => typeof v === "string" && /^(home|queue|calendar)(,(home|queue|calendar)){0,2}$/.test(v) && new Set(v.split(",")).size === v.split(",").length };
 
 /* Every open, search, save and delete is written to an audit log (who, what, which record), never the patient's details. */
 function audit(user, what, unid, extra) { try { fs.appendFileSync(path.join(DATA_DIR, "audit.log"), JSON.stringify({ at: new Date().toISOString(), user: user.email, role: user.role, what, unid: unid || undefined, ...(extra || {}) }) + "\n"); } catch {} }
@@ -261,6 +261,7 @@ const server = http.createServer(async (req, res) => {
     }; }
   try {
     const url = new URL(req.url, "http://x"), p = decodeURIComponent(url.pathname);
+    if (p === "/api/version" && req.method === "GET") { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(versionInfo.info())); }
     if (p === "/healthz" || p === "/api/link") { res.writeHead(200, { "content-type": "text/plain" }); return res.end("ok"); }
     const isPage = p === "/" || p === "/index.html", isData = p.startsWith("/api/") && !p.startsWith("/api/account/") && p !== "/api/app-config";
     if (p === "/api/app-config") return send(res, 200, { accounts: true, signups: false, google: false, portalUrl: "", setup: accounts.count() === 0 });

@@ -82,6 +82,12 @@ JoolzApp bolt) with one tight shadow so it stays sharp at any size. That covers 
 On the home screen, artwork is shown as it is (no gloss or glow added on top, see "Crisp glass icons" in `src/portal-admin/public/style.css`). An app with no
 artwork gets a tinted glass tile with its first letter, so give every new app an icon from this script before it ships.
 
+## App version in the top bar (opt-in)
+`<script src="jz.js" data-version="api/version"></script>` shows `v<version>` after the app name in the top bar, with a tag: green **Updated** for 3 days after a new version first starts
+(`data-version-days` changes that), amber **Please update** while the store repo holds a newer version than the one running, and **Updated, tap to reload** when the app was updated while the page was open.
+The app serves a public `api/version` returning `{ version, since, latest }`: copy `src/bds-database/version.js` (reads `package.json` version, remembers when each version first started in its data folder,
+looks at `<id>/umbrel-app.yml` on `main` every 10 minutes) and add the route before the login check; add the file to the Dockerfile `COPY` line. Source: `templates/glass/appversion.js`.
+
 ## Floating top bar
 
 The app's icon sits before its title in the top bar (28px, rounded). `floatbar.js` adds it by itself from the page's `apple-touch-icon` when `.brand` has no `<img>`; an app that already has an `<img>` there keeps it. If the file fails to load the icon simply disappears.
