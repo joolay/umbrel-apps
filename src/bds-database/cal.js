@@ -109,6 +109,14 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
     let told = false; if (notify) { try { await notify({ patUnid: unid, drUnid: d.id || ev.doctorId, userName: c.username }); told = true; } catch { told = false; } }
     return { ok: true, told };
   }
+  // eMD's own calendar (shown inside BDS) cancelled, deleted or marked missed an appointment itself: tell eMD's practice database the way eMD's page does (calendarActions)
+  async function relay(b) {
+    b = b || {}; const action = String(b.cmd || ""), pat = String(b.patrefunid || "").toUpperCase(), dr = String(b.doctorrefunid || "").toUpperCase();
+    if (!/^(bookingCancelled|bookingDeleted|appointmentNotKept)$/.test(action)) throw fail(400, "That calendar action is not known.");
+    if (!/^[0-9A-F]{32}$/.test(pat) || !/^[0-9A-F]{20,40}$/.test(dr)) throw fail(400, "That appointment could not be identified.");
+    cache.clear(); if (!notify) return { ok: true, told: false };
+    await notify({ patUnid: pat, drUnid: dr, userName: cfg().username, action }); return { ok: true, told: true };
+  }
   async function move(id, b) {
     const { cur, c, d } = await fresh(id); b = b || {}; id = String(id);
     const date = String(b.date || ""), time = String(b.time || ""); let mins = Math.round(Number(b.minutes));
@@ -145,5 +153,6 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
     cache.clear(); await sync(c); return { ok: true, name: out.patient_name };
   }
   const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
-  return { events, doctors, respond, create, cancel, move, markMissed, doctorLabel };
+  const config = () => { const c = cfg(); return { host: hostOf(c), db: dbOf(c), origin: originOf(c) }; };
+  return { events, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
 };
