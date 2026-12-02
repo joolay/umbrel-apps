@@ -221,6 +221,7 @@
   /* week and day view: the hour rows are stretched (or, on a short screen, squeezed) so the grid fills the visible height exactly: no empty space below it and no scrolling.
      Done by hand: the hour segments get --hk, and every event's top / height is rescaled from the values eMD wrote. */
   function gridK(k, base) {
+    gridK.n = (gridK.n || 0) + 1;
     if (base) { root.setAttribute("data-sh", String(base)); root.style.setProperty("--bds-seg", base + "px"); }
     root.style.setProperty("--hk", String(k)); root.setAttribute("data-hk", String(k));
     /* set straight on the elements (inline, important): the readout on the phone showed the stylesheet rule for the row height was not taking effect, so the events were stretched but the rows were not */
@@ -248,8 +249,11 @@
       if (!d) { d = doc.createElement("div"); d.id = "bds-dbg"; (doc.body || root).appendChild(d); }
       d.style.cssText = "position:fixed;left:6px;right:6px;bottom:6px;z-index:99999;background:rgba(255,255,255,.95);color:#000;font:" + (10 / z) + "px/1.2 monospace;padding:" + (6 / z) + "px;border-radius:" + (8 / z) + "px;white-space:pre-wrap;word-break:break-all;pointer-events:none";
       var ch = [], el = wk, cs;
-      for (var i = 0; el && el !== doc.documentElement && i < 3; i++, el = el.parentElement) { cs = window.getComputedStyle(el); ch.push((el.tagName || "").toLowerCase() + "." + String(el.className && el.className.baseVal === undefined ? el.className : "").split(" ")[0] + " h" + Math.round(el.clientHeight) + "/" + Math.round(el.scrollHeight) + " ov:" + cs.overflowY + " mh:" + cs.maxHeight + " ht:" + cs.height); }
-      d.textContent = "v0.11.15 gg#" + (ggdbg.n = (ggdbg.n || 0) + 1) + " " + msg + "\ninner " + window.innerWidth + "x" + window.innerHeight + " html h" + root.clientHeight + "/" + root.scrollHeight + " zoom:" + root.style.zoom + "\n" + ch.join("\n");
+      for (var i = 0; el && el !== doc.documentElement && i < 2; i++, el = el.parentElement) { cs = window.getComputedStyle(el); ch.push((el.tagName || "").toLowerCase() + "." + String(el.className && el.className.baseVal === undefined ? el.className : "").split(" ")[0] + " h" + Math.round(el.clientHeight) + "/" + Math.round(el.scrollHeight) + " ov:" + cs.overflowY + " mh:" + cs.maxHeight + " ht:" + cs.height); }
+      var sg = doc.querySelectorAll(".cal-week-view .cal-hour-segment,.cal-day-view .cal-hour-segment"), s0 = sg[0], c0 = s0 && window.getComputedStyle(s0), p0 = s0 && s0.parentElement, cp = p0 && window.getComputedStyle(p0), ok = 0, k;
+      for (k = 0; k < sg.length; k++) if (sg[k].style.height && sg[k].style.getPropertyPriority("height") === "important") ok++;
+      var ex = s0 ? ("segs=" + sg.length + " inline=" + ok + " seg0[style='" + (s0.getAttribute("style") || "") + "' h=" + c0.height + " maxh=" + c0.maxHeight + " box=" + c0.boxSizing + " disp=" + c0.display + "] parent[." + String(p0.className).split(" ")[0] + " h=" + cp.height + " ov=" + cp.overflowY + " disp=" + cp.display + " flex=" + cp.flex + "] hk=" + root.getAttribute("data-hk") + " sh=" + root.getAttribute("data-sh") + " gk=" + (gridK.n || 0)) : "no segments";
+      d.textContent = "v0.11.16 gg#" + (ggdbg.n = (ggdbg.n || 0) + 1) + " " + msg + "\n" + ex + "\ninner " + window.innerWidth + "x" + window.innerHeight + " html h" + root.clientHeight + "/" + root.scrollHeight + " zoom:" + root.style.zoom + "\n" + ch.join("\n");
     } catch (e) { /* the readout must never break the calendar */ }
   }
   function growgrid(reset) {
