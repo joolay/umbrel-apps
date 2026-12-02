@@ -53,3 +53,4 @@ html .bds-top{display:none!important}
 .cal-week-view .cal-time-label-column{background:var(--glass-strong,rgba(255,255,255,.78))!important;border-radius:0 0 0 var(--r,18px)}
 .cal-week-view .cal-current-time-marker{box-shadow:0 0 8px var(--accent,#3b6df0)}
 .cal-month-view .cal-day-cell{border-color:var(--glass-line,rgba(255,255,255,.65))!important}
+html .bds-wrap{height:auto!important;min-height:0!important}

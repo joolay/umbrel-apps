@@ -53,7 +53,7 @@
     });
   }
   /* eMD's top row (full date, doctor picker, search, settings, legend) is hidden: BDS shows those as buttons in its third dock and clicks the real ones from here */
-  function top() { var g = doc.querySelector("a.btn-floating .fa-cog"), a = g && g.closest("a"), row = a && a.closest(".row"); if (row && !row.classList.contains("bds-top")) { row.classList.add("bds-top"); setTimeout(fit, 80); } }
+  function top() { var g = doc.querySelector("a.btn-floating .fa-cog"), a = g && g.closest("a"), row = a && a.closest(".row"); if (row && !row.classList.contains("bds-top")) { row.classList.add("bds-top"); if (row.parentElement) row.parentElement.classList.add("bds-wrap"); setTimeout(fit, 80); } }
   function dtog() { return doc.querySelector(".btn-group .dropdown-toggle.btn-sm") || doc.querySelector(".btn-group .dropdown-toggle"); }
   function ditems() { var t = dtog(); return t ? [].slice.call(t.parentElement.querySelectorAll(".dropdown-item")) : []; }
   function docs(cb) { var t = dtog(); if (!t) { cb([], ""); return; } var cur = t.textContent.replace(/\s+/g, " ").trim(); t.click(); setTimeout(function () { var l = ditems().map(function (e) { return e.textContent.replace(/\s+/g, " ").trim(); }); try { cb(l, cur); } catch (e) { /* caller gone */ } t.click(); }, 120); }
