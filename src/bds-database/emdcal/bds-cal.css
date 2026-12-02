@@ -67,3 +67,6 @@ html body{padding-left:6px!important;padding-right:10px!important;box-sizing:bor
 html .bds-wrap{overflow:visible!important}
 html .bds-wrap>.row{margin-left:0!important;margin-right:0!important}
 html .bds-wrap>.row>[class*=col-]{padding-left:0!important;padding-right:0!important}
+/* day names, dates and times match the appointment text size */
+.cal-week-view .cal-day-headers .cal-header,.cal-week-view .cal-day-headers .cal-header b,.cal-week-view .cal-day-headers .cal-header span,.cal-day-view .cal-day-headers .cal-header,.cal-week-view .cal-time-label-column,.cal-week-view .cal-time-label-column .cal-time,.cal-week-view .cal-time-label-column .cal-hour,.cal-day-view .cal-time-label-column,.cal-day-view .cal-time-label-column .cal-time{font-size:18px!important;line-height:1.25!important}
+.cal-week-view .cal-day-headers .cal-header b{font-weight:700}
