@@ -380,9 +380,9 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     var p = d.payload || {};
     if (d.cmd === "MEANSecurity") return e.source.postMessage({ cmd: "MEANSecurity", payload: "OK", server: location.origin }, location.origin);
     if (d.cmd === "bookingCancelled" || d.cmd === "bookingDeleted" || d.cmd === "appointmentNotKept") return api("api/calendar/action", "POST", { cmd: d.cmd, patrefunid: p.patrefunid, doctorrefunid: p.doctorrefunid }).then(function () { pollPending(); }).catch(function () { toast("Saved in eMD's calendar, but eMD's visit queue was not told. Open it in eMD to refresh.", true); });
-    if (d.cmd === "openEMR") return p.patrefunid && can("search") ? openPatient(String(p.patrefunid).toUpperCase()) : toast("You may not open patients.", true);
+    if (d.cmd === "openEMR" || d.cmd === "PatientLaunchPad") return p.patrefunid && can("search") ? openPatient(String(p.patrefunid).toUpperCase()) : toast("You may not open patients.", true);
     if (d.cmd === "calendarBooking") return pollPending();
-    if (/^(createPatient|createPatientAutoMember|CreateClaim|PatMemberValidation|PatientLaunchPad)$/.test(d.cmd)) toast("That part of eMD's calendar is not available inside BDS yet. Please do it in eMD itself.", true);
+    if (/^(createPatient|createPatientAutoMember|CreateClaim|PatMemberValidation)$/.test(d.cmd)) toast("That part of eMD's calendar is not available inside BDS yet. Please do it in eMD itself.", true);
   });
   /* ---------- calendar (eMD, read-only) ---------- */
   var iso = function (d) { return d.getFullYear() + "-" + z2(d.getMonth() + 1) + "-" + z2(d.getDate()); };
