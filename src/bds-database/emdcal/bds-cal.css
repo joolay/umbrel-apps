@@ -90,10 +90,5 @@ html .modal-content .btn-danger,html .modal-content .btn.red{background:linear-g
 html .modal-content .btn-floating{background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))!important;color:var(--accent-t,#fff)!important}
 html .modal-content .close{opacity:.7}
 html .bds-off{display:none!important}
-/* quick status buttons on each appointment: glass icon buttons on the bottom border */
-.cal-week-view .cal-event .bds-qa,.cal-day-view .cal-event .bds-qa{position:absolute;right:10px;bottom:-11px;z-index:4;display:flex;gap:4px}
-.bds-q{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:50%;border:1px solid var(--glass-line,rgba(255,255,255,.65));background:var(--glass-strong,rgba(255,255,255,.78));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 2px 8px rgba(31,42,68,.28),inset 0 1px 0 rgba(255,255,255,.8);cursor:pointer}
-.bds-q:hover{transform:scale(1.12)}
-.bds-q-present{color:#1f9d55}.bds-q-cancelled{color:#d98a00}.bds-q-notkept{color:#d64545}
-html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer-events:none!important}
-.cal-month-view .bds-qa{display:none}
+/* appointments are grey (frosted), whatever colour eMD gives them */
+.cal-week-view .cal-event,.cal-day-view .cal-event,.cal-month-view .cal-event{background-color:color-mix(in srgb,var(--muted,#6b7488) 26%,var(--glass-strong,rgba(255,255,255,.78)))!important}
