@@ -34,7 +34,7 @@
   function tips() {
     [].forEach.call(doc.querySelectorAll(".cal-tooltip-inner:not([data-bt])"), function (el) {
       try {
-        var L = []; el.innerHTML.split(/<br\s*\/?>/i).forEach(function (s) { var t = doc.createElement("div"); t.innerHTML = s; (t.textContent || "").split(/\n+/).forEach(function (x) { x = x.replace(/\s+/g, " ").trim(); if (x) L.push(x); }); });
+        var L = []; el.innerHTML.split(/<br\s*\/?>/i).forEach(function (s) { var t = doc.createElement("div"); t.innerHTML = s; (t.textContent || "").split(/\n+/).forEach(function (x) { x = x.replace(/\b(undefined|null)\b/gi, "").replace(/\s+/g, " ").trim(); if (x) L.push(x);   /* eMD prints "undefined" for what an event does not have */ }); });
         if (!L.length) return; el.setAttribute("data-bt", "1");
         var head = [], secs = [], cur = null;
         L.forEach(function (x) { if (/:$/.test(x)) { cur = { t: x.replace(/:$/, "").replace(/ info$/i, ""), l: [] }; secs.push(cur); } else if (cur) cur.l.push(x); else head.push(x); });
@@ -43,7 +43,7 @@
         function e(c, t) { var n = doc.createElement("div"); n.className = c; n.textContent = t; return n; }
         var out = doc.createDocumentFragment(), h = doc.createElement("div"); h.className = "bt-h"; h.appendChild(e("bt-type", type)); if (time) h.appendChild(e("bt-time", time)); out.appendChild(h);
         if (name.length) out.appendChild(e("bt-name", name.join(" "))); if (phone) out.appendChild(e("bt-phone", phone));
-        secs.forEach(function (s) { var d2 = doc.createElement("div"); d2.className = "bt-sec"; d2.appendChild(e("bt-lab", s.t)); s.l.forEach(function (x) { d2.appendChild(e("bt-line", x)); }); out.appendChild(d2); });
+        secs.filter(function (s) { return s.l.length; }).forEach(function (s) { var d2 = doc.createElement("div"); d2.className = "bt-sec"; d2.appendChild(e("bt-lab", s.t)); s.l.forEach(function (x) { d2.appendChild(e("bt-line", x)); }); out.appendChild(d2); });
         el.textContent = ""; el.appendChild(out);
       } catch (err) { /* leave eMD's own text */ }
     });
