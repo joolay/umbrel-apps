@@ -145,11 +145,12 @@
   function fit() {   // eMD's week grid needs about 1240px: below that shrink the page; then if anything still sticks out on the right, shrink by exactly that much
     var w = window.innerWidth || root.clientWidth, z = w < 1240 ? Math.max(0.5, w / 1240) : 1; zset(z);
     setTimeout(function () {
+      growgrid(true);
       var cz = parseFloat(root.getAttribute("data-bdsz")) || 1, sw = root.scrollWidth, cw = root.clientWidth, ih = window.innerHeight || root.clientHeight;
       if (sw > cw + 1) cz = Math.max(0.5, Math.round(cz * cw / sw * 1000) / 1000);
       var nat = root.scrollHeight / (parseFloat(root.getAttribute("data-bdsz")) || 1);   // height at 100%: shrink so the whole day fits the screen, no scrolling
       if (nat > 0 && ih > 200) cz = Math.min(cz, Math.max(0.5, Math.floor(ih / nat * 1000) / 1000));
-      zset(cz);
+      zset(cz); setTimeout(growgrid, 80);
     }, 150);
   }
   fit(); window.addEventListener("resize", fit);
@@ -197,21 +198,35 @@
       i = j;
     }
   }
-  /* week and day view: on a phone the page is zoomed down to the screen width and the grid ends well above the bottom; make every hour taller so the grid uses the whole height */
-  function growgrid() {
+  /* week and day view: the hour rows are stretched (or, on a short screen, squeezed) so the grid fills the visible height exactly: no empty space below it and no scrolling.
+     Done by hand: the hour segments get --hk, and every event's top / height is rescaled from the values eMD wrote. */
+  function gridK(k, base) {
+    if (base) { root.setAttribute("data-sh", String(base)); root.style.setProperty("--bds-seg", base + "px"); }
+    root.style.setProperty("--hk", String(k)); root.setAttribute("data-hk", String(k));
+    [].forEach.call(doc.querySelectorAll(".cal-week-view .cal-event-container,.cal-day-view .cal-event-container"), function (e) {
+      if (!e.hasAttribute("data-v0")) {
+        var st = e.getAttribute("style") || "", t = /(?:^|;)\s*top:\s*(-?[\d.]+)px/.exec(st), m = /margin-top:\s*(-?[\d.]+)px/.exec(st), h = /(?:^|;)\s*height:\s*([\d.]+)px/.exec(st);
+        e.setAttribute("data-v0", t ? "t" : "m"); e.setAttribute("data-vt", t ? t[1] : (m ? m[1] : "0")); e.setAttribute("data-vh", h ? h[1] : "");
+      }
+      var pr = e.getAttribute("data-v0") === "t" ? "top" : "margin-top";
+      e.style.setProperty(pr, (+e.getAttribute("data-vt") * k) + "px", "important");
+      if (e.getAttribute("data-vh")) e.style.setProperty("height", (+e.getAttribute("data-vh") * k) + "px", "important");
+    });
+  }
+  function growgrid(reset) {
     try {
-      var wv = doc.querySelector("mwl-calendar-week-view") || doc.querySelector("mwl-calendar-day-view"); if (!wv || !window.ng || !window.ng.probe) return;
-      var c = window.ng.probe(wv).componentInstance; if (!c || typeof c.hourSegmentHeight !== "number") return;
-      if (!c.__bds0) c.__bds0 = c.hourSegmentHeight;
-      var z = parseFloat(root.getAttribute("data-bdsz")) || 1, ih = window.innerHeight || root.clientHeight, nat = root.scrollHeight / z, n = doc.querySelectorAll(".cal-time-label-column .cal-hour-segment").length || doc.querySelectorAll(".cal-day-view .cal-hour-segment").length;
-      if (!n || ih < 200 || nat < 100) return;
-      var h = c.hourSegmentHeight, want = Math.max(c.__bds0, Math.min(c.__bds0 * 2.6, Math.floor(h + (ih / z - 8 - nat) / n)));
-      if (Math.abs(want - h) < 2) return;
-      c.hourSegmentHeight = want;
-      var ch = { hourSegmentHeight: { previousValue: h, currentValue: want, firstChange: false }, events: { previousValue: c.events, currentValue: c.events, firstChange: false } };
-      if (c.ngOnChanges) c.ngOnChanges(ch);
-      if (window.ng.applyChanges) window.ng.applyChanges(wv); else if (c.cdr && c.cdr.markForCheck) c.cdr.markForCheck();
-      [].forEach.call(doc.querySelectorAll(".cal-day-view .cal-event-container"), function (e) { e.removeAttribute("data-l0"); e.removeAttribute("data-t0"); e.removeAttribute("data-h0"); });
+      var wk = doc.querySelector(".cal-week-view,.cal-day-view"), seg = doc.querySelector(".cal-hour-segment");
+      if (!wk || !seg) { root.style.removeProperty("--hk"); root.removeAttribute("data-hk"); return; }
+      if (reset) { if (root.hasAttribute("data-hk")) gridK(1); root.removeAttribute("data-hk"); root.style.removeProperty("--hk"); return; }
+      var has = root.hasAttribute("data-hk"), k0 = has ? parseFloat(root.getAttribute("data-hk")) || 1 : 1, base = has ? parseFloat(root.getAttribute("data-sh")) : seg.offsetHeight;
+      if (!base) return;
+      var z = parseFloat(root.getAttribute("data-bdsz")) || 1, ih = window.innerHeight || root.clientHeight, nat = root.scrollHeight / z;
+      var n = doc.querySelectorAll(".cal-time-label-column .cal-hour-segment").length || doc.querySelectorAll(".cal-day-view .cal-hour-segment").length;
+      if (!n || ih < 150 || nat < 100) return;
+      var avail = ih / z - 6, lo = avail < 420 ? 0.42 : 1, k = Math.max(lo, Math.min(2.6, (base * k0 + (avail - nat) / n) / base));
+      k = Math.round(k * 100) / 100;
+      if (Math.abs(k - k0) * base < 1.5) { if (has) gridK(k0, base); return; }
+      gridK(k, base);
     } catch (e) { /* leave eMD's own hour height */ }
   }
   /* close whatever eMD has open on top of the calendar (Legend, Settings...) when another dock button is used */
