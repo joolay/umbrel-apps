@@ -109,3 +109,16 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 .cal-week-view .cal-event,.cal-day-view .cal-event{padding-top:7px!important}
 .bds-note{margin-top:2px!important}
 .bds-phone{display:flex;justify-content:space-between;align-items:baseline;gap:6px}.bds-phone>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}.bds-sx{font-weight:800;flex:none;margin-left:auto}.bds-sx-m{color:#2f6fe0}.bds-sx-f{color:#d6457f}
+
+.cal-time-events .cal-day-columns{position:relative}
+.bds-now{position:absolute;height:0;border-top:2px solid #e5242f;box-shadow:0 0 6px rgba(229,36,47,.55);z-index:6;pointer-events:none}
+.bds-now:before{content:"";position:absolute;left:-1px;top:-5px;width:8px;height:8px;border-radius:50%;background:#e5242f}
+
+/* month view: appointments listed as small lines instead of dots */
+.cal-month-view .cal-cell-row .cal-events{display:none!important}
+.bds-mlist{display:flex;flex-direction:column;gap:2px;padding:0 4px 4px;min-width:0;pointer-events:none}
+.bds-mp{display:block;box-sizing:border-box;font-size:11px;line-height:15px;height:15px;padding:0 6px;border-radius:6px;border-left:3px solid var(--mp,#2a6bab);background:color-mix(in srgb,var(--ms,#c1ddf9) 70%,var(--glass-strong,#fff));color:var(--text,#1b2233);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bds-mp.bds-plain{border-left-color:var(--muted,#6b7488);background:color-mix(in srgb,var(--muted,#6b7488) 22%,var(--glass-strong,#fff))}
+.bds-more{font-size:10px;line-height:13px;color:var(--muted,#6b7488);font-weight:600;padding-left:4px}
+.cal-month-view .cal-cell-top{flex:0 0 auto!important;min-height:0!important}
+.cal-month-view .cal-day-cell{min-height:var(--mh,112px)!important;height:var(--mh,112px)!important}

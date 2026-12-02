@@ -56,7 +56,14 @@
     var age = now.getFullYear() - yr - ((now.getMonth() + 1 < mm || (now.getMonth() + 1 === mm && now.getDate() < dd)) ? 1 : 0);
     return age < 0 || age > 120 ? null : { age: age, sex: +id.slice(6, 10) >= 5000 ? "m" : "f" };
   }
-  function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm;   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
+  var PAT = {};
+  /* the booking carries no ID number: ask BDS for the patient's age and gender (found through the patient record), once per patient */
+  var ASKED = {};
+  function lookup(x) {
+    var u = String(x.pat_refunid).toUpperCase(), q = String(x.patient_lastname || x.patient_name || "").trim(); if (!/^[0-9A-F]{32}$/.test(u) || q.length < 3 || ASKED[u]) return; ASKED[u] = 1;
+    try { fetch("/api/patage?unid=" + u + "&q=" + encodeURIComponent(q), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { if (j && typeof j.age === "number") { PAT[u] = { age: j.age, sex: j.gender === "Male" ? "m" : "f" }; DEMO[String(x.id)] = PAT[u]; soon(); } }).catch(function () { delete ASKED[u]; }); } catch (e) { delete ASKED[u]; }
+  }
+  function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm; else if (x.pat_refunid) { var pu = String(x.pat_refunid).toUpperCase(); if (PAT[pu]) DEMO[String(x.id)] = PAT[pu]; else lookup(x); }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
   try { var fo = window.fetch; window.fetch = function (u) { var r = fo.apply(this, arguments); if (/\/calevents\//.test(String(u && u.url || u))) r.then(function (x) { return x.clone().text(); }).then(function (tx) { keep(tx); soon(); }).catch(function () {}); return r; }; } catch (e) { /* leave as is */ }
   /* quick status buttons on every appointment cell (Present, Cancelled, Not kept): press the matching button inside eMD's own appointment window, which is kept invisible while it happens, so eMD saves it exactly as if it had been opened and clicked */
@@ -105,9 +112,9 @@
     put(box, "bds-ma", h >= 80 ? ma : "", null);
   }
   function notes() {
-    [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view-event"), function (el) {
+    [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view-event,mwl-calendar-day-view-event"), function (el) {   /* the day view draws its events with its own component */
       try {
-        var c = window.ng.probe(el).componentInstance, ev = c.weekEvent && c.weekEvent.event, n = ev && NOTES[String(ev.id)], box = el.querySelector(".cal-event");
+        var c = window.ng.probe(el).componentInstance, ev = (c.weekEvent || c.dayEvent) && (c.weekEvent || c.dayEvent).event, n = ev && NOTES[String(ev.id)], box = el.querySelector(".cal-event");
         if (!box) return; box.classList.toggle("bds-plain", !!ev && !ev.pat_refunid);   /* an event (Lunch, Jumuah...) has no patient; an appointment does */
         if (ev && ev.pat_refunid) qa(box, ev);   /* status buttons only on appointments, not on events like Lunch */
         meta(box, ev);
@@ -145,7 +152,49 @@
     }, 150);
   }
   fit(); window.addEventListener("resize", fit);
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(fix, 60); }
+  /* month view: eMD shows a row of dots per day; BDS lists the day's appointments as small coloured lines (time and name), like the week view cells, with "+n more" */
+  function month() {
+    var mv = doc.querySelector(".cal-month-view");
+    if (mv) {   /* the weeks share the screen height, so every day has room for several lines */
+      var z = parseFloat(root.getAttribute("data-bdsz")) || 1, nr = mv.querySelectorAll(".cal-days .cal-cell-row").length || mv.querySelectorAll(".cal-day-cell").length / 7 || 5, hh = 34;   /* hh: the weekday header row */
+      var avail = ((window.innerHeight || 700) / z) - mv.getBoundingClientRect().top / z - hh - 12, per = Math.max(96, Math.min(190, Math.floor(avail / nr)));
+      if (mv.getAttribute("data-mh") !== String(per)) { mv.setAttribute("data-mh", String(per)); mv.style.setProperty("--mh", per + "px"); }
+    }
+    [].forEach.call(doc.querySelectorAll("mwl-calendar-month-cell"), function (el) {
+      try {
+        var day = window.ng.probe(el).componentInstance.day, evs = (day && day.events || []).slice().sort(function (a, b) { return new Date(a.start) - new Date(b.start); }), cell = el.querySelector(".cal-day-cell") || el;
+        var top = el.querySelector(".cal-cell-top"), old = el.querySelector(".bds-mlist"); if (!top) return;
+        var rows = Math.max(1, Math.floor(((cell.offsetHeight || 100) - (top.offsetHeight || 24) - 6) / 17)), show = evs.length > rows ? Math.max(1, rows - 1) : evs.length;
+        var key = rows + "|" + evs.map(function (e) { return e.id + e.title + e.start + (NOTES[String(e.id)] ? "n" : ""); }).join(",");
+        if (old && old.getAttribute("data-k") === key) return;
+        if (!evs.length) { if (old) old.remove(); return; }
+        if (!old) { old = doc.createElement("div"); old.className = "bds-mlist"; top.insertAdjacentElement("afterend", old); }
+        old.setAttribute("data-k", key); old.textContent = "";
+        evs.slice(0, show).forEach(function (e) {
+          var d = new Date(e.start), t = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2), s = doc.createElement("span"), col = e.color || {};
+          s.className = "bds-mp" + (e.pat_refunid ? "" : " bds-plain"); if (e.pat_refunid && col.primary) { s.style.setProperty("--mp", col.primary); s.style.setProperty("--ms", col.secondary || col.primary); }
+          s.textContent = t + " " + String(e.title || "").replace(/\s+/g, " ").trim() + (NOTES[String(e.id)] ? " \u270E" : ""); s.title = s.textContent; old.appendChild(s);
+        });
+        if (evs.length > show) { var m = doc.createElement("span"); m.className = "bds-more"; m.textContent = "+" + (evs.length - show) + " more"; old.appendChild(m); }
+      } catch (e) { /* leave this day as eMD draws it */ }
+    });
+  }
+  /* red line across the calendar at the current time (week and day views; only while today is shown) */
+  function nowline() {
+    var cols = doc.querySelector(".cal-time-events .cal-day-columns") || doc.querySelector(".cal-day-view .cal-hour-rows"), old = doc.querySelector(".bds-now");
+    var lab = doc.querySelectorAll(cols && cols.classList.contains("cal-hour-rows") ? ".cal-day-view .cal-hour-rows .cal-hour" : ".cal-time-label-column .cal-hour"), first = lab[0] && /^(\d+)\s*(AM|PM)?/i.exec(lab[0].textContent.trim());
+    if (!cols || !first || !lab.length) { if (old) old.remove(); return; }
+    var h0 = +first[1] % 12 + (/pm/i.test(first[2] || "") || (!first[2] && +first[1] === 12) ? 12 : 0), n = new Date(), m = n.getHours() * 60 + n.getMinutes(), p = (m - h0 * 60) / (lab.length * 60);
+    var cs = cols.querySelectorAll(".cal-day-column"), ti = -1, i, today = n.toDateString();
+    var hd = doc.querySelectorAll(".cal-day-headers .cal-header"); for (i = 0; i < hd.length; i++) if (hd[i].classList.contains("cal-today")) ti = i;
+    var dv = doc.querySelector("mwl-calendar-day-view"), vd = null; try { vd = dv && window.ng.probe(dv).componentInstance.viewDate; } catch (e) { /* unknown */ }
+    if (p < 0 || p > 1 || (hd.length > 1 && ti < 0) || (cols.classList.contains("cal-hour-rows") && vd && new Date(vd).toDateString() !== today)) { if (old) old.remove(); return; }
+    if (!old) { old = doc.createElement("div"); old.className = "bds-now"; cols.appendChild(old); }
+    old.style.top = (p * 100) + "%";
+    old.style.left = "0"; old.style.width = "100%";
+  }
+  setInterval(nowline, 30000);
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };

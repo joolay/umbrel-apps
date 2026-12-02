@@ -9,6 +9,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
+const AGE = new Map();
 const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
 
 const calProxy = require("./calproxy")({ config: () => cal.config() });
@@ -161,6 +162,13 @@ async function api(req, res, p, user, url) {
   if (p === "/api/prefs" && m === "PUT") {
     const b = await J(), next = { ...(user.prefs || {}) }; for (const [k, t] of Object.entries(PREF_KEYS)) if (k in b && (typeof t === "function" ? t(b[k]) : t.includes(b[k]))) next[k] = b[k];
     accounts.setPrefs(user.id, next); return send(res, 200, { ok: true, prefs: next });
+  }
+  if (p === "/api/patage" && m === "GET") {    // age and gender for a calendar appointment whose booking carries no ID number: found through the patient record (cached)
+    need(user, "search"); const unid = String(url.searchParams.get("unid") || "").toUpperCase(), q = String(url.searchParams.get("q") || "").trim().slice(0, 60);
+    if (!/^[0-9A-F]{32}$/.test(unid)) return send(res, 400, { code: "bad_id", message: "That is not a valid eMD record ID." });
+    const hit = AGE.get(unid); if (hit && Date.now() - hit.t < 6 * 3600e3) return send(res, 200, hit.v);
+    let v = {}; try { const row = (await emd.search(q)).find(r => String(r.unid).toUpperCase() === unid); v = (row && idInfo(row.id)) || {}; if (!row) return send(res, 200, {}); } catch (e) { return send(res, 200, {}); }
+    AGE.set(unid, { t: Date.now(), v }); if (AGE.size > 2000) AGE.clear(); return send(res, 200, v);
   }
   if (p === "/api/search" && m === "GET") {
     need(user, "search"); const q = url.searchParams.get("q") || "", rows = await emd.search(q); remember(rows); audit(user, "search");
