@@ -33,8 +33,8 @@ app-onlinebookings{display:block;background:var(--glass,rgba(255,255,255,.58));b
 html.bds-nobk .bds-ob-col{display:none!important}
 html.bds-nobk .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;width:100%!important}
 /* notes shown inside each appointment block */
-.bds-note{color:var(--text,#1b2233)!important;font-size:11px;line-height:1.25;font-style:italic;opacity:.8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.cal-week-view .cal-event:has(.bds-note){overflow:hidden}
+.bds-note{color:var(--text,#1b2233)!important;font-size:13px;line-height:1.25;font-style:italic;opacity:.8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+
 /* the Day / Week / Month switch lives in the BDS dock */
 .bds-vsw{display:none!important}
 
@@ -42,3 +42,70 @@ html.bds-nobk .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;widt
 body{padding-left:12px!important;padding-right:12px!important;box-sizing:border-box}
 /* the round buttons at the bottom (new event, walk-ins, theatre list, bulk reschedule): hidden here; BDS offers the last three in a dock if switched on in Settings */
 .fixed-action-btn{display:none!important}
+
+.cal-event,.cal-event mwl-calendar-event-title,.cal-event mwl-calendar-event-title *{font-size:15px!important;line-height:1.25!important}
+html .bds-top{display:none!important}
+/* glass appointments: eMD's colour stays (it carries meaning), with a frosted sheen, light edge and soft depth */
+.cal-week-view .cal-event,.cal-day-view .cal-event,.cal-month-view .cal-event{background-image:linear-gradient(160deg,rgba(255,255,255,.42),rgba(255,255,255,.04) 55%)!important;border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;box-shadow:0 4px 14px rgba(31,42,68,.14),inset 0 1px 0 rgba(255,255,255,.6)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--text,#1b2233)!important}
+.cal-week-view .cal-day-headers{border-bottom:1px solid var(--glass-line,rgba(255,255,255,.65))!important;background:var(--glass-strong,rgba(255,255,255,.78))!important;border-radius:var(--r,18px) var(--r,18px) 0 0}
+.cal-week-view .cal-day-headers .cal-header.cal-today{box-shadow:inset 0 -3px 0 var(--accent,#3b6df0)}
+.cal-week-view .cal-hour-segment{border-color:color-mix(in srgb,var(--line,#e1e5ee) 70%,transparent)!important}
+.cal-week-view .cal-time-label-column{background:var(--glass-strong,rgba(255,255,255,.78))!important;border-radius:0 0 0 var(--r,18px)}
+.cal-week-view .cal-current-time-marker{box-shadow:0 0 8px var(--accent,#3b6df0)}
+.cal-month-view .cal-day-cell{border-color:var(--glass-line,rgba(255,255,255,.65))!important}
+html .bds-wrap{height:auto!important;min-height:0!important}
+/* appointment cell: roomy padding, text wraps instead of being cut, icons sit on the top-right border in a round white badge */
+.cal-week-view .cal-event,.cal-day-view .cal-event{position:relative;box-sizing:border-box;padding:9px 12px 8px!important;overflow:visible!important;clip-path:inset(-16px -16px -16px -16px)}
+.cal-week-view .cal-event mwl-calendar-event-title,.cal-day-view .cal-event mwl-calendar-event-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.cal-week-view .cal-event mwl-calendar-event-title .cal-event-title,.cal-day-view .cal-event mwl-calendar-event-title .cal-event-title{white-space:nowrap}
+.cal-week-view .cal-event mwl-calendar-event-actions,.cal-day-view .cal-event mwl-calendar-event-actions{position:absolute;top:-11px;right:10px;z-index:4;display:block}
+.cal-week-view .cal-event .cal-event-actions,.cal-day-view .cal-event .cal-event-actions{display:flex;gap:3px}
+.cal-week-view .cal-event .cal-event-action,.cal-day-view .cal-event .cal-event-action{display:flex;align-items:center;justify-content:center;width:26px;height:26px;margin:0!important;padding:0;border-radius:50%;background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35)}
+.cal-week-view .cal-event img.icons,.cal-day-view .cal-event img.icons{width:16px;height:16px;object-fit:contain;margin:0}
+html body{padding-left:6px!important;padding-right:10px!important;box-sizing:border-box}
+/* eMD's wrapper clipped 15px off each side of the grid (bootstrap row margins): the Saturday cell and its icon were cut off */
+html .bds-wrap{overflow:visible!important}
+html .bds-wrap>.row{margin-left:0!important;margin-right:0!important}
+html .bds-wrap>.row>[class*=col-]{padding-left:0!important;padding-right:0!important}
+/* day names, dates and times match the appointment text size */
+.cal-week-view .cal-day-headers .cal-header,.cal-week-view .cal-day-headers .cal-header b,.cal-week-view .cal-day-headers .cal-header span,.cal-day-view .cal-day-headers .cal-header,.cal-week-view .cal-time-label-column,.cal-week-view .cal-time-label-column .cal-time,.cal-week-view .cal-time-label-column .cal-hour,.cal-day-view .cal-time-label-column,.cal-day-view .cal-time-label-column .cal-time{font-size:15px!important;line-height:1.25!important}
+.cal-week-view .cal-day-headers .cal-header b{font-weight:700}
+/* pop-ups (appointment detail etc.) under the page zoom: the dimmed backdrop covers the whole screen and the form shows in full, without its own scrollbar */
+html .modal,html .modal-backdrop{width:calc(100vw / var(--bdsz,1))!important;height:calc(100vh / var(--bdsz,1))!important}
+html .modal{overflow-y:auto!important}
+html .modal-dialog,html .modal-content{max-height:none!important;height:auto!important}
+html .modal-body{max-height:none!important;height:auto!important;overflow:visible!important}
+/* glass pop-ups: frosted panel over a softly blurred, lightly dimmed page */
+html .modal-backdrop{background:rgba(20,28,48,.28)!important;opacity:1!important;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+html .modal-content{background:var(--glass-strong,rgba(255,255,255,.78))!important;-webkit-backdrop-filter:blur(22px) saturate(1.3);backdrop-filter:blur(22px) saturate(1.3);border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;border-radius:var(--r,18px)!important;box-shadow:0 18px 50px rgba(20,28,48,.35),inset 0 1px 0 rgba(255,255,255,.6)!important;overflow:hidden}
+html .modal-content .modal-header{padding:14px 20px!important;border-bottom:1px solid var(--glass-line,rgba(255,255,255,.65))!important;background:linear-gradient(180deg,rgba(255,255,255,.35),transparent)!important}
+html .modal-content .modal-title,html .modal-content .modal-header h4,html .modal-content .modal-header h5{font-weight:700;font-size:20px!important}
+html .modal-content .modal-body{padding:16px 20px!important;color:var(--text,#1b2233)!important}
+html .modal-content .modal-footer{border-top:1px solid var(--glass-line,rgba(255,255,255,.65))!important;padding:12px 20px!important}
+html .modal-content .form-control,html .modal-content select,html .modal-content input:not([type=checkbox]):not([type=radio]),html .modal-content textarea,html .modal-content .md-form input,html .modal-content .md-form textarea{background:color-mix(in srgb,var(--chip,#eef1f8) 70%,transparent)!important;border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;border-radius:var(--r-sm,12px)!important;padding:8px 12px!important;color:var(--text,#1b2233)!important;box-shadow:inset 0 1px 2px rgba(31,42,68,.08)!important}
+html .modal-content label,html .modal-content .md-form label{color:var(--muted,#6b7488)!important}
+html .modal-content .btn{background-color:var(--glass-strong,rgba(255,255,255,.78))!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-radius:var(--r-pill,999px)!important;box-shadow:0 2px 8px rgba(31,42,68,.14),inset 0 1px 0 rgba(255,255,255,.7)!important;font-weight:700}
+html .modal-content .btn-success,html .modal-content .btn.green,html .modal-content .btn-primary.green{background:linear-gradient(135deg,#34c26b,#1f9d55)!important;color:#fff!important;border-color:transparent!important}
+html .modal-content .btn-danger,html .modal-content .btn.red{background:linear-gradient(135deg,#ec5b5b,#cf3b3b)!important;color:#fff!important;border-color:transparent!important}
+html .modal-content .btn-floating{background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))!important;color:var(--accent-t,#fff)!important}
+html .modal-content .close{opacity:.7}
+html .bds-off{display:none!important}
+/* events (no patient: Lunch, Jumuah...) are grey and frosted; appointments keep eMD's colours */
+.cal-week-view .cal-event.bds-plain{background-color:color-mix(in srgb,var(--muted,#6b7488) 26%,var(--glass-strong,rgba(255,255,255,.78)))!important}
+/* quick status buttons on each appointment: glass icon buttons on the bottom border */
+.cal-week-view .cal-event .bds-qa,.cal-day-view .cal-event .bds-qa{position:absolute;right:10px;bottom:-11px;z-index:4;display:flex;gap:4px}
+.bds-q{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:50%;border:1px solid var(--glass-line,rgba(255,255,255,.65));background:var(--glass-strong,rgba(255,255,255,.78));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 2px 8px rgba(31,42,68,.28),inset 0 1px 0 rgba(255,255,255,.8);cursor:pointer}
+.bds-q:hover{transform:scale(1.12)}
+.bds-q-present{color:#1f9d55}.bds-q-cancelled{color:#d98a00}.bds-q-notkept{color:#d64545}
+html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer-events:none!important}
+.cal-month-view .bds-qa{display:none}
+/* status buttons only appear when the pointer is over the appointment (touch screens have no hover, so they stay visible there) */
+@media (hover:hover){.cal-week-view .cal-event .bds-qa,.cal-day-view .cal-event .bds-qa{opacity:0;pointer-events:none;transition:opacity .15s}
+.cal-week-view .cal-event:hover .bds-qa,.cal-day-view .cal-event:hover .bds-qa,.cal-event .bds-qa:focus-within{opacity:1;pointer-events:auto}}
+/* no hover card: the phone number, medical aid and notes are in the cell itself */
+.cal-tooltip,mwl-calendar-tooltip-window{display:none!important}
+.bds-phone,.bds-ma{font-size:12px;line-height:1.2;color:var(--muted,#6b7488)!important;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;font-variant-numeric:tabular-nums}
+.bds-phone{font-weight:600;color:var(--text,#1b2233)!important;opacity:.75}
+.cal-week-view .cal-event,.cal-day-view .cal-event{padding-top:7px!important}
+.bds-note{margin-top:2px!important}
+.bds-sx{font-weight:800;margin-right:2px}.bds-sx-m{color:#2f6fe0}.bds-sx-f{color:#d6457f}
