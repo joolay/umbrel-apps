@@ -223,6 +223,14 @@
   function gridK(k, base) {
     if (base) { root.setAttribute("data-sh", String(base)); root.style.setProperty("--bds-seg", base + "px"); }
     root.style.setProperty("--hk", String(k)); root.setAttribute("data-hk", String(k));
+    /* set straight on the elements (inline, important): the readout on the phone showed the stylesheet rule for the row height was not taking effect, so the events were stretched but the rows were not */
+    [].forEach.call(doc.querySelectorAll(".cal-week-view .cal-hour-segment,.cal-day-view .cal-hour-segment"), function (g) {
+      var b = parseFloat(root.getAttribute("data-sh")) || base || 30;
+      g.style.setProperty("height", (b * k) + "px", "important"); g.style.setProperty("min-height", "0", "important"); g.style.setProperty("box-sizing", "border-box", "important");
+    });
+    [].forEach.call(doc.querySelectorAll(".cal-week-view,.cal-day-view,.cal-week-view .cal-time-events,.cal-day-view .cal-hour-rows"), function (g) {
+      g.style.setProperty("height", "auto", "important"); g.style.setProperty("max-height", "none", "important");
+    });
     [].forEach.call(doc.querySelectorAll(".cal-week-view .cal-event-container,.cal-day-view .cal-event-container"), function (e) {
       if (!e.hasAttribute("data-v0")) {
         var st = e.getAttribute("style") || "", t = /(?:^|;)\s*top:\s*(-?[\d.]+)px/.exec(st), m = /margin-top:\s*(-?[\d.]+)px/.exec(st), h = /(?:^|;)\s*height:\s*([\d.]+)px/.exec(st);
@@ -238,10 +246,10 @@
     try {
       var d = doc.getElementById("bds-dbg"), z = parseFloat(root.getAttribute("data-bdsz")) || 1;
       if (!d) { d = doc.createElement("div"); d.id = "bds-dbg"; (doc.body || root).appendChild(d); }
-      d.style.cssText = "position:fixed;left:6px;right:6px;bottom:6px;z-index:99999;background:rgba(255,255,255,.95);color:#000;font:" + (13 / z) + "px/1.25 monospace;padding:" + (6 / z) + "px;border-radius:" + (8 / z) + "px;white-space:pre-wrap;word-break:break-all;pointer-events:none";
+      d.style.cssText = "position:fixed;left:6px;right:6px;bottom:6px;z-index:99999;background:rgba(255,255,255,.95);color:#000;font:" + (10 / z) + "px/1.2 monospace;padding:" + (6 / z) + "px;border-radius:" + (8 / z) + "px;white-space:pre-wrap;word-break:break-all;pointer-events:none";
       var ch = [], el = wk, cs;
-      for (var i = 0; el && el !== doc.documentElement && i < 9; i++, el = el.parentElement) { cs = window.getComputedStyle(el); ch.push((el.tagName || "").toLowerCase() + "." + String(el.className && el.className.baseVal === undefined ? el.className : "").split(" ")[0] + " h" + Math.round(el.clientHeight) + "/" + Math.round(el.scrollHeight) + " ov:" + cs.overflowY + " mh:" + cs.maxHeight + " ht:" + cs.height); }
-      d.textContent = "v0.11.14 gg#" + (ggdbg.n = (ggdbg.n || 0) + 1) + " " + msg + "\ninner " + window.innerWidth + "x" + window.innerHeight + " html h" + root.clientHeight + "/" + root.scrollHeight + " zoom:" + root.style.zoom + "\n" + ch.join("\n");
+      for (var i = 0; el && el !== doc.documentElement && i < 3; i++, el = el.parentElement) { cs = window.getComputedStyle(el); ch.push((el.tagName || "").toLowerCase() + "." + String(el.className && el.className.baseVal === undefined ? el.className : "").split(" ")[0] + " h" + Math.round(el.clientHeight) + "/" + Math.round(el.scrollHeight) + " ov:" + cs.overflowY + " mh:" + cs.maxHeight + " ht:" + cs.height); }
+      d.textContent = "v0.11.15 gg#" + (ggdbg.n = (ggdbg.n || 0) + 1) + " " + msg + "\ninner " + window.innerWidth + "x" + window.innerHeight + " html h" + root.clientHeight + "/" + root.scrollHeight + " zoom:" + root.style.zoom + "\n" + ch.join("\n");
     } catch (e) { /* the readout must never break the calendar */ }
   }
   function growgrid(reset) {
