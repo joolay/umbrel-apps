@@ -70,3 +70,8 @@ html .bds-wrap>.row>[class*=col-]{padding-left:0!important;padding-right:0!impor
 /* day names, dates and times match the appointment text size */
 .cal-week-view .cal-day-headers .cal-header,.cal-week-view .cal-day-headers .cal-header b,.cal-week-view .cal-day-headers .cal-header span,.cal-day-view .cal-day-headers .cal-header,.cal-week-view .cal-time-label-column,.cal-week-view .cal-time-label-column .cal-time,.cal-week-view .cal-time-label-column .cal-hour,.cal-day-view .cal-time-label-column,.cal-day-view .cal-time-label-column .cal-time{font-size:18px!important;line-height:1.25!important}
 .cal-week-view .cal-day-headers .cal-header b{font-weight:700}
+/* pop-ups (appointment detail etc.) under the page zoom: the dimmed backdrop covers the whole screen and the form shows in full, without its own scrollbar */
+html .modal,html .modal-backdrop{width:calc(100vw / var(--bdsz,1))!important;height:calc(100vh / var(--bdsz,1))!important}
+html .modal{overflow-y:auto!important}
+html .modal-dialog,html .modal-content{max-height:none!important;height:auto!important}
+html .modal-body{max-height:none!important;height:auto!important;overflow:visible!important}
