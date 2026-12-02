@@ -138,3 +138,6 @@ html[data-hk] .cal-week-view .cal-hour-segment,html[data-hk] .cal-day-view .cal-
 
 /* the week / day box must be as tall as its rows: when the rows are stretched to the screen, nothing may cut them off at the old height (this was the dead space under a grid whose lower hours were clipped) */
 html[data-hk] .cal-week-view,html[data-hk] .cal-day-view,html[data-hk] .cal-week-view .cal-time-events,html[data-hk] .cal-day-view .cal-hour-rows{height:auto!important;max-height:none!important}
+
+/* phone held upright: the calendar is sized to the screen, so the page itself never scrolls or bounces (the week and month grids still swipe sideways inside their own box) */
+@media (max-width:700px) and (orientation:portrait){html,body{overflow-y:hidden!important;overscroll-behavior:none!important}}
