@@ -127,3 +127,9 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 
 /* hour rows follow --hk (set by growgrid so the grid fills the screen height) */
 html[data-hk] .cal-week-view .cal-hour-segment,html[data-hk] .cal-day-view .cal-hour-segment{height:calc(var(--bds-seg,30px)*var(--hk,1))!important;min-height:0!important;box-sizing:border-box}
+/* phone held upright: the week view shows about 3 days across; swipe sideways for the rest (the hour column stays put) */
+@media (max-width:700px) and (orientation:portrait){
+.cal-week-view{overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none;overscroll-behavior-x:contain}.cal-week-view::-webkit-scrollbar{display:none}
+.cal-week-view .cal-day-headers,.cal-week-view .cal-time-events,.cal-week-view .cal-all-day-events{min-width:200%!important}
+.cal-week-view .cal-time-label-column{position:sticky;left:0;z-index:6}
+}
