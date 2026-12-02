@@ -239,16 +239,14 @@
       if (!wk || !seg) { root.style.removeProperty("--hk"); root.removeAttribute("data-hk"); return; }
       if (reset) { if (root.hasAttribute("data-hk")) gridK(1); root.removeAttribute("data-hk"); root.style.removeProperty("--hk"); return; }
       var has = root.hasAttribute("data-hk"), k0 = has ? parseFloat(root.getAttribute("data-hk")) || 1 : 1;
-      var ih = window.innerHeight || root.clientHeight;
-      var base = has ? parseFloat(root.getAttribute("data-sh")) : seg.offsetHeight;   /* an hour row in the page's own CSS pixels (offsetHeight ignores the page zoom) */
+      var z = parseFloat(root.getAttribute("data-bdsz")) || 1, ih = window.innerHeight || root.clientHeight;
+      var base = has ? parseFloat(root.getAttribute("data-sh")) : seg.getBoundingClientRect().height / z;   /* an hour row, in the page's own (unzoomed) pixels */
       var n = doc.querySelectorAll(".cal-time-label-column .cal-hour-segment").length || doc.querySelectorAll(".cal-day-view .cal-hour-segment").length;
       if (!base || !n || ih < 150) return;
-      /* Measure the free room and the row height in the SAME units (getBoundingClientRect of a probe fixed to the bottom edge, the grid and one row), so the page zoom cancels out
-         whichever way the browser reports it. Before: the room was divided by the zoom by hand, which left the grid short of the bottom on a phone held upright. */
-      var pr = doc.getElementById("bds-probe"); if (!pr) { pr = doc.createElement("div"); pr.id = "bds-probe"; pr.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:0;visibility:hidden;pointer-events:none"; (doc.body || root).appendChild(pr); }
-      var segH = seg.getBoundingClientRect().height, room = (pr.getBoundingClientRect().bottom - 10) - wk.getBoundingClientRect().bottom;
-      if (!(segH > 0)) return;
-      var lo = ih < 520 ? 0.4 : 1, k = Math.max(lo, Math.min(2.8, k0 * (segH + room / n) / segH));
+      /* Same fixed sum the month view uses (and it works there): the room from the top of the hour rows to the bottom of the screen, shared equally between the rows.
+         The top of the rows does not move when the rows grow, so there is nothing to chase: no measuring of where the grid ends, no repeating. */
+      var body = doc.querySelector(".cal-week-view .cal-time-events,.cal-day-view .cal-hour-rows") || wk, top = body.getBoundingClientRect().top;
+      var avail = ih / z - top / z - 12, lo = ih < 520 ? 0.4 : 1, k = Math.max(lo, Math.min(4, (avail / n) / base));
       k = Math.round(k * 100) / 100;
       if (Math.abs(k - k0) * base < 1.5) { if (has) gridK(k0, base); return; }
       gridK(k, base);
