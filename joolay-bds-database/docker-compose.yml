@@ -10,7 +10,7 @@ services:
       PROXY_AUTH_ADD: "false"
 
   web:
-    image: ghcr.io/joolay/bds-database:0.11.0
+    image: ghcr.io/joolay/bds-database:0.11.1
     restart: on-failure
     stop_grace_period: 10s
     # Host port 3932 gives it the LAN / Tailscale-address routes like the other apps.
