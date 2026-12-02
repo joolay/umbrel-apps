@@ -51,11 +51,34 @@
   function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
   try { var fo = window.fetch; window.fetch = function (u) { var r = fo.apply(this, arguments); if (/\/calevents\//.test(String(u && u.url || u))) r.then(function (x) { return x.clone().text(); }).then(function (tx) { keep(tx); soon(); }).catch(function () {}); return r; }; } catch (e) { /* leave as is */ }
+  /* quick status buttons on every appointment cell (Present, Cancelled, Not kept): press the matching button inside eMD's own appointment window, which is kept invisible while it happens, so eMD saves it exactly as if it had been opened and clicked */
+  var QA = [["present", "Present", /^present/i, '<path d="M5 12.500l4.500 4.500L19 7.500"/>'], ["cancelled", "Cancelled", /^cancelled/i, '<path d="M6 6l12 12M18 6L6 18"/>'], ["notkept", "Not kept", /^not kept$/i, '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>']];
+  function qa(box, ev) {
+    if (box.querySelector(".bds-qa")) return;
+    var w = doc.createElement("div"); w.className = "bds-qa";
+    w.innerHTML = QA.map(function (q) { return '<button type="button" class="bds-q bds-q-' + q[0] + '" data-q="' + q[0] + '" title="' + q[1] + '" aria-label="' + q[1] + '"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + q[3] + "</svg></button>"; }).join("");
+    box.appendChild(w);
+  }
+  var busy = false;
+  function quick(k, box) {
+    if (busy) return; var q = QA.filter(function (x) { return x[0] === k; })[0], tgt = box.querySelector(".cal-event-title") || box; if (!q) return;
+    busy = true; root.classList.add("bds-quick");
+    var done = function () { busy = false; root.classList.remove("bds-quick"); }, n = 0;
+    tgt.click();
+    (function wait() {
+      var m = doc.querySelector("app-event-detail"), b = m && [].slice.call(m.querySelectorAll("button")).filter(function (x) { return q[2].test(x.textContent.trim()); })[0];
+      if (b) { b.click(); var t = 0; (function gone() { if (!doc.querySelector("app-event-detail") || ++t > 15) { if (doc.querySelector("app-event-detail")) { var c = doc.querySelector(".modal .close"); if (c) c.click(); } return done(); } setTimeout(gone, 200); })(); return; }
+      if (++n > 20) { var c2 = doc.querySelector(".modal .close"); if (c2) c2.click(); return done(); }
+      setTimeout(wait, 150);
+    })();
+  }
+  doc.addEventListener("click", function (e) { var b = e.target && e.target.closest && e.target.closest(".bds-q"); if (!b) return; e.stopPropagation(); e.preventDefault(); quick(b.getAttribute("data-q"), b.closest(".cal-event")); }, true);
   function notes() {
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view-event"), function (el) {
       try {
         var c = window.ng.probe(el).componentInstance, ev = c.weekEvent && c.weekEvent.event, n = ev && NOTES[String(ev.id)], box = el.querySelector(".cal-event");
         if (!box) return; box.classList.toggle("bds-plain", !!ev && !ev.pat_refunid);   /* an event (Lunch, Jumuah...) has no patient; an appointment does */
+        if (ev && ev.pat_refunid) qa(box, ev);   /* status buttons only on appointments, not on events like Lunch */
         var old = box.querySelector(".bds-note");
         if (!n) { if (old) old.remove(); return; }
         if (old) { if (old.textContent !== n) old.textContent = n; return; }
