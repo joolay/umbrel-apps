@@ -62,7 +62,13 @@
   function zset(z) { if (root.getAttribute("data-bdsz") !== String(z)) { root.setAttribute("data-bdsz", String(z)); root.style.zoom = z === 1 ? "" : String(z); } }
   function fit() {   // eMD's week grid needs about 1240px: below that shrink the page; then if anything still sticks out on the right, shrink by exactly that much
     var w = window.innerWidth || root.clientWidth, z = w < 1240 ? Math.max(0.5, w / 1240) : 1; zset(z);
-    setTimeout(function () { var sw = root.scrollWidth, cw = root.clientWidth; if (sw > cw + 1) zset(Math.max(0.5, Math.round(z * cw / sw * 1000) / 1000)); }, 120);
+    setTimeout(function () {
+      var cz = parseFloat(root.getAttribute("data-bdsz")) || 1, sw = root.scrollWidth, cw = root.clientWidth, ih = window.innerHeight || root.clientHeight;
+      if (sw > cw + 1) cz = Math.max(0.5, Math.round(cz * cw / sw * 1000) / 1000);
+      var nat = root.scrollHeight / (parseFloat(root.getAttribute("data-bdsz")) || 1);   // height at 100%: shrink so the whole day fits the screen, no scrolling
+      if (nat > 0 && ih > 200) cz = Math.min(cz, Math.max(0.5, Math.floor(ih / nat * 1000) / 1000));
+      zset(cz);
+    }, 150);
   }
   fit(); window.addEventListener("resize", fit);
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(fix, 60); }
