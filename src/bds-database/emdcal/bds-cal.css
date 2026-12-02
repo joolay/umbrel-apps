@@ -33,8 +33,8 @@ app-onlinebookings{display:block;background:var(--glass,rgba(255,255,255,.58));b
 html.bds-nobk .bds-ob-col{display:none!important}
 html.bds-nobk .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;width:100%!important}
 /* notes shown inside each appointment block */
-.bds-note{color:var(--text,#1b2233)!important;font-size:16px;line-height:1.25;font-style:italic;opacity:.8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.cal-week-view .cal-event:has(.bds-note){overflow:hidden}
+.bds-note{color:var(--text,#1b2233)!important;font-size:16px;line-height:1.25;font-style:italic;opacity:.8;margin-top:3px;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+
 /* the Day / Week / Month switch lives in the BDS dock */
 .bds-vsw{display:none!important}
 
@@ -54,3 +54,12 @@ html .bds-top{display:none!important}
 .cal-week-view .cal-current-time-marker{box-shadow:0 0 8px var(--accent,#3b6df0)}
 .cal-month-view .cal-day-cell{border-color:var(--glass-line,rgba(255,255,255,.65))!important}
 html .bds-wrap{height:auto!important;min-height:0!important}
+/* appointment cell: roomy padding, text wraps instead of being cut, icons sit on the top-right border in a round white badge */
+.cal-week-view .cal-event,.cal-day-view .cal-event{position:relative;box-sizing:border-box;padding:9px 12px 8px!important;overflow:visible!important;clip-path:inset(-16px -16px 0 -16px)}
+.cal-week-view .cal-event mwl-calendar-event-title,.cal-day-view .cal-event mwl-calendar-event-title{display:block;white-space:normal;overflow-wrap:anywhere;font-weight:600}
+.cal-week-view .cal-event mwl-calendar-event-title .cal-event-title,.cal-day-view .cal-event mwl-calendar-event-title .cal-event-title{white-space:normal}
+.cal-week-view .cal-event mwl-calendar-event-actions,.cal-day-view .cal-event mwl-calendar-event-actions{position:absolute;top:-11px;right:10px;z-index:4;display:block}
+.cal-week-view .cal-event .cal-event-actions,.cal-day-view .cal-event .cal-event-actions{display:flex;gap:3px}
+.cal-week-view .cal-event .cal-event-action,.cal-day-view .cal-event .cal-event-action{display:flex;align-items:center;justify-content:center;width:26px;height:26px;margin:0!important;padding:0;border-radius:50%;background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35)}
+.cal-week-view .cal-event img.icons,.cal-day-view .cal-event img.icons{width:16px;height:16px;object-fit:contain;margin:0}
+html body{padding-left:6px!important;padding-right:10px!important;box-sizing:border-box}
