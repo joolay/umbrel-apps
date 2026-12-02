@@ -122,3 +122,5 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 .bds-more{font-size:10px;line-height:13px;color:var(--muted,#6b7488);font-weight:600;padding-left:4px}
 .cal-month-view .cal-cell-top{flex:0 0 auto!important;min-height:0!important}
 .cal-month-view .cal-day-cell{min-height:var(--mh,112px)!important;height:var(--mh,112px)!important}
+/* phone: the week view's cells are too small for the quick Present / Cancelled / Not kept buttons */
+@media (max-width:700px),(max-height:520px){.cal-week-view .cal-event .bds-qa{display:none!important}}

@@ -77,7 +77,7 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 #docks.bottom{display:flex;gap:12px;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:0 8px calc(8px + env(safe-area-inset-bottom,0px));pointer-events:none}#docks.bottom .vdock{pointer-events:auto}
 #docks.bottom.at-top{bottom:auto;top:calc(var(--dock-h,56px) + 4px);padding:8px 8px 0}#docks.at-top .vdock{border-radius:18px}
 @media(pointer:coarse) and (orientation:landscape) and (max-height:520px){
-.vdock:not(.bottom){padding-left:calc(6px + env(safe-area-inset-left,0px));padding-right:calc(6px + env(safe-area-inset-right,0px))}
+.vdock:not(.bottom){padding-left:calc(6px + env(safe-area-inset-left,0px));padding-right:6px}
 .vdock:not(.bottom) button{width:46px;height:46px;flex-basis:46px}.vdock:not(.bottom) button svg{height:min(28px,62%)}
 .vdock.right:not(.bottom){padding-right:calc(6px + env(safe-area-inset-right,0px));padding-left:6px}
 body.dp-left .wrap{padding-left:calc(66px + env(safe-area-inset-left,0px))}body.dp-left .lpwrap{left:calc(66px + env(safe-area-inset-left,0px))}
@@ -88,7 +88,15 @@ body.dk-opp.dp-left .wrap{padding-right:66px}body.dk-opp.dp-right .wrap{padding-
 .docpop{position:fixed;z-index:60;min-width:200px;max-width:70vw;padding:8px;border-radius:var(--r,18px);background:var(--glass-strong,rgba(255,255,255,.78));border:1px solid var(--glass-line,rgba(255,255,255,.65));box-shadow:var(--shadow);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}.docpop button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:var(--r-sm,12px);background:transparent;color:var(--text);font:inherit;cursor:pointer}.docpop button.on{background:color-mix(in srgb,var(--accent) 18%,transparent);font-weight:700}.docpop p{margin:6px 10px;color:var(--muted)}body.dp-top .wrap{margin-top:64px}body.dp-top .lpwrap{top:calc(var(--dock-h,64px) + 64px)}body.dp-top.dp-bottom .lpwrap{bottom:12px}body.dp-top.cal-emb .wrap{padding-bottom:12px}body.dp-top.cal-emb .ecal{height:calc(100dvh - var(--dock-h,64px) - 84px)}
 #docks.bottom .vdock{position:static;flex:0 1 auto;min-width:0;border:1px solid var(--glass-line);border-radius:18px;padding:6px;gap:4px;width:auto}
 
-#docks.bottom .vdock button{flex:0 1 44px;min-width:0;max-width:44px;width:auto;height:auto;aspect-ratio:1}#docks.bottom .vdock button svg{width:55%;height:auto;max-width:24px}
+#docks.bottom .vdock button{flex:0 1 56px;min-width:0;max-width:56px;width:auto;height:auto;aspect-ratio:1}#docks.bottom .vdock button svg{width:58%;height:auto;max-width:32px}
+/* a dock along the bottom is snapped to the screen edge: no gap at the left or bottom, the safe area (home bar, notch) is padding inside the dock */
+#docks.bottom:not(.at-top){padding:0}
+#docks.bottom:not(.at-top) .vdock{border-bottom:0;border-radius:18px 18px 0 0;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+#docks.bottom:not(.at-top) .vdock:first-child{border-left:0;border-radius:0 18px 0 0;padding-left:calc(6px + env(safe-area-inset-left,0px))}
+#docks.bottom.at-top{padding:0}
+#docks.bottom.at-top .vdock{border-top:0;border-radius:0 0 18px 18px}
+#docks.bottom.at-top .vdock:first-child{border-left:0;border-radius:0 0 18px 0;padding-left:calc(6px + env(safe-area-inset-left,0px))}
+
 .vx{border:1px solid var(--glass-line);border-radius:14px;background:var(--glass);margin:0 0 8px}.vx>.vs{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:10px 12px;cursor:pointer}.vx .chev{display:inline-block;transition:transform .15s;color:var(--muted);margin-right:6px}.vx.open .chev{transform:rotate(90deg)}.vx .in{display:none;padding:0 12px 10px}.vx.open .in{display:block}
 .vr{display:grid;grid-template-columns:46px minmax(0,1fr) 36px 26px 76px;gap:2px 8px;align-items:baseline;padding:5px 0;border-top:1px solid var(--glass-line)}.vr.h{border-top:0;font-size:.68rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:2px 0}.vr .c{text-align:center}.vr .tn{text-align:center;font-weight:700}.vr .cd{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.85rem}.vr .dx{color:var(--accent)}.vr .am{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}.vsub{font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:8px 0 2px}.vtot{display:flex;justify-content:space-between;border-top:1px solid var(--glass-line);margin-top:6px;padding-top:6px;font-weight:600}.vctl{display:flex;justify-content:flex-end;margin:0 0 8px}.vctl .btn{width:40px;height:40px;padding:0;display:grid;place-items:center}.vctl svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .vdock[hidden]{display:none}
@@ -176,6 +184,24 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
 .mp{display:block;font-size:.66rem;line-height:1.3;padding:0 4px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:color-mix(in srgb,var(--accent) 20%,var(--bg))}.mp.pd{background:color-mix(in srgb,#7c5cd6 25%,var(--bg))}.mp.nk{background:color-mix(in srgb,#e5484d 20%,var(--bg))}.mp.ar{background:color-mix(in srgb,#2f9e6b 26%,var(--bg))}.mp.bk{background:var(--glass-strong);color:var(--muted)}.kv{display:flex;gap:10px;justify-content:space-between;padding:6px 0;border-top:1px solid var(--glass-line);font-size:.9rem}.kv span{color:var(--muted)}.kv b{font-weight:600;text-align:right;word-break:break-word}.mv{display:inline-block;margin-right:4px;font-size:.62rem;line-height:1;padding:2px 3px;border-radius:99px;background:var(--ok);color:#fff}
 .more{font-size:.66rem;color:var(--muted)}
 @media (max-width:600px){.md{min-height:62px}.mp{font-size:.6rem;padding:0 2px}}
+
+/* dock size (Settings > Menu dock) and scrolling instead of shrinking */
+body.dkz.dp-left .wrap{padding-left:calc(68px*var(--dks,1) + env(safe-area-inset-left,0px))}body.dkz.dp-right .wrap{padding-right:calc(68px*var(--dks,1))}body.dkz.dp-bottom .wrap{padding-bottom:calc(110px*var(--dks,1))}
+@media(min-width:1024px){body.dkz.dp-left .wrap{padding-left:calc(84px*var(--dks,1))}body.dkz.dp-right .wrap{padding-right:calc(84px*var(--dks,1))}}
+#docks.bottom .vdock button{flex-basis:calc(56px*var(--dks,1));max-width:calc(56px*var(--dks,1))}#docks.bottom .vdock button svg{max-width:calc(32px*var(--dks,1))}
+.vdock.scr{overflow-y:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}.vdock.scr::-webkit-scrollbar{display:none}.vdock.scr button{touch-action:pan-y}
+body.dkscr .vdock:not(.bottom) button{flex:none;min-height:0}
+body.dkscr #docks.bottom .vdock{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;overscroll-behavior:contain}body.dkscr #docks.bottom .vdock::-webkit-scrollbar{display:none}body.dkscr #docks.bottom .vdock button{flex:none;touch-action:pan-x;width:calc(56px*var(--dks,1));max-width:none}
+
+/* phone turned sideways: the docks run along the bottom edge, so the calendar and the launchpad stop above them instead of running underneath (the calendar's 420px minimum height pushed it off the screen) */
+@media(pointer:coarse) and (orientation:landscape) and (max-height:520px){
+body.dp-bottom{--dkh:calc(56px*var(--dks,1) + env(safe-area-inset-bottom,0px))}
+body.cal-emb.dp-bottom .ecal{min-height:0;height:calc(100dvh - var(--dock-h,56px) - 12px - var(--dkh))}
+body.cal-emb.dp-bottom .wrap{padding-bottom:calc(var(--dkh) + 4px)}
+body.dp-bottom .lpwrap{bottom:var(--dkh)}
+#docks.bottom .vdock button{flex-basis:calc(44px*var(--dks,1));max-width:calc(44px*var(--dks,1))}#docks.bottom .vdock button svg{max-width:calc(28px*var(--dks,1))}
+body.dkscr #docks.bottom .vdock button{width:calc(44px*var(--dks,1))}
+}
 </style>
 </head>
 <body>
@@ -875,7 +901,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Calendar</h2><p class="hint">Your own calendar settings. The calendar itself comes from eMD.</p><form id="calprefs"><label class="chk"><input type="checkbox" name="showSun"' + (pf.showSun === "1" ? " checked" : "") + '> Show Sundays in the week and month view</label><label class="chk"><input type="checkbox" name="calExtra"'+(pf.calExtra === "1" ? " checked" : "")+'> Show Walk-in list, Theatre list and Bulk reschedule in a dock beside the calendar (hidden normally)</label><p class="hint" style="margin:10px 0 2px">Appointment window: show these (hidden normally)</p><label class="chk"><input type="checkbox" name="cs_nkb"' + (calShowList().indexOf("nkb") >= 0 ? " checked" : "") + '> Not kept (Billed) button</label><label class="chk"><input type="checkbox" name="cs_complaint"' + (calShowList().indexOf("complaint") >= 0 ? " checked" : "") + '> Primary complaint</label><label class="chk"><input type="checkbox" name="cs_proc"' + (calShowList().indexOf("proc") >= 0 ? " checked" : "") + '> Procedure</label><label class="chk"><input type="checkbox" name="cs_auth"' + (calShowList().indexOf("auth") >= 0 ? " checked" : "") + '> Auth number</label><label class="chk"><input type="checkbox" name="cs_loc"' + (calShowList().indexOf("loc") >= 0 ? " checked" : "") + '> Location</label><label class="chk"><input type="checkbox" name="cs_emr"' + (calShowList().indexOf("emr") >= 0 ? " checked" : "") + '> eMR button</label><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="calprefsreset">Back to normal</button></div></form></div>';
     var da = dentAges(); h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Odontogram</h2><p class="hint">The chart picks the type of teeth from the patient\'s age. You can still switch it by hand on a patient.</p><form id="dentprefs"><div class="row"><label>Primary teeth up to age<input type="number" name="pri" min="1" max="20" step="1" value="' + da.pri + '"></label><label>Mixed teeth up to age<input type="number" name="mix" min="1" max="30" step="1" value="' + da.mix + '"></label></div><p class="hint">Older than that: permanent (adult) teeth. At the moment: primary up to ' + da.pri + ', mixed ' + (da.pri + 1) + ' to ' + da.mix + ', permanent from ' + (da.mix + 1) + '.</p><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="dentprefsreset">Back to normal</button></div></form></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Visit queue</h2><p class="hint">Your own Visit queue settings.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-act="qmissed"' + (qHide() ? " checked" : "") + ' style="width:auto;flex:none"> Hide appointments marked missed (eMD status or the Missed button)</label></div>';
-    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Menu dock</h2><p class="hint">The Patients, Visit queue and Calendar icons sit on the left. To change their order, hold an icon until it wiggles, then drag; tap anywhere else to finish. The views of the open patient or calendar (clinical notes, odontogram, Day, Week...) sit in a second dock under it. On a computer the quick marking buttons of the odontogram sit in a dock on the right.</p><div class="row">' + '<button class="btn" data-act="dockreset">Reset order</button></div></div>';
+    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Menu dock</h2><p class="hint">The Patients, Visit queue and Calendar icons sit on the left. To change their order, hold an icon until it wiggles, then drag; tap anywhere else to finish. The views of the open patient or calendar (clinical notes, odontogram, Day, Week...) sit in a second dock under it. On a computer the quick marking buttons of the odontogram sit in a dock on the right.</p><div class="row"><label>Dock size<select data-dk="dockSize">' + [["80", "Small"], ["90", "Smaller"], ["100", "Normal"], ["115", "Larger"], ["130", "Large"], ["150", "Extra large"]].map(function (o) { return '<option value="' + o[0] + '"' + (String(Math.round(dkSize() * 100)) === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + '</select></label></div><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockScroll"' + (dkScroll() ? " checked" : "") + ' style="width:auto;flex:none"> Do not shrink the docks when the screen is short or narrow: keep the icons their size and scroll the dock instead</label><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockLocal"' + (dkLocal() ? " checked" : "") + ' style="width:auto;flex:none"> Keep dock size and scrolling on this device only (otherwise they follow your account on every device)</label><div class="row">' + '<button class="btn" data-act="dockreset">Reset order</button></div></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Version history</h2><div id="verbox"><p class="hint">Loading…</p></div></div>';
     h += '<div class="card" style="padding:14px"><h2>Account</h2><p class="hint">Signed in as ' + esc(S.me.name || S.me.email) + " (" + esc(ROLE[S.me.role] || "") + ').</p><div class="row"><button class="btn" data-act="qa">Quick Access (PIN or pattern)</button><button class="btn" data-act="pwchange">Change password</button><button class="btn" data-act="out">Sign out</button></div></div></div>';
     $("#main").innerHTML = h;
@@ -952,14 +978,30 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     return [];
   }
   /* every dock on a side shrinks by the same amount when together they need more than the screen height (no dock is squeezed alone) */
+  /* dock size and scrolling: on the account by default (every device); "this device only" keeps them in this browser instead */
+  function dkLocal() { try { return JSON.parse(localStorage.getItem("bdsDockLocal") || "null"); } catch (x) { return null; } }
+  function dkVal(k) { var l = dkLocal(); return l ? l[k] : ((S.me && S.me.prefs) || {})[k]; }
+  function dkSize() { var v = +dkVal("dockSize"); return v >= 70 && v <= 150 ? v / 100 : 1; }
+  function dkScroll() { return dkVal("dockScroll") === "1"; }
+  document.addEventListener("change", function (e) {
+    var k = e.target && e.target.dataset && e.target.dataset.dk; if (!k || !S.me) return;
+    var b = {}; b[k] = k === "dockScroll" ? (e.target.checked ? "1" : "0") : e.target.value;
+    if (k === "dockLocal") {
+      try { if (e.target.checked) localStorage.setItem("bdsDockLocal", JSON.stringify({ dockSize: String(Math.round(dkSize() * 100)), dockScroll: dkScroll() ? "1" : "0" })); else localStorage.removeItem("bdsDockLocal"); } catch (x) { return toast("This browser will not keep a device setting.", true); }
+      applySDock(); renderSettings(); return toast(e.target.checked ? "Dock size is now kept on this device only." : "Dock size is now kept on your account (all devices)."); }
+    var lc = dkLocal(); if (lc) { lc[k] = b[k]; try { localStorage.setItem("bdsDockLocal", JSON.stringify(lc)); } catch (x) { /* kept for this visit only */ } applySDock(); return toast("Dock saved on this device."); }
+    api("api/prefs", "PUT", b).then(function (j) { S.me.prefs = j.prefs; applySDock(); toast("Dock saved."); }).catch(function () { toast("Could not save the dock setting.", true); });
+  });
   function dockScale() {
     var ds = ["vdock", "sdock", "tdock"].map(function (k) { return document.getElementById(k); }).filter(function (d) { return d && !d.hidden; });
-    ds.forEach(function (d) { d.style.transform = ""; d.style.maxHeight = ""; });
+    ds.forEach(function (d) { d.style.transform = ""; d.style.maxHeight = ""; d.classList.remove("scr"); });
     document.body.classList.remove("dk-opp");
+    var us = dkSize(), sc = dkScroll();   // Settings > Menu dock: size, and scroll instead of shrinking
+    document.documentElement.style.setProperty("--dks", String(us)); document.body.classList.toggle("dkz", us !== 1); document.body.classList.toggle("dkscr", sc);
     if (!ds.length || dockPos() === "bottom") return;
     /* docks locked to an edge that would have to shrink too far: the extra (third) dock moves to the opposite edge */
     var vd0 = document.getElementById("vdock"), td0 = document.getElementById("tdock"), pos0 = dockPos();
-    if (td0 && !td0.hidden && !document.body.classList.contains("lp-tools")) {
+    if (!sc && td0 && !td0.hidden && !document.body.classList.contains("lp-tools")) {
       var same = ds.filter(function (d) { return d.classList.contains("right") === (pos0 === "right"); }), top1 = vd0 && !vd0.hidden ? (parseFloat(getComputedStyle(vd0).top) || 64) : 64;
       var need = same.reduce(function (a, d) { return a + d.offsetHeight; }, 0) + 12 * (same.length - 1);
       if (same.length > 1 && (window.innerHeight - top1 - 8) / need < 0.8) { td0.classList.toggle("right", pos0 !== "right"); document.body.classList.add("dk-opp"); }
@@ -967,8 +1009,12 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     [false, true].forEach(function (rt) {
       var g = ds.filter(function (d) { return d.classList.contains("right") === rt; }); if (!g.length) return;
       var vd = document.getElementById("vdock"), top0 = g.indexOf(vd) >= 0 ? (parseFloat(getComputedStyle(vd).top) || 64) : (g[0].id === "tdock" && document.body.classList.contains("lp-tools") ? 72 : 64);
-      var hs = g.map(function (d) { return d.offsetHeight; }), tot = hs.reduce(function (a, b) { return a + b; }, 0) + 12 * (g.length - 1), s = Math.max(0.6, Math.min(1, (window.innerHeight - top0 - 8) / tot)), t = top0;
-      g.forEach(function (d, i) { if (d === vd) { if (i === 0 && s === 1) d.style.top = ""; else d.style.top = t + "px"; } else d.style.top = t + "px"; if (s < 1) { d.style.transformOrigin = rt ? "top right" : "top left"; d.style.transform = "scale(" + s + ")"; } t += hs[i] * s + 12 * s; });
+      var hs = g.map(function (d) { return d.offsetHeight; }), tot = hs.reduce(function (a, b) { return a + b; }, 0) + 12 * (g.length - 1), s, t = top0;
+      if (sc) {   // no shrinking: a dock that does not fit keeps its button size and scrolls
+        s = us; var availU = (window.innerHeight - top0 - 8) / s - 12 * (g.length - 1), sumH = hs.reduce(function (a, b) { return a + b; }, 0);
+        if (sumH > availU) hs = g.map(function (d, i) { d.style.maxHeight = Math.max(60, Math.floor(availU * hs[i] / sumH)) + "px"; d.classList.add("scr"); return d.offsetHeight; });
+      } else s = Math.max(0.6, Math.min(us, (window.innerHeight - top0 - 8) / tot));
+      g.forEach(function (d, i) { if (d === vd) { if (i === 0 && s === 1) d.style.top = ""; else d.style.top = t + "px"; } else d.style.top = t + "px"; if (s !== 1) { d.style.transformOrigin = rt ? "top right" : "top left"; d.style.transform = "scale(" + s + ")"; } t += hs[i] * s + 12 * s; });
     });
   }
   function applySDock() { applySDock0(); applyTDock(); dockScale(); }
