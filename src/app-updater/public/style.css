@@ -123,6 +123,7 @@ dialog label.check{display:flex;gap:8px;align-items:center}
 .log .warn{color:var(--warn)}
 .pending{display:grid;gap:6px;margin-top:12px}
 .pending .warn{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--warn)}
+.pending .ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:13px;padding:8px 10px;border-radius:12px;background:var(--glass,rgba(255,255,255,.06))}
 .pending .pdot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-top:6px}
 
 /* update progress */

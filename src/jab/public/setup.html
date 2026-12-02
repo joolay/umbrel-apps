@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JoolzApp Biz</title>
+<meta name="theme-color" content="#7e22ce">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JAB">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="glass.css">
+<link rel="stylesheet" href="gate.css">
+<style>
+/* Brand tokens only (see templates/glass/README.md) */
+:root{--accent:#7e22ce;--accent-2:#e879f9;--accent-t:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#c084fc;--accent-2:#e9d5ff;--accent-t:#2e0a4a}}
+:root[data-theme="dark"]{--accent:#c084fc;--accent-2:#e9d5ff;--accent-t:#2e0a4a}
+</style>
+<script src="theme-global.js"></script>
+</head>
+<body>
+<main class="jz-card" id="card">
+  <img class="jz-logo" src="icon.svg" alt="">
+  <h1>Welcome to JoolzApp Biz</h1>
+  <p class="jz-sub">Create the first admin. This is your own JoolzApp Biz account, separate from any JoolzApp account. You add everyone else later under Settings, Admin.</p>
+  <form id="f" class="jz-form">
+    <label><span>Name</span><input type="text" name="name" maxlength="60" autocomplete="name" required></label>
+    <label><span>Email (you sign in with this)</span><input type="email" name="email" autocapitalize="none" autocomplete="username" required></label>
+    <label><span>Password (at least 8 characters)</span><input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
+    <p class="jz-err" id="err" role="alert" hidden></p>
+    <button class="btn primary" type="submit">Create admin</button>
+  </form>
+</main>
+<script src="pwtoggle.js"></script>
+<script>
+document.getElementById("f").addEventListener("submit", function (e) {
+  e.preventDefault(); var f = e.target, er = document.getElementById("err"); er.hidden = true;
+  fetch("api/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: f.name.value, email: f.email.value, password: f.password.value }) })
+    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.message || "Something went wrong."); location.reload(); }); })
+    .catch(function (x) { er.textContent = x.message; er.hidden = false; });
+});
+</script>
+</body>
+</html>

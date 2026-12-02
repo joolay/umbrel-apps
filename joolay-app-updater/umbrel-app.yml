@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-app-updater
 category: developer
 name: App Updater
-version: "1.10.3"
+version: "1.11.0"
 tagline: Update the Umbrel apps you choose automatically, nightly or the moment a new version appears
 description: >-
   Umbrel never updates apps by itself. App Updater does it for the apps you pick, including Portal Admin.
@@ -22,8 +22,7 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Each app that is updating now shows a progress bar with its stage (waiting for its turn, updating, finishing) and a running timer, and the list refreshes every 2 seconds while an update runs.
-  Removed the TSDProxy card (Services Manager and Port Master keep looking after TSDProxy).
+  New "Force App Store refresh": when the JoolzApp repo holds a new app or version that umbrelOS has not seen yet, App Updater now asks whether to refresh the store right away. It removes the JoolzApp store and adds it back (installed apps are not touched), and puts the store back by itself if anything goes wrong in between. It never runs without your tap.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-app-updater/icon.svg
