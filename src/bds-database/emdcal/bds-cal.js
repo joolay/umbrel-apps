@@ -55,7 +55,8 @@
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view-event"), function (el) {
       try {
         var c = window.ng.probe(el).componentInstance, ev = c.weekEvent && c.weekEvent.event, n = ev && NOTES[String(ev.id)], box = el.querySelector(".cal-event");
-        if (!box) return; var old = box.querySelector(".bds-note");
+        if (!box) return; box.classList.toggle("bds-plain", !!ev && !ev.pat_refunid);   /* an event (Lunch, Jumuah...) has no patient; an appointment does */
+        var old = box.querySelector(".bds-note");
         if (!n) { if (old) old.remove(); return; }
         if (old) { if (old.textContent !== n) old.textContent = n; return; }
         var d = doc.createElement("div"); d.className = "bds-note"; d.textContent = n; d.title = n; box.appendChild(d);

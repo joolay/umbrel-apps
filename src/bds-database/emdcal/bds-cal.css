@@ -90,5 +90,5 @@ html .modal-content .btn-danger,html .modal-content .btn.red{background:linear-g
 html .modal-content .btn-floating{background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))!important;color:var(--accent-t,#fff)!important}
 html .modal-content .close{opacity:.7}
 html .bds-off{display:none!important}
-/* appointments are grey (frosted), whatever colour eMD gives them */
-.cal-week-view .cal-event,.cal-day-view .cal-event,.cal-month-view .cal-event{background-color:color-mix(in srgb,var(--muted,#6b7488) 26%,var(--glass-strong,rgba(255,255,255,.78)))!important}
+/* events (no patient: Lunch, Jumuah...) are grey and frosted; appointments keep eMD's colours */
+.cal-week-view .cal-event.bds-plain{background-color:color-mix(in srgb,var(--muted,#6b7488) 26%,var(--glass-strong,rgba(255,255,255,.78)))!important}
