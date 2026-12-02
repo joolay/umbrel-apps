@@ -33,7 +33,7 @@ app-onlinebookings{display:block;background:var(--glass,rgba(255,255,255,.58));b
 html.bds-nobk .bds-ob-col{display:none!important}
 html.bds-nobk .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;width:100%!important}
 /* notes shown inside each appointment block */
-.bds-note{color:var(--text,#1b2233)!important;font-size:11px;line-height:1.25;font-style:italic;opacity:.8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.bds-note{color:var(--text,#1b2233)!important;font-size:16px;line-height:1.25;font-style:italic;opacity:.8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .cal-week-view .cal-event:has(.bds-note){overflow:hidden}
 /* the Day / Week / Month switch lives in the BDS dock */
 .bds-vsw{display:none!important}
@@ -42,3 +42,5 @@ html.bds-nobk .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;widt
 body{padding-left:12px!important;padding-right:12px!important;box-sizing:border-box}
 /* the round buttons at the bottom (new event, walk-ins, theatre list, bulk reschedule): hidden here; BDS offers the last three in a dock if switched on in Settings */
 .fixed-action-btn{display:none!important}
+
+.cal-event,.cal-event mwl-calendar-event-title,.cal-event mwl-calendar-event-title *{font-size:18px!important;line-height:1.25!important}
