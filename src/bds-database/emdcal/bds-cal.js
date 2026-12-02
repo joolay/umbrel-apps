@@ -233,6 +233,17 @@
       if (e.getAttribute("data-vh")) e.style.setProperty("height", (+e.getAttribute("data-vh") * k) + "px", "important");
     });
   }
+  /* TEMPORARY readout (0.11.14): shows what the grid-fill sum measured, so the dead space can be traced on the phone. Removed again once found. */
+  function ggdbg(msg, wk) {
+    try {
+      var d = doc.getElementById("bds-dbg"), z = parseFloat(root.getAttribute("data-bdsz")) || 1;
+      if (!d) { d = doc.createElement("div"); d.id = "bds-dbg"; (doc.body || root).appendChild(d); }
+      d.style.cssText = "position:fixed;left:6px;right:6px;bottom:6px;z-index:99999;background:rgba(255,255,255,.95);color:#000;font:" + (13 / z) + "px/1.25 monospace;padding:" + (6 / z) + "px;border-radius:" + (8 / z) + "px;white-space:pre-wrap;word-break:break-all;pointer-events:none";
+      var ch = [], el = wk, cs;
+      for (var i = 0; el && el !== doc.documentElement && i < 9; i++, el = el.parentElement) { cs = window.getComputedStyle(el); ch.push((el.tagName || "").toLowerCase() + "." + String(el.className && el.className.baseVal === undefined ? el.className : "").split(" ")[0] + " h" + Math.round(el.clientHeight) + "/" + Math.round(el.scrollHeight) + " ov:" + cs.overflowY + " mh:" + cs.maxHeight + " ht:" + cs.height); }
+      d.textContent = "v0.11.14 gg#" + (ggdbg.n = (ggdbg.n || 0) + 1) + " " + msg + "\ninner " + window.innerWidth + "x" + window.innerHeight + " html h" + root.clientHeight + "/" + root.scrollHeight + " zoom:" + root.style.zoom + "\n" + ch.join("\n");
+    } catch (e) { /* the readout must never break the calendar */ }
+  }
   function growgrid(reset) {
     try {
       var wk = doc.querySelector(".cal-week-view,.cal-day-view"), seg = doc.querySelector(".cal-hour-segment");
@@ -242,15 +253,16 @@
       var z = parseFloat(root.getAttribute("data-bdsz")) || 1, ih = window.innerHeight || root.clientHeight;
       var base = has ? parseFloat(root.getAttribute("data-sh")) : seg.getBoundingClientRect().height / z;   /* an hour row, in the page's own (unzoomed) pixels */
       var n = doc.querySelectorAll(".cal-time-label-column .cal-hour-segment").length || doc.querySelectorAll(".cal-day-view .cal-hour-segment").length;
-      if (!base || !n || ih < 150) return;
+      if (!base || !n || ih < 150) { ggdbg("early base=" + base + " n=" + n + " ih=" + ih, wk); return; }
       /* Same fixed sum the month view uses (and it works there): the room from the top of the hour rows to the bottom of the screen, shared equally between the rows.
          The top of the rows does not move when the rows grow, so there is nothing to chase: no measuring of where the grid ends, no repeating. */
       var body = doc.querySelector(".cal-week-view .cal-time-events,.cal-day-view .cal-hour-rows") || wk, top = body.getBoundingClientRect().top;
       var avail = ih / z - top / z - 12, lo = ih < 520 ? 0.4 : 1, k = Math.max(lo, Math.min(4, (avail / n) / base));
       k = Math.round(k * 100) / 100;
+      ggdbg("z=" + z + " ih=" + ih + " top=" + Math.round(top) + " n=" + n + " base=" + Math.round(base * 10) / 10 + " k0=" + k0 + " k=" + k + " avail=" + Math.round(avail) + " wkB=" + Math.round(wk.getBoundingClientRect().bottom), wk);
       if (Math.abs(k - k0) * base < 1.5) { if (has) gridK(k0, base); return; }
       gridK(k, base);
-    } catch (e) { /* leave eMD's own hour height */ }
+    } catch (e) { ggdbg("ERR " + e.message); }
   }
   /* close whatever eMD has open on top of the calendar (Legend, Settings...) when another dock button is used */
   function closeall() { [].forEach.call(doc.querySelectorAll("mdb-modal-container .close"), function (b) { if (b.offsetParent !== null) b.click(); }); }
