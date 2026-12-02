@@ -132,4 +132,6 @@ html[data-hk] .cal-week-view .cal-hour-segment,html[data-hk] .cal-day-view .cal-
 .cal-week-view{overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none;overscroll-behavior-x:contain}.cal-week-view::-webkit-scrollbar{display:none}
 .cal-week-view .cal-day-headers,.cal-week-view .cal-time-events,.cal-week-view .cal-all-day-events{min-width:200%!important}
 .cal-week-view .cal-time-label-column{position:sticky;left:0;z-index:6}
+.cal-month-view{overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none;overscroll-behavior-x:contain}.cal-month-view::-webkit-scrollbar{display:none}
+.cal-month-view .cal-header,.cal-month-view .cal-days{min-width:200%!important}
 }

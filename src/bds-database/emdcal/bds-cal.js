@@ -153,13 +153,13 @@
       zset(cz); setTimeout(growgrid, 80);
     }, 150);
   }
-  fit(); window.addEventListener("resize", fit);
+  fit(); window.addEventListener("resize", fit); window.addEventListener("resize", function () { if (typeof soon === "function") soon(); });
   /* month view: eMD shows a row of dots per day; BDS lists the day's appointments as small coloured lines (time and name), like the week view cells, with "+n more" */
   function month() {
     var mv = doc.querySelector(".cal-month-view");
     if (mv) {   /* the weeks share the screen height, so every day has room for several lines */
       var z = parseFloat(root.getAttribute("data-bdsz")) || 1, nr = mv.querySelectorAll(".cal-days .cal-cell-row").length || mv.querySelectorAll(".cal-day-cell").length / 7 || 5, hh = 34;   /* hh: the weekday header row */
-      var avail = ((window.innerHeight || 700) / z) - mv.getBoundingClientRect().top / z - hh - 12, per = Math.max(96, Math.min(520, Math.floor(avail / nr)));
+      var avail = ((window.innerHeight || 700) / z) - mv.getBoundingClientRect().top / z - hh - 12, per = Math.max((window.innerHeight || 700) < 520 ? 44 : 96, Math.min(520, Math.floor(avail / nr)));
       if (mv.getAttribute("data-mh") !== String(per)) { mv.setAttribute("data-mh", String(per)); mv.style.setProperty("--mh", per + "px"); }
     }
     [].forEach.call(doc.querySelectorAll("mwl-calendar-month-cell"), function (el) {
@@ -208,6 +208,16 @@
       if (t) { var r = t.getBoundingClientRect(); wv.scrollLeft = Math.max(0, wv.scrollLeft + (r.left - wr.left) - (wr.width - r.width) / 2); } else wv.scrollLeft = 0;
     } catch (e) { /* the week simply opens at the left */ }
   }
+  /* phone held upright: the month is twice as wide as the screen (3 day columns showing); open on today's column */
+  function monthscroll() {
+    try {
+      var mv = doc.querySelector(".cal-month-view"); if (!mv || !window.matchMedia("(max-width:700px) and (orientation:portrait)").matches) return;
+      var cells = mv.querySelectorAll(".cal-day-cell"), key = cells.length ? cells.length + (cells[0].textContent || "").replace(/\s+/g, " ").trim().slice(0, 12) : ""; if (!key || mv.getAttribute("data-sx") === key) return;
+      mv.setAttribute("data-sx", key);
+      var t = mv.querySelector(".cal-day-cell.cal-today"), wr = mv.getBoundingClientRect();
+      if (t) { var r = t.getBoundingClientRect(); mv.scrollLeft = Math.max(0, mv.scrollLeft + (r.left - wr.left) - (wr.width - r.width) / 2); } else mv.scrollLeft = 0;
+    } catch (e) { /* the month simply opens at the left */ }
+  }
   /* week and day view: the hour rows are stretched (or, on a short screen, squeezed) so the grid fills the visible height exactly: no empty space below it and no scrolling.
      Done by hand: the hour segments get --hk, and every event's top / height is rescaled from the values eMD wrote. */
   function gridK(k, base) {
@@ -228,12 +238,13 @@
       var wk = doc.querySelector(".cal-week-view,.cal-day-view"), seg = doc.querySelector(".cal-hour-segment");
       if (!wk || !seg) { root.style.removeProperty("--hk"); root.removeAttribute("data-hk"); return; }
       if (reset) { if (root.hasAttribute("data-hk")) gridK(1); root.removeAttribute("data-hk"); root.style.removeProperty("--hk"); return; }
-      var has = root.hasAttribute("data-hk"), k0 = has ? parseFloat(root.getAttribute("data-hk")) || 1 : 1, base = has ? parseFloat(root.getAttribute("data-sh")) : seg.offsetHeight;
-      if (!base) return;
-      var z = parseFloat(root.getAttribute("data-bdsz")) || 1, ih = window.innerHeight || root.clientHeight, nat = root.scrollHeight / z;
+      var has = root.hasAttribute("data-hk"), k0 = has ? parseFloat(root.getAttribute("data-hk")) || 1 : 1;
+      var z = parseFloat(root.getAttribute("data-bdsz")) || 1, ih = window.innerHeight || root.clientHeight;
+      var base = has ? parseFloat(root.getAttribute("data-sh")) : seg.getBoundingClientRect().height / z;   /* an hour row, in the page's own (unzoomed) pixels */
       var n = doc.querySelectorAll(".cal-time-label-column .cal-hour-segment").length || doc.querySelectorAll(".cal-day-view .cal-hour-segment").length;
-      if (!n || ih < 150 || nat < 100) return;
-      var avail = ih / z - 6, lo = avail < 420 ? 0.42 : 1, k = Math.max(lo, Math.min(2.6, (base * k0 + (avail - nat) / n) / base));
+      if (!base || !n || ih < 150) return;
+      /* root.scrollHeight can not tell how much room is left (it never reports less than the screen), so measure where the grid really ends */
+      var extra = ((ih - 10) - (wk.getBoundingClientRect().bottom + (window.pageYOffset || 0))) / z, lo = ih < 520 ? 0.4 : 1, k = Math.max(lo, Math.min(2.8, (base * k0 + extra / n) / base));
       k = Math.round(k * 100) / 100;
       if (Math.abs(k - k0) * base < 1.5) { if (has) gridK(k0, base); return; }
       gridK(k, base);
@@ -256,7 +267,7 @@
     old.style.left = "0"; old.style.width = "100%";
   }
   setInterval(nowline, 30000);
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); dayfit(); }, 60); }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { close: closeall, bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };

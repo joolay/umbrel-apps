@@ -198,7 +198,7 @@ body.dkscr #docks.bottom .vdock{overflow-x:auto;scrollbar-width:none;-webkit-ove
 body.dp-bottom{--dkh:calc(46px*var(--dks,1) + 10px + env(safe-area-inset-bottom,0px)*.3)}
 #docks.bottom:not(.at-top) .vdock{padding-top:4px;padding-bottom:calc(4px + env(safe-area-inset-bottom,0px)*.3)}
 body.cal-emb.dp-bottom .ecal{min-height:0;height:calc(100dvh - var(--dock-h,56px) - 12px - var(--dkh))}
-body.cal-emb.dp-bottom .wrap{padding-bottom:calc(var(--dkh) + 4px)}
+body.dp-bottom .wrap,body.dkz.dp-bottom .wrap,body.cal-emb.dp-bottom .wrap{padding-bottom:calc(var(--dkh) + 8px)}
 body.dp-bottom .lpwrap{bottom:var(--dkh)}
 #docks.bottom .vdock button{flex:none;width:calc(46px*var(--dks,1));height:calc(46px*var(--dks,1));max-width:none;aspect-ratio:auto}#docks.bottom .vdock button svg{width:calc(26px*var(--dks,1));height:calc(26px*var(--dks,1));max-width:none}
 }
@@ -992,10 +992,21 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     var lc = dkLocal(); if (lc) { lc[k] = b[k]; try { localStorage.setItem("bdsDockLocal", JSON.stringify(lc)); } catch (x) { /* kept for this visit only */ } applySDock(); return toast("Dock saved on this device."); }
     api("api/prefs", "PUT", b).then(function (j) { S.me.prefs = j.prefs; applySDock(); toast("Dock saved."); }).catch(function () { toast("Could not save the dock setting.", true); });
   });
+  /* phone turned sideways: give the calendar exactly the visible height above the docks (px), whatever the viewport units say */
+  function fitCal() {
+    var f = document.getElementById("ecal"); if (!f) return;
+    f.style.height = ""; f.style.minHeight = "";
+    if (!document.body.classList.contains("cal-emb") || !window.matchMedia("(pointer:coarse) and (orientation:landscape) and (max-height:520px)").matches) return;
+    var r = f.getBoundingClientRect(), res = 12;
+    if (dockPos() === "bottom") { var vd = document.querySelector("#docks .vdock"); res = (vd ? vd.offsetHeight : 56) + 8; }
+    f.style.minHeight = "0"; f.style.height = Math.max(120, Math.floor(window.innerHeight - r.top - res)) + "px";
+  }
+  window.addEventListener("resize", function () { setTimeout(fitCal, 50); }); window.addEventListener("orientationchange", function () { setTimeout(fitCal, 300); });
   function dockScale() {
     var ds = ["vdock", "sdock", "tdock"].map(function (k) { return document.getElementById(k); }).filter(function (d) { return d && !d.hidden; });
     ds.forEach(function (d) { d.style.transform = ""; d.style.maxHeight = ""; d.classList.remove("scr"); });
     document.body.classList.remove("dk-opp");
+    setTimeout(fitCal, 0);
     var us = dkSize(), sc = dkScroll();   // Settings > Menu dock: size, and scroll instead of shrinking
     document.documentElement.style.setProperty("--dks", String(us)); document.body.classList.toggle("dkz", us !== 1); document.body.classList.toggle("dkscr", sc);
     if (!ds.length || dockPos() === "bottom") return;
