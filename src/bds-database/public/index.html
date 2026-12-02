@@ -195,12 +195,11 @@ body.dkscr #docks.bottom .vdock{overflow-x:auto;scrollbar-width:none;-webkit-ove
 
 /* phone turned sideways: the docks run along the bottom edge, so the calendar and the launchpad stop above them instead of running underneath (the calendar's 420px minimum height pushed it off the screen) */
 @media(pointer:coarse) and (orientation:landscape) and (max-height:520px){
-body.dp-bottom{--dkh:calc(56px*var(--dks,1) + env(safe-area-inset-bottom,0px))}
+body.dp-bottom{--dkh:calc(58px*var(--dks,1) + env(safe-area-inset-bottom,0px))}
 body.cal-emb.dp-bottom .ecal{min-height:0;height:calc(100dvh - var(--dock-h,56px) - 12px - var(--dkh))}
 body.cal-emb.dp-bottom .wrap{padding-bottom:calc(var(--dkh) + 4px)}
 body.dp-bottom .lpwrap{bottom:var(--dkh)}
-#docks.bottom .vdock button{flex-basis:calc(44px*var(--dks,1));max-width:calc(44px*var(--dks,1))}#docks.bottom .vdock button svg{max-width:calc(28px*var(--dks,1))}
-body.dkscr #docks.bottom .vdock button{width:calc(44px*var(--dks,1))}
+#docks.bottom .vdock button{flex:none;width:calc(46px*var(--dks,1));height:calc(46px*var(--dks,1));max-width:none;aspect-ratio:auto}#docks.bottom .vdock button svg{width:calc(26px*var(--dks,1));height:calc(26px*var(--dks,1));max-width:none}
 }
 </style>
 </head>
