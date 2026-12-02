@@ -59,7 +59,11 @@
   function nav(k) { var e = doc.querySelector(k === "prev" ? "[mwlcalendarpreviousview]" : k === "next" ? "[mwlcalendarnextview]" : "[mwlcalendartoday]"); if (e) e.click(); return !!e; }
   function vset(k) { var b = vbtns(); if (!b[k]) return false; b[k].click(); return true; }
   /* eMD lays its calendar out for about 1100 px; on narrower screens shrink it to fit instead of cutting it off */
-  function fit() { var w = window.innerWidth || root.clientWidth, z = w < 1100 ? Math.max(0.5, w / 1100) : 1; if (root.getAttribute("data-bdsz") !== String(z)) { root.setAttribute("data-bdsz", String(z)); root.style.zoom = z === 1 ? "" : String(z); } }
+  function zset(z) { if (root.getAttribute("data-bdsz") !== String(z)) { root.setAttribute("data-bdsz", String(z)); root.style.zoom = z === 1 ? "" : String(z); } }
+  function fit() {   // eMD's week grid needs about 1240px: below that shrink the page; then if anything still sticks out on the right, shrink by exactly that much
+    var w = window.innerWidth || root.clientWidth, z = w < 1240 ? Math.max(0.5, w / 1240) : 1; zset(z);
+    setTimeout(function () { var sw = root.scrollWidth, cw = root.clientWidth; if (sw > cw + 1) zset(Math.max(0.5, Math.round(z * cw / sw * 1000) / 1000)); }, 120);
+  }
   fit(); window.addEventListener("resize", fit);
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(fix, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
