@@ -63,3 +63,7 @@ html .bds-wrap{height:auto!important;min-height:0!important}
 .cal-week-view .cal-event .cal-event-action,.cal-day-view .cal-event .cal-event-action{display:flex;align-items:center;justify-content:center;width:26px;height:26px;margin:0!important;padding:0;border-radius:50%;background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35)}
 .cal-week-view .cal-event img.icons,.cal-day-view .cal-event img.icons{width:16px;height:16px;object-fit:contain;margin:0}
 html body{padding-left:6px!important;padding-right:10px!important;box-sizing:border-box}
+/* eMD's wrapper clipped 15px off each side of the grid (bootstrap row margins): the Saturday cell and its icon were cut off */
+html .bds-wrap{overflow:visible!important}
+html .bds-wrap>.row{margin-left:0!important;margin-right:0!important}
+html .bds-wrap>.row>[class*=col-]{padding-left:0!important;padding-right:0!important}
