@@ -24,6 +24,7 @@
     var ex = excl(), ng = window.ng;
     var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
     if (ob && ob.parentElement && !ob.parentElement.classList.contains("bds-ob-col")) { ob.parentElement.classList.add("bds-ob-col"); if (ob.parentElement.previousElementSibling) ob.parentElement.previousElementSibling.classList.add("bds-cal-col"); }
+    top();
     if (!ng || !ng.probe) return;
     notes(); vsw();
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view,mwl-calendar-month-view"), function (el) {
@@ -51,6 +52,13 @@
       } catch (e) { /* leave this one as eMD draws it */ }
     });
   }
+  /* eMD's top row (full date, doctor picker, search, settings, legend) is hidden: BDS shows those as buttons in its third dock and clicks the real ones from here */
+  function top() { var g = doc.querySelector("a.btn-floating .fa-cog"), a = g && g.closest("a"), row = a && a.closest(".row"); if (row && !row.classList.contains("bds-top")) { row.classList.add("bds-top"); setTimeout(fit, 80); } }
+  function dtog() { return doc.querySelector(".btn-group .dropdown-toggle.btn-sm") || doc.querySelector(".btn-group .dropdown-toggle"); }
+  function ditems() { var t = dtog(); return t ? [].slice.call(t.parentElement.querySelectorAll(".dropdown-item")) : []; }
+  function docs(cb) { var t = dtog(); if (!t) { cb([], ""); return; } var cur = t.textContent.replace(/\s+/g, " ").trim(); t.click(); setTimeout(function () { var l = ditems().map(function (e) { return e.textContent.replace(/\s+/g, " ").trim(); }); try { cb(l, cur); } catch (e) { /* caller gone */ } t.click(); }, 120); }
+  function doctor(i) { var t = dtog(); if (!t) return false; t.click(); setTimeout(function () { var it = ditems()[i]; if (it) it.click(); else t.click(); }, 120); return true; }
+  function act(k) { var e = k === "settings" ? doc.querySelector("a.btn-floating .fa-cog") : k === "legend" ? doc.querySelector("a.btn-floating .fa-file-alt") : k === "search" ? doc.querySelector("i.fa-search") : null; if (!e) return false; (e.closest("a,button") || e).click(); return true; }
   /* Day / Week / Month: BDS shows these in its own left dock; the buttons here are hidden and clicked for it */
   function vbtns() { var o = {}; [].forEach.call(doc.querySelectorAll("button.btn-rounded"), function (b) { var k = b.textContent.trim().toLowerCase(); if (k === "day" || k === "week" || k === "month") o[k] = b; }); return o; }
   function vsw() { var td = doc.querySelector("[mwlcalendartoday]"), ng = td && td.parentElement; if (ng && !ng.classList.contains("bds-vsw")) ng.classList.add("bds-vsw"); var b = vbtns(), g = b.week && b.week.parentElement; if (g && !g.classList.contains("bds-vsw") && b.day && b.month && b.day.parentElement === g) g.classList.add("bds-vsw"); }
@@ -74,5 +82,5 @@
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(fix, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
-  window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra };
+  window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
 })();
