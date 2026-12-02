@@ -106,6 +106,7 @@
       ph = String(v[2] == null ? "" : v[2]).trim(); if (!/^[+()\d][\d\s()+-]{6,}$/.test(ph)) ph = "";   /* a booking without a phone number shifts the list: do not show the name as a number */
       for (var i = 0; i < v.length - 1; i++) if (/medical aid/i.test(String(v[i]))) { ma = String(v[i + 1] == null ? "" : v[i + 1]).trim(); break; }
       if (!ma || /^(undefined|null)$/i.test(ma) || /:$/.test(ma)) ma = "";
+      else ma = ma.replace(/\s+/g, " ").replace(/^(.+?)\s+\1(?=\s|$)/i, "$1");   /* eMD gives scheme and plan one after the other: "Private Private", "DISCOVERY DISCOVERY KEYCARE..." show the repeated name once */
     }
     var dm = ev && ev.pat_refunid ? DEMO[String(ev.id)] : null;
     put(box, "bds-phone", h >= 56 ? ph : "", ".bds-note,.bds-ma", h >= 56 ? dm : null);
