@@ -228,6 +228,8 @@
     [].forEach.call(doc.querySelectorAll(".cal-week-view .cal-hour-segment,.cal-day-view .cal-hour-segment"), function (g) {
       var b = parseFloat(root.getAttribute("data-sh")) || base || 30;
       g.style.setProperty("height", (b * k) + "px", "important"); g.style.setProperty("min-height", "0", "important"); g.style.setProperty("box-sizing", "border-box", "important");
+      /* each row sits in a wrapper that was fixed at the old height (the readout showed row 43px inside a 30px wrapper), so the wrapper takes the new height too */
+      var q = g.parentElement; if (q && q.tagName !== "BODY" && !/cal-(week|day)-view|cal-hour-rows|cal-time-events|cal-day-column/.test(q.className || "")) { q.style.setProperty("height", (b * k) + "px", "important"); q.style.setProperty("min-height", "0", "important"); q.style.setProperty("box-sizing", "border-box", "important"); }
     });
     [].forEach.call(doc.querySelectorAll(".cal-week-view,.cal-day-view,.cal-week-view .cal-time-events,.cal-day-view .cal-hour-rows"), function (g) {
       g.style.setProperty("height", "auto", "important"); g.style.setProperty("max-height", "none", "important");
@@ -245,6 +247,7 @@
   /* TEMPORARY readout (0.11.14): shows what the grid-fill sum measured, so the dead space can be traced on the phone. Removed again once found. */
   function ggdbg(msg, wk) {
     try {
+      if (!window.BDS_DEBUG && !/bdsdebug/.test(location.search)) { var od = doc.getElementById("bds-dbg"); if (od) od.remove(); return; }
       var d = doc.getElementById("bds-dbg"), z = parseFloat(root.getAttribute("data-bdsz")) || 1;
       if (!d) { d = doc.createElement("div"); d.id = "bds-dbg"; (doc.body || root).appendChild(d); }
       d.style.cssText = "position:fixed;left:6px;right:6px;bottom:6px;z-index:99999;background:rgba(255,255,255,.95);color:#000;font:" + (10 / z) + "px/1.2 monospace;padding:" + (6 / z) + "px;border-radius:" + (8 / z) + "px;white-space:pre-wrap;word-break:break-all;pointer-events:none";
