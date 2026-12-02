@@ -239,12 +239,16 @@
       if (!wk || !seg) { root.style.removeProperty("--hk"); root.removeAttribute("data-hk"); return; }
       if (reset) { if (root.hasAttribute("data-hk")) gridK(1); root.removeAttribute("data-hk"); root.style.removeProperty("--hk"); return; }
       var has = root.hasAttribute("data-hk"), k0 = has ? parseFloat(root.getAttribute("data-hk")) || 1 : 1;
-      var z = parseFloat(root.getAttribute("data-bdsz")) || 1, ih = window.innerHeight || root.clientHeight;
-      var base = has ? parseFloat(root.getAttribute("data-sh")) : seg.getBoundingClientRect().height / z;   /* an hour row, in the page's own (unzoomed) pixels */
+      var ih = window.innerHeight || root.clientHeight;
+      var base = has ? parseFloat(root.getAttribute("data-sh")) : seg.offsetHeight;   /* an hour row in the page's own CSS pixels (offsetHeight ignores the page zoom) */
       var n = doc.querySelectorAll(".cal-time-label-column .cal-hour-segment").length || doc.querySelectorAll(".cal-day-view .cal-hour-segment").length;
       if (!base || !n || ih < 150) return;
-      /* root.scrollHeight can not tell how much room is left (it never reports less than the screen), so measure where the grid really ends */
-      var extra = ((ih - 10) - (wk.getBoundingClientRect().bottom + (window.pageYOffset || 0))) / z, lo = ih < 520 ? 0.4 : 1, k = Math.max(lo, Math.min(2.8, (base * k0 + extra / n) / base));
+      /* Measure the free room and the row height in the SAME units (getBoundingClientRect of a probe fixed to the bottom edge, the grid and one row), so the page zoom cancels out
+         whichever way the browser reports it. Before: the room was divided by the zoom by hand, which left the grid short of the bottom on a phone held upright. */
+      var pr = doc.getElementById("bds-probe"); if (!pr) { pr = doc.createElement("div"); pr.id = "bds-probe"; pr.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:0;visibility:hidden;pointer-events:none"; (doc.body || root).appendChild(pr); }
+      var segH = seg.getBoundingClientRect().height, room = (pr.getBoundingClientRect().bottom - 10) - wk.getBoundingClientRect().bottom;
+      if (!(segH > 0)) return;
+      var lo = ih < 520 ? 0.4 : 1, k = Math.max(lo, Math.min(2.8, k0 * (segH + room / n) / segH));
       k = Math.round(k * 100) / 100;
       if (Math.abs(k - k0) * base < 1.5) { if (has) gridK(k0, base); return; }
       gridK(k, base);
