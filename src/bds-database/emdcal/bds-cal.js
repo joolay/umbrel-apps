@@ -159,7 +159,7 @@
     var mv = doc.querySelector(".cal-month-view");
     if (mv) {   /* the weeks share the screen height, so every day has room for several lines */
       var z = parseFloat(root.getAttribute("data-bdsz")) || 1, nr = mv.querySelectorAll(".cal-days .cal-cell-row").length || mv.querySelectorAll(".cal-day-cell").length / 7 || 5, hh = 34;   /* hh: the weekday header row */
-      var avail = ((window.innerHeight || 700) / z) - mv.getBoundingClientRect().top / z - hh - 12, per = Math.max(96, Math.min(190, Math.floor(avail / nr)));
+      var avail = ((window.innerHeight || 700) / z) - mv.getBoundingClientRect().top / z - hh - 12, per = Math.max(96, Math.min(520, Math.floor(avail / nr)));
       if (mv.getAttribute("data-mh") !== String(per)) { mv.setAttribute("data-mh", String(per)); mv.style.setProperty("--mh", per + "px"); }
     }
     [].forEach.call(doc.querySelectorAll("mwl-calendar-month-cell"), function (el) {
@@ -197,6 +197,16 @@
       for (var k = i; k < j; k++) { var x = list[k], col = Math.round((x.l - base) / colw); x.e.style.setProperty("width", (w - 4) + "px", "important"); x.e.style.setProperty("margin-left", (base + col * w) + "px", "important"); }
       i = j;
     }
+  }
+  /* phone held upright: the week view is twice as wide as the screen (about 3 days showing); bring today's column (or the first day) into view once per week */
+  function weekscroll() {
+    try {
+      var wv = doc.querySelector(".cal-week-view"); if (!wv || !window.matchMedia("(max-width:700px) and (orientation:portrait)").matches) return;
+      var hs = wv.querySelectorAll(".cal-day-headers .cal-header"), key = hs.length ? hs[0].textContent.replace(/\s+/g, " ").trim() : ""; if (!key || wv.getAttribute("data-sx") === key) return;
+      wv.setAttribute("data-sx", key);
+      var t = wv.querySelector(".cal-day-headers .cal-header.cal-today"), wr = wv.getBoundingClientRect();
+      if (t) { var r = t.getBoundingClientRect(); wv.scrollLeft = Math.max(0, wv.scrollLeft + (r.left - wr.left) - (wr.width - r.width) / 2); } else wv.scrollLeft = 0;
+    } catch (e) { /* the week simply opens at the left */ }
   }
   /* week and day view: the hour rows are stretched (or, on a short screen, squeezed) so the grid fills the visible height exactly: no empty space below it and no scrolling.
      Done by hand: the hour segments get --hk, and every event's top / height is rescaled from the values eMD wrote. */
@@ -246,7 +256,7 @@
     old.style.left = "0"; old.style.width = "100%";
   }
   setInterval(nowline, 30000);
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); dayfit(); }, 60); }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); dayfit(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { close: closeall, bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };

@@ -195,7 +195,8 @@ body.dkscr #docks.bottom .vdock{overflow-x:auto;scrollbar-width:none;-webkit-ove
 
 /* phone turned sideways: the docks run along the bottom edge, so the calendar and the launchpad stop above them instead of running underneath (the calendar's 420px minimum height pushed it off the screen) */
 @media(pointer:coarse) and (orientation:landscape) and (max-height:520px){
-body.dp-bottom{--dkh:calc(58px*var(--dks,1) + env(safe-area-inset-bottom,0px))}
+body.dp-bottom{--dkh:calc(46px*var(--dks,1) + 10px + env(safe-area-inset-bottom,0px)*.3)}
+#docks.bottom:not(.at-top) .vdock{padding-top:4px;padding-bottom:calc(4px + env(safe-area-inset-bottom,0px)*.3)}
 body.cal-emb.dp-bottom .ecal{min-height:0;height:calc(100dvh - var(--dock-h,56px) - 12px - var(--dkh))}
 body.cal-emb.dp-bottom .wrap{padding-bottom:calc(var(--dkh) + 4px)}
 body.dp-bottom .lpwrap{bottom:var(--dkh)}
