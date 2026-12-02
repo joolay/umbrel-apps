@@ -75,3 +75,17 @@ html .modal,html .modal-backdrop{width:calc(100vw / var(--bdsz,1))!important;hei
 html .modal{overflow-y:auto!important}
 html .modal-dialog,html .modal-content{max-height:none!important;height:auto!important}
 html .modal-body{max-height:none!important;height:auto!important;overflow:visible!important}
+/* glass pop-ups: frosted panel over a softly blurred, lightly dimmed page */
+html .modal-backdrop{background:rgba(20,28,48,.28)!important;opacity:1!important;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+html .modal-content{background:var(--glass-strong,rgba(255,255,255,.78))!important;-webkit-backdrop-filter:blur(22px) saturate(1.3);backdrop-filter:blur(22px) saturate(1.3);border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;border-radius:var(--r,18px)!important;box-shadow:0 18px 50px rgba(20,28,48,.35),inset 0 1px 0 rgba(255,255,255,.6)!important;overflow:hidden}
+html .modal-content .modal-header{padding:14px 20px!important;border-bottom:1px solid var(--glass-line,rgba(255,255,255,.65))!important;background:linear-gradient(180deg,rgba(255,255,255,.35),transparent)!important}
+html .modal-content .modal-title,html .modal-content .modal-header h4,html .modal-content .modal-header h5{font-weight:700;font-size:20px!important}
+html .modal-content .modal-body{padding:16px 20px!important;color:var(--text,#1b2233)!important}
+html .modal-content .modal-footer{border-top:1px solid var(--glass-line,rgba(255,255,255,.65))!important;padding:12px 20px!important}
+html .modal-content .form-control,html .modal-content select,html .modal-content input:not([type=checkbox]):not([type=radio]),html .modal-content textarea,html .modal-content .md-form input,html .modal-content .md-form textarea{background:color-mix(in srgb,var(--chip,#eef1f8) 70%,transparent)!important;border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;border-radius:var(--r-sm,12px)!important;padding:8px 12px!important;color:var(--text,#1b2233)!important;box-shadow:inset 0 1px 2px rgba(31,42,68,.08)!important}
+html .modal-content label,html .modal-content .md-form label{color:var(--muted,#6b7488)!important}
+html .modal-content .btn{background-color:var(--glass-strong,rgba(255,255,255,.78))!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-radius:var(--r-pill,999px)!important;box-shadow:0 2px 8px rgba(31,42,68,.14),inset 0 1px 0 rgba(255,255,255,.7)!important;font-weight:700}
+html .modal-content .btn-success,html .modal-content .btn.green,html .modal-content .btn-primary.green{background:linear-gradient(135deg,#34c26b,#1f9d55)!important;color:#fff!important;border-color:transparent!important}
+html .modal-content .btn-danger,html .modal-content .btn.red{background:linear-gradient(135deg,#ec5b5b,#cf3b3b)!important;color:#fff!important;border-color:transparent!important}
+html .modal-content .btn-floating{background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))!important;color:var(--accent-t,#fff)!important}
+html .modal-content .close{opacity:.7}
