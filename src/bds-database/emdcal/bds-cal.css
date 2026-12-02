@@ -89,3 +89,4 @@ html .modal-content .btn-success,html .modal-content .btn.green,html .modal-cont
 html .modal-content .btn-danger,html .modal-content .btn.red{background:linear-gradient(135deg,#ec5b5b,#cf3b3b)!important;color:#fff!important;border-color:transparent!important}
 html .modal-content .btn-floating{background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))!important;color:var(--accent-t,#fff)!important}
 html .modal-content .close{opacity:.7}
+html .bds-off{display:none!important}

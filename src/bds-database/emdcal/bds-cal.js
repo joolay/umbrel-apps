@@ -20,11 +20,21 @@
 
   var same = function (a, b) { a = a || []; b = b || []; return a.length === b.length && a.every(function (x, i) { return x === b[i]; }); };
   function excl() { try { var x = P && P.BDS_EXCL; return Array.isArray(x) ? x : []; } catch (e) { return []; } }
+  /* appointment window: BDS hides some of eMD's fields and buttons unless the person turned them on in BDS Settings (window.parent.BDS_SHOW = keys to show) */
+  function show() { try { var x = P && P.BDS_SHOW; return Array.isArray(x) ? x : []; } catch (e) { return []; } }
+  function dlg() {
+    var m = doc.querySelector("app-event-detail"); if (!m) return; var on = show();
+    function mark(k, el) { if (el) el.classList.toggle("bds-off", on.indexOf(k) < 0); }
+    [].forEach.call(m.querySelectorAll("button"), function (b) { if (/^not kept\s*\(billed\)/i.test(b.textContent.trim())) mark("nkb", b); });
+    [].forEach.call(m.querySelectorAll("img"), function (i) { if (/emr/i.test((i.alt || "") + " " + (i.getAttribute("src") || ""))) mark("emr", i); });
+    [].forEach.call(m.querySelectorAll("textarea"), function (t) { if (/primary complaint/i.test(t.getAttribute("placeholder") || "") || t.id === "complaint") mark("complaint", t.closest(".col-12") || t.parentElement); });
+    [].forEach.call(m.querySelectorAll("label"), function (l) { var t = l.textContent.trim().toLowerCase(), k = t === "location" ? "loc" : t === "procedure" ? "proc" : t === "auth number" ? "auth" : ""; if (k && l.parentElement && l.parentElement.querySelectorAll("label").length === 1) mark(k, l.parentElement); });
+  }
   function fix() {
     var ex = excl(), ng = window.ng;
     var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
     if (ob && ob.parentElement && !ob.parentElement.classList.contains("bds-ob-col")) { ob.parentElement.classList.add("bds-ob-col"); if (ob.parentElement.previousElementSibling) ob.parentElement.previousElementSibling.classList.add("bds-cal-col"); }
-    top();
+    top(); dlg();
     if (!ng || !ng.probe) return;
     notes(); vsw();
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view,mwl-calendar-month-view"), function (el) {
