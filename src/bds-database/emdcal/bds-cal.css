@@ -99,3 +99,6 @@ html .bds-off{display:none!important}
 .bds-q-present{color:#1f9d55}.bds-q-cancelled{color:#d98a00}.bds-q-notkept{color:#d64545}
 html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer-events:none!important}
 .cal-month-view .bds-qa{display:none}
+/* status buttons only appear when the pointer is over the appointment (touch screens have no hover, so they stay visible there) */
+@media (hover:hover){.cal-week-view .cal-event .bds-qa,.cal-day-view .cal-event .bds-qa{opacity:0;pointer-events:none;transition:opacity .15s}
+.cal-week-view .cal-event:hover .bds-qa,.cal-day-view .cal-event:hover .bds-qa,.cal-event .bds-qa:focus-within{opacity:1;pointer-events:auto}}
