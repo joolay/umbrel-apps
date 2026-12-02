@@ -117,4 +117,7 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 .bt-lab{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#6b7488);margin-bottom:2px}
 .bt-line{font-size:13px}
 .cal-tooltip{opacity:1!important}   /* angular-calendar fades the whole card to 90%: that is what let the cells show through */
-.bds-meta{font-size:12px;line-height:1.25;color:var(--muted,#6b7488)!important;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;font-variant-numeric:tabular-nums}
+.bds-phone,.bds-ma{font-size:12px;line-height:1.2;color:var(--muted,#6b7488)!important;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;font-variant-numeric:tabular-nums}
+.bds-phone{font-weight:600;color:var(--text,#1b2233)!important;opacity:.75}
+.cal-week-view .cal-event,.cal-day-view .cal-event{padding-top:7px!important}
+.bds-note{margin-top:2px!important}

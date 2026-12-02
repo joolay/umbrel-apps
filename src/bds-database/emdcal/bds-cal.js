@@ -91,17 +91,22 @@
     })();
   }
   doc.addEventListener("click", function (e) { var b = e.target && e.target.closest && e.target.closest(".bds-q"); if (!b) return; e.stopPropagation(); e.preventDefault(); quick(b.getAttribute("data-q"), b.closest(".cal-event")); }, true);
-  /* phone number and medical aid under the name (from the same data eMD uses for its hover card); only when the cell is tall enough */
+  /* phone number (its own line, above the note) and medical aid (below the note), from the same data eMD uses for its hover card; shown only when the cell is tall enough */
+  function put(box, cls, txt, before) {
+    var old = box.querySelector("." + cls);
+    if (!txt) { if (old) old.remove(); return; }
+    if (old) { if (old.textContent !== txt) { old.textContent = txt; old.title = txt; } return; }
+    var d = doc.createElement("div"); d.className = cls; d.textContent = txt; d.title = txt; box.insertBefore(d, before ? box.querySelector(before) : null);
+  }
   function meta(box, ev) {
-    var old = box.querySelector(".bds-meta"), v = ev && Array.isArray(ev.mycustomvalue) ? ev.mycustomvalue : null, txt = "";
+    var v = ev && Array.isArray(ev.mycustomvalue) ? ev.mycustomvalue : null, ph = "", ma = "", h = box.offsetHeight;
     if (v && ev.pat_refunid) {
-      var ph = String(v[2] == null ? "" : v[2]).trim(), ma = ""; if (!/^[+()\d][\d\s()+-]{6,}$/.test(ph)) ph = "";   /* a booking without a phone number shifts the list: do not show the name as a number */
+      ph = String(v[2] == null ? "" : v[2]).trim(); if (!/^[+()\d][\d\s()+-]{6,}$/.test(ph)) ph = "";   /* a booking without a phone number shifts the list: do not show the name as a number */
       for (var i = 0; i < v.length - 1; i++) if (/medical aid/i.test(String(v[i]))) { ma = String(v[i + 1] == null ? "" : v[i + 1]).trim(); break; }
-      txt = [ph, ma].filter(function (x) { return x && !/^(undefined|null)$/i.test(x) && !/:$/.test(x); }).join(" \u00b7 ");
+      if (!ma || /^(undefined|null)$/i.test(ma) || /:$/.test(ma)) ma = "";
     }
-    if (!txt || box.offsetHeight < 64) { if (old) old.remove(); return; }
-    if (old) { if (old.textContent !== txt) old.textContent = txt; return; }
-    var d = doc.createElement("div"); d.className = "bds-meta"; d.textContent = txt; d.title = txt; box.appendChild(d);
+    put(box, "bds-phone", h >= 56 ? ph : "", ".bds-note,.bds-ma");
+    put(box, "bds-ma", h >= 80 ? ma : "", null);
   }
   function notes() {
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view-event"), function (el) {
@@ -113,7 +118,7 @@
         var old = box.querySelector(".bds-note");
         if (!n) { if (old) old.remove(); return; }
         if (old) { if (old.textContent !== n) old.textContent = n; return; }
-        var d = doc.createElement("div"); d.className = "bds-note"; d.textContent = n; d.title = n; box.appendChild(d);
+        var d = doc.createElement("div"); d.className = "bds-note"; d.textContent = n; d.title = n; box.insertBefore(d, box.querySelector(".bds-ma"));
       } catch (e) { /* leave this one as eMD draws it */ }
     });
   }
