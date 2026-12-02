@@ -30,11 +30,29 @@
     [].forEach.call(m.querySelectorAll("textarea"), function (t) { if (/primary complaint/i.test(t.getAttribute("placeholder") || "") || t.id === "complaint") mark("complaint", t.closest(".col-12") || t.parentElement); });
     [].forEach.call(m.querySelectorAll("label"), function (l) { var t = l.textContent.trim().toLowerCase(), k = t === "location" ? "loc" : t === "procedure" ? "proc" : t === "auth number" ? "auth" : ""; if (k && l.parentElement && l.parentElement.querySelectorAll("label").length === 1) mark(k, l.parentElement); });
   }
+  /* hover card: eMD's black text box becomes a tidy glass card (type + time, name, phone, medical aid, notes) */
+  function tips() {
+    [].forEach.call(doc.querySelectorAll(".cal-tooltip-inner:not([data-bt])"), function (el) {
+      try {
+        var L = []; el.innerHTML.split(/<br\s*\/?>/i).forEach(function (s) { var t = doc.createElement("div"); t.innerHTML = s; (t.textContent || "").split(/\n+/).forEach(function (x) { x = x.replace(/\s+/g, " ").trim(); if (x) L.push(x); }); });
+        if (!L.length) return; el.setAttribute("data-bt", "1");
+        var head = [], secs = [], cur = null;
+        L.forEach(function (x) { if (/:$/.test(x)) { cur = { t: x.replace(/:$/, "").replace(/ info$/i, ""), l: [] }; secs.push(cur); } else if (cur) cur.l.push(x); else head.push(x); });
+        var type = head[0] || "", time = "", phone = "", name = [];
+        head.slice(1).forEach(function (x) { if (!time && /\d{1,2}:\d{2}/.test(x)) time = x.replace(/\s*-\s*/, " \u2013 "); else if (!phone && /^[+()\d][\d\s()+-]{6,}$/.test(x)) phone = x; else name.push(x); });
+        function e(c, t) { var n = doc.createElement("div"); n.className = c; n.textContent = t; return n; }
+        var out = doc.createDocumentFragment(), h = doc.createElement("div"); h.className = "bt-h"; h.appendChild(e("bt-type", type)); if (time) h.appendChild(e("bt-time", time)); out.appendChild(h);
+        if (name.length) out.appendChild(e("bt-name", name.join(" "))); if (phone) out.appendChild(e("bt-phone", phone));
+        secs.forEach(function (s) { var d2 = doc.createElement("div"); d2.className = "bt-sec"; d2.appendChild(e("bt-lab", s.t)); s.l.forEach(function (x) { d2.appendChild(e("bt-line", x)); }); out.appendChild(d2); });
+        el.textContent = ""; el.appendChild(out);
+      } catch (err) { /* leave eMD's own text */ }
+    });
+  }
   function fix() {
     var ex = excl(), ng = window.ng;
     var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
     if (ob && ob.parentElement && !ob.parentElement.classList.contains("bds-ob-col")) { ob.parentElement.classList.add("bds-ob-col"); if (ob.parentElement.previousElementSibling) ob.parentElement.previousElementSibling.classList.add("bds-cal-col"); }
-    top(); dlg();
+    top(); dlg(); tips();
     if (!ng || !ng.probe) return;
     notes(); vsw();
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view,mwl-calendar-month-view"), function (el) {
