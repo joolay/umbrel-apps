@@ -50,7 +50,7 @@
   var NOTES = {}, DEMO = {};
   /* age and sex from a South African ID number (YYMMDD SSSS ...): only the result is kept, never the number */
   function demo(id) {
-    id = String(id == null ? "" : id).replace(/\s+/g, ""); if (!/^\d{13}$/.test(id)) return null;
+    id = String(id == null ? "" : id).replace(/\D+/g, ""); if (id.length === 12) id = "0" + id; /* a stored number loses its leading zero (births 2000-2009) */ if (!/^\d{13}$/.test(id)) return null;
     var yy = +id.slice(0, 2), mm = +id.slice(2, 4), dd = +id.slice(4, 6), now = new Date(), cy = now.getFullYear() % 100, yr = yy > cy ? 1900 + yy : 2000 + yy;
     if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
     var age = now.getFullYear() - yr - ((now.getMonth() + 1 < mm || (now.getMonth() + 1 === mm && now.getDate() < dd)) ? 1 : 0);
@@ -90,8 +90,8 @@
   }
   function fill(el, txt, dm, key) {
     el.textContent = ""; el.setAttribute("data-k", key); el.title = (dm ? (dm.sex === "m" ? "Male, " : "Female, ") + dm.age + " years  " : "") + txt;
+    el.appendChild(doc.createElement("span")).textContent = txt;   /* phone number on the left, age and gender symbol on the right of the same line */
     if (dm) { var s = doc.createElement("span"); s.className = "bds-sx bds-sx-" + dm.sex; s.textContent = (dm.sex === "m" ? "\u2642" : "\u2640") + " " + dm.age; el.appendChild(s); }
-    if (txt) el.appendChild(doc.createTextNode((dm ? "  " : "") + txt));
   }
   function meta(box, ev) {
     var v = ev && Array.isArray(ev.mycustomvalue) ? ev.mycustomvalue : null, ph = "", ma = "", h = box.offsetHeight;
