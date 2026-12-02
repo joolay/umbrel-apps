@@ -47,8 +47,16 @@
     });
   }
   /* notes: eMD's own list drops them, but the data it receives has them; keep them by appointment id and show them in each appointment block */
-  var NOTES = {};
-  function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
+  var NOTES = {}, DEMO = {};
+  /* age and sex from a South African ID number (YYMMDD SSSS ...): only the result is kept, never the number */
+  function demo(id) {
+    id = String(id == null ? "" : id).replace(/\s+/g, ""); if (!/^\d{13}$/.test(id)) return null;
+    var yy = +id.slice(0, 2), mm = +id.slice(2, 4), dd = +id.slice(4, 6), now = new Date(), cy = now.getFullYear() % 100, yr = yy > cy ? 1900 + yy : 2000 + yy;
+    if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+    var age = now.getFullYear() - yr - ((now.getMonth() + 1 < mm || (now.getMonth() + 1 === mm && now.getDate() < dd)) ? 1 : 0);
+    return age < 0 || age > 120 ? null : { age: age, sex: +id.slice(6, 10) >= 5000 ? "m" : "f" };
+  }
+  function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm;   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
   try { var fo = window.fetch; window.fetch = function (u) { var r = fo.apply(this, arguments); if (/\/calevents\//.test(String(u && u.url || u))) r.then(function (x) { return x.clone().text(); }).then(function (tx) { keep(tx); soon(); }).catch(function () {}); return r; }; } catch (e) { /* leave as is */ }
   /* quick status buttons on every appointment cell (Present, Cancelled, Not kept): press the matching button inside eMD's own appointment window, which is kept invisible while it happens, so eMD saves it exactly as if it had been opened and clicked */
@@ -74,11 +82,16 @@
   }
   doc.addEventListener("click", function (e) { var b = e.target && e.target.closest && e.target.closest(".bds-q"); if (!b) return; e.stopPropagation(); e.preventDefault(); quick(b.getAttribute("data-q"), b.closest(".cal-event")); }, true);
   /* phone number (its own line, above the note) and medical aid (below the note), from the same data eMD uses for its hover card; shown only when the cell is tall enough */
-  function put(box, cls, txt, before) {
-    var old = box.querySelector("." + cls);
-    if (!txt) { if (old) old.remove(); return; }
-    if (old) { if (old.textContent !== txt) { old.textContent = txt; old.title = txt; } return; }
-    var d = doc.createElement("div"); d.className = cls; d.textContent = txt; d.title = txt; box.insertBefore(d, before ? box.querySelector(before) : null);
+  function put(box, cls, txt, before, dm) {
+    var old = box.querySelector("." + cls), key = (dm ? dm.sex + dm.age + "|" : "") + txt;
+    if (!txt && !dm) { if (old) old.remove(); return; }
+    if (old) { if (old.getAttribute("data-k") !== key) fill(old, txt, dm, key); return; }
+    var d = doc.createElement("div"); d.className = cls; fill(d, txt, dm, key); box.insertBefore(d, before ? box.querySelector(before) : null);
+  }
+  function fill(el, txt, dm, key) {
+    el.textContent = ""; el.setAttribute("data-k", key); el.title = (dm ? (dm.sex === "m" ? "Male, " : "Female, ") + dm.age + " years  " : "") + txt;
+    if (dm) { var s = doc.createElement("span"); s.className = "bds-sx bds-sx-" + dm.sex; s.textContent = (dm.sex === "m" ? "\u2642" : "\u2640") + " " + dm.age; el.appendChild(s); }
+    if (txt) el.appendChild(doc.createTextNode((dm ? "  " : "") + txt));
   }
   function meta(box, ev) {
     var v = ev && Array.isArray(ev.mycustomvalue) ? ev.mycustomvalue : null, ph = "", ma = "", h = box.offsetHeight;
@@ -87,7 +100,8 @@
       for (var i = 0; i < v.length - 1; i++) if (/medical aid/i.test(String(v[i]))) { ma = String(v[i + 1] == null ? "" : v[i + 1]).trim(); break; }
       if (!ma || /^(undefined|null)$/i.test(ma) || /:$/.test(ma)) ma = "";
     }
-    put(box, "bds-phone", h >= 56 ? ph : "", ".bds-note,.bds-ma");
+    var dm = ev && ev.pat_refunid ? DEMO[String(ev.id)] : null;
+    put(box, "bds-phone", h >= 56 ? ph : "", ".bds-note,.bds-ma", h >= 56 ? dm : null);
     put(box, "bds-ma", h >= 80 ? ma : "", null);
   }
   function notes() {

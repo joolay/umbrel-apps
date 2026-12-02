@@ -108,3 +108,4 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 .bds-phone{font-weight:600;color:var(--text,#1b2233)!important;opacity:.75}
 .cal-week-view .cal-event,.cal-day-view .cal-event{padding-top:7px!important}
 .bds-note{margin-top:2px!important}
+.bds-sx{font-weight:800;margin-right:2px}.bds-sx-m{color:#2f6fe0}.bds-sx-f{color:#d6457f}
