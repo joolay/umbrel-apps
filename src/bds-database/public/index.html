@@ -83,6 +83,8 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 body.dp-left .wrap{padding-left:calc(66px + env(safe-area-inset-left,0px))}body.dp-left .lpwrap{left:calc(66px + env(safe-area-inset-left,0px))}
 body.lp-tools.dp-left .lpwrap{right:calc(66px + env(safe-area-inset-right,0px))}
 .vdock.right{right:0}}
+body.dk-opp.dp-left .wrap{padding-right:66px}body.dk-opp.dp-right .wrap{padding-left:66px}@media(min-width:1024px){body.dk-opp.dp-left .wrap{padding-right:84px}body.dk-opp.dp-right .wrap{padding-left:84px}}
+
 .docpop{position:fixed;z-index:60;min-width:200px;max-width:70vw;padding:8px;border-radius:var(--r,18px);background:var(--glass-strong,rgba(255,255,255,.78));border:1px solid var(--glass-line,rgba(255,255,255,.65));box-shadow:var(--shadow);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}.docpop button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:var(--r-sm,12px);background:transparent;color:var(--text);font:inherit;cursor:pointer}.docpop button.on{background:color-mix(in srgb,var(--accent) 18%,transparent);font-weight:700}.docpop p{margin:6px 10px;color:var(--muted)}body.dp-top .wrap{margin-top:64px}body.dp-top .lpwrap{top:calc(var(--dock-h,64px) + 64px)}body.dp-top.dp-bottom .lpwrap{bottom:12px}body.dp-top.cal-emb .wrap{padding-bottom:12px}body.dp-top.cal-emb .ecal{height:calc(100dvh - var(--dock-h,64px) - 84px)}
 #docks.bottom .vdock{position:static;flex:0 1 auto;min-width:0;border:1px solid var(--glass-line);border-radius:18px;padding:6px;gap:4px;width:auto}
 
@@ -953,7 +955,15 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
   function dockScale() {
     var ds = ["vdock", "sdock", "tdock"].map(function (k) { return document.getElementById(k); }).filter(function (d) { return d && !d.hidden; });
     ds.forEach(function (d) { d.style.transform = ""; d.style.maxHeight = ""; });
+    document.body.classList.remove("dk-opp");
     if (!ds.length || dockPos() === "bottom") return;
+    /* docks locked to an edge that would have to shrink too far: the extra (third) dock moves to the opposite edge */
+    var vd0 = document.getElementById("vdock"), td0 = document.getElementById("tdock"), pos0 = dockPos();
+    if (td0 && !td0.hidden && !document.body.classList.contains("lp-tools")) {
+      var same = ds.filter(function (d) { return d.classList.contains("right") === (pos0 === "right"); }), top1 = vd0 && !vd0.hidden ? (parseFloat(getComputedStyle(vd0).top) || 64) : 64;
+      var need = same.reduce(function (a, d) { return a + d.offsetHeight; }, 0) + 12 * (same.length - 1);
+      if (same.length > 1 && (window.innerHeight - top1 - 8) / need < 0.8) { td0.classList.toggle("right", pos0 !== "right"); document.body.classList.add("dk-opp"); }
+    }
     [false, true].forEach(function (rt) {
       var g = ds.filter(function (d) { return d.classList.contains("right") === rt; }); if (!g.length) return;
       var vd = document.getElementById("vdock"), top0 = g.indexOf(vd) >= 0 ? (parseFloat(getComputedStyle(vd).top) || 64) : (g[0].id === "tdock" && document.body.classList.contains("lp-tools") ? 72 : 64);
@@ -962,6 +972,14 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     });
   }
   function applySDock() { applySDock0(); applyTDock(); dockScale(); }
+  /* a popup from the third dock (doctor menu, Legend, Calendar settings) closes as soon as any other dock button is used */
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("#vdock button,#sdock button,#tdock button"); if (!b) return;
+    if (b.closest("#tdock") && b.dataset.act === "cact" && b.dataset.n !== "doctor") { var q0 = $("#docpop"); if (q0) q0.remove(); return; }   // Legend / Settings open their own window
+    if (b.closest("#tdock") && b.dataset.n === "doctor") return;
+    var q = $("#docpop"); if (q) q.remove(); try { document.getElementById("ecal").contentWindow.BDSCal.close(); } catch (x) { /* no calendar open */ }
+    try { lpFrame().contentWindow.BDSLP.close(); } catch (x) { /* no launchpad open */ }
+  }, true);
   function docMenu(btn, cw) {   // doctor picker: lists eMD's own doctors in a small glass menu next to the dock button
     var old = $("#docpop"); if (old) { old.remove(); return; }
     cw.contentWindow.BDSCal.docs(function (l, cur) {
@@ -975,7 +993,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
     var td = $("#tdock"), sd = $("#sdock"), vd = $("#vdock"), pos = dockPos(), cal = S.view === "calendar" && calEmbed() === true && !!document.getElementById("ecal"), calx = ((S.me && S.me.prefs) || {}).calExtra === "1", lpt = S.view === "patient" && S.tab === "lp" && lpOn() && S.lp && S.lp.info, items = [];
     if (cal) items = [["cact", "doctor", "Doctor", "doctor"], ["cact", "search", "Search", "csearch"], ["cact", "legend", "Legend", "clegend"], ["cact", "settings", "Calendar settings", "cset"]].concat(calx ? [["cx", "walkin", "Walk-in list", "walkin"], ["cx", "theatre", "Theatre list", "theatre"], ["cx", "bulk", "Bulk reschedule", "bulk"]] : []);
     else if (lpt) items = (S.lp.info.tools || []).filter(function (x) { return !x.w || can("launchpad.edit"); }).map(function (x) { return ["lptool", x.k, x.label, "tool_" + x.k]; });
-    td.hidden = !items.length; if (!items.length) return;
+    td.hidden = !items.length; if (!items.length) { document.body.classList.remove("lp-tools"); return; }
     td.className = "vdock sdock tdock" + (pos === "left" ? "" : " " + pos);
     td.innerHTML = items.map(function (x) { return '<button type="button" data-act="' + x[0] + '" data-n="' + x[1] + '" aria-label="' + x[2] + '" title="' + x[2] + '" aria-pressed="false">' + (ICONS[x[3]] || ICONS.list) + "</button>"; }).join("");
     td.style.top = td.style.maxHeight = td.style.left = td.style.right = ""; document.body.classList.toggle("lp-tools", !!lpt && pos !== "bottom");

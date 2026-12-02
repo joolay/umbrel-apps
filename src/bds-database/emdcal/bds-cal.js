@@ -179,6 +179,25 @@
       } catch (e) { /* leave this day as eMD draws it */ }
     });
   }
+  /* day view: eMD draws every appointment 150px wide at the left; here they grow with the page (overlapping ones share the width) */
+  function dayfit() {
+    var rows = doc.querySelector(".cal-day-view .cal-hour-rows"); if (!rows) return;
+    var list = [].map.call(rows.querySelectorAll(".cal-event-container"), function (e) {
+      if (!e.hasAttribute("data-l0")) { var st = e.getAttribute("style") || "", m = /margin-left:\s*([\d.]+)px/.exec(st), t = /margin-top:\s*([\d.]+)px/.exec(st), h = /height:\s*([\d.]+)px/.exec(st); e.setAttribute("data-l0", m ? m[1] : "70"); e.setAttribute("data-t0", t ? t[1] : "0"); e.setAttribute("data-h0", h ? h[1] : "30"); }
+      return { e: e, l: +e.getAttribute("data-l0"), t: +e.getAttribute("data-t0"), b: +e.getAttribute("data-t0") + +e.getAttribute("data-h0") };
+    }).sort(function (a, b) { return a.t - b.t || a.l - b.l; });
+    if (!list.length) return;
+    var base = Math.min.apply(null, list.map(function (x) { return x.l; })), colw = 150, total = rows.clientWidth - base - 8, i = 0;
+    while (i < list.length) {
+      var j = i, end = list[i].b, cols = 1;
+      while (j < list.length && list[j].t < end) { end = Math.max(end, list[j].b); cols = Math.max(cols, Math.round((list[j].l - base) / colw) + 1); j++; }
+      var w = Math.floor(total / cols);
+      for (var k = i; k < j; k++) { var x = list[k], col = Math.round((x.l - base) / colw); x.e.style.setProperty("width", (w - 4) + "px", "important"); x.e.style.setProperty("margin-left", (base + col * w) + "px", "important"); }
+      i = j;
+    }
+  }
+  /* close whatever eMD has open on top of the calendar (Legend, Settings...) when another dock button is used */
+  function closeall() { [].forEach.call(doc.querySelectorAll("mdb-modal-container .close"), function (b) { if (b.offsetParent !== null) b.click(); }); }
   /* red line across the calendar at the current time (week and day views; only while today is shown) */
   function nowline() {
     var cols = doc.querySelector(".cal-time-events .cal-day-columns") || doc.querySelector(".cal-day-view .cal-hour-rows"), old = doc.querySelector(".bds-now");
@@ -194,8 +213,8 @@
     old.style.left = "0"; old.style.width = "100%";
   }
   setInterval(nowline, 30000);
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); }, 60); }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); dayfit(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
-  window.BDSCal = { bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
+  window.BDSCal = { close: closeall, bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
 })();

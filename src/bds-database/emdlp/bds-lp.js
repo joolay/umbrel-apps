@@ -43,6 +43,20 @@
       } else if (n > 120) { clearInterval(iv); post({ type: "error", message: "eMD's page did not load." }); }
     }, 250);
   }
+  // tidy-up (agreed with the owner 02/12/2026): hide the blue banner, the avatar, the mandatory-marker key, the "Personal Details" title, and the rarely used fields. Only hidden, never removed, so eMD still saves everything.
+  var HIDE_FIELDS = /^(Nickname|Maiden Name|Passport Number|Title|Home language|Marital Status)\s*\*?$/;
+  function tidy() {
+    var cr = $("#crudType"); if (cr) { var bc = cr.closest(".card-header"); if (bc && !bc.classList.contains("bds-hide")) bc.classList.add("bds-hide"); }   /* the banner is the header of the big card that also holds the form */
+    var body = $("#PatBodyPatient"), card = body && body.querySelector(".card.card-stats");
+    if (card && !card.hasAttribute("data-bds-tidy")) {
+      card.setAttribute("data-bds-tidy", "1");
+      var h = card.querySelector(":scope > .card-header"); if (h) h.classList.add("bds-hide");
+      var nodes = [].slice.call(card.childNodes), cc = card.querySelector(":scope > .card-content"), key = null;
+      nodes.forEach(function (n) { if (n === cc) key = false; else if (key === null && n !== h && (n.nodeType === 3 || n.nodeName === "I")) { var s = doc.createElement("span"); s.className = "bds-hide"; card.insertBefore(s, n); s.appendChild(n); } });
+    }
+    var pc = body && body.querySelector("p.category"); if (pc && /^Personal Details$/i.test(pc.textContent.trim())) pc.classList.add("bds-hide");
+    $$("#PatBodyPatient label.control-label, #PatBodyPatient .stats > label").forEach(function (l) { if (HIDE_FIELDS.test(l.textContent.trim().replace(/\s+/g, " "))) { var w = l.closest(".stats"), fg = w && w.parentElement; if (fg && fg.classList.contains("form-group") && fg.children.length <= 3) w = fg;   /* a field is a form-group holding the label column and the input column */ if (w && !w.classList.contains("bds-hide")) w.classList.add("bds-hide"); } });
+  }
   function chrome() {   // mark eMD's own menu column and the column next to it so the style sheet can hide the one and widen the other
     $$("a[onclick^='PatNavAction']").forEach(function (a) { var u = a.closest("ul"); if (u && !u.classList.contains("bds-hide")) u.classList.add("bds-hide"); });
     var m = $("#mySidenav"); if (m && !m.classList.contains("bds-hide")) { m.classList.add("bds-hide"); var s = m.nextElementSibling; if (s) s.classList.add("bds-wide"); }
@@ -58,11 +72,15 @@
   }, true);
   doc.addEventListener("DOMContentLoaded", function () {
     open(); chrome();
-    try { new MutationObserver(function () { chrome(); soon(); }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); } catch (e) { /* no observer */ }
+    try { new MutationObserver(function () { chrome(); tidy(); soon(); }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); } catch (e) { /* no observer */ }
   });
   window.BDSLP = {
     info: info,
     tab: function (i) { var t = tabs()[i]; if (t) { t.el.click(); soon(); return true; } return false; },
+    close: function () {   // close whatever a tool button opened on top of the launchpad (eMD dialogs) before another button is used
+      $$(".modal.in .close,.modal.show .close,.modal.in [data-dismiss='modal'],.modal.show [data-dismiss='modal'],.ui-dialog-titlebar-close").forEach(function (b) { if (b.offsetParent !== null) b.click(); });
+      try { if (window.jQuery) { window.jQuery(".modal.in,.modal.show").modal("hide"); window.jQuery(".ui-dialog-content:visible").dialog("close"); } } catch (e) { /* none open */ }
+    },
     tool: function (k) { var e = tool(k); if (e) { e.click(); soon(); return true; } return false; },
     open: function (u) { if (/^[0-9A-Fa-f]{32}$/.test(u)) try { window.LoadInclusivePatientMain("read", String(u).toUpperCase(), "initialize"); return true; } catch (e) { return false; } return false; }
   };
