@@ -33,7 +33,7 @@ app-onlinebookings{display:block;background:var(--glass,rgba(255,255,255,.58));b
 html.bds-nobk .bds-ob-col{display:none!important}
 html.bds-nobk .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;width:100%!important}
 /* notes shown inside each appointment block */
-.bds-note{color:var(--text,#1b2233)!important;font-size:13px;line-height:1.25;font-style:italic;opacity:.8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.bds-note{color:var(--text,#1b2233)!important;font-size:11px;line-height:1.25;font-style:italic;opacity:.8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 
 /* the Day / Week / Month switch lives in the BDS dock */
 .bds-vsw{display:none!important}
@@ -43,7 +43,7 @@ body{padding-left:12px!important;padding-right:12px!important;box-sizing:border-
 /* the round buttons at the bottom (new event, walk-ins, theatre list, bulk reschedule): hidden here; BDS offers the last three in a dock if switched on in Settings */
 .fixed-action-btn{display:none!important}
 
-.cal-event,.cal-event mwl-calendar-event-title,.cal-event mwl-calendar-event-title *{font-size:15px!important;line-height:1.25!important}
+.cal-event,.cal-event mwl-calendar-event-title,.cal-event mwl-calendar-event-title *{font-size:12px!important;line-height:1.25!important}
 html .bds-top{display:none!important}
 /* glass appointments: eMD's colour stays (it carries meaning), with a frosted sheen, light edge and soft depth */
 .cal-week-view .cal-event,.cal-day-view .cal-event,.cal-month-view .cal-event{background-image:linear-gradient(160deg,rgba(255,255,255,.42),rgba(255,255,255,.04) 55%)!important;border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;box-shadow:0 4px 14px rgba(31,42,68,.14),inset 0 1px 0 rgba(255,255,255,.6)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--text,#1b2233)!important}
@@ -68,7 +68,7 @@ html .bds-wrap{overflow:visible!important}
 html .bds-wrap>.row{margin-left:0!important;margin-right:0!important}
 html .bds-wrap>.row>[class*=col-]{padding-left:0!important;padding-right:0!important}
 /* day names, dates and times match the appointment text size */
-.cal-week-view .cal-day-headers .cal-header,.cal-week-view .cal-day-headers .cal-header b,.cal-week-view .cal-day-headers .cal-header span,.cal-day-view .cal-day-headers .cal-header,.cal-week-view .cal-time-label-column,.cal-week-view .cal-time-label-column .cal-time,.cal-week-view .cal-time-label-column .cal-hour,.cal-day-view .cal-time-label-column,.cal-day-view .cal-time-label-column .cal-time{font-size:15px!important;line-height:1.25!important}
+.cal-week-view .cal-day-headers .cal-header,.cal-week-view .cal-day-headers .cal-header b,.cal-week-view .cal-day-headers .cal-header span,.cal-day-view .cal-day-headers .cal-header,.cal-week-view .cal-time-label-column,.cal-week-view .cal-time-label-column .cal-time,.cal-week-view .cal-time-label-column .cal-hour,.cal-day-view .cal-time-label-column,.cal-day-view .cal-time-label-column .cal-time{font-size:12px!important;line-height:1.25!important}
 .cal-week-view .cal-day-headers .cal-header b{font-weight:700}
 /* pop-ups (appointment detail etc.) under the page zoom: the dimmed backdrop covers the whole screen and the form shows in full, without its own scrollbar */
 html .modal,html .modal-backdrop{width:calc(100vw / var(--bdsz,1))!important;height:calc(100vh / var(--bdsz,1))!important}
@@ -104,8 +104,8 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 .cal-week-view .cal-event:hover .bds-qa,.cal-day-view .cal-event:hover .bds-qa,.cal-event .bds-qa:focus-within{opacity:1;pointer-events:auto}}
 /* no hover card: the phone number, medical aid and notes are in the cell itself */
 .cal-tooltip,mwl-calendar-tooltip-window{display:none!important}
-.bds-phone,.bds-ma{font-size:12px;line-height:1.2;color:var(--muted,#6b7488)!important;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;font-variant-numeric:tabular-nums}
+.bds-phone,.bds-ma{font-size:10px;line-height:1.2;color:var(--muted,#6b7488)!important;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;font-variant-numeric:tabular-nums}
 .bds-phone{font-weight:600;color:var(--text,#1b2233)!important;opacity:.75}
 .cal-week-view .cal-event,.cal-day-view .cal-event{padding-top:7px!important}
 .bds-note{margin-top:2px!important}
-.bds-sx{font-weight:800;margin-right:2px}.bds-sx-m{color:#2f6fe0}.bds-sx-f{color:#d6457f}
+.bds-phone{display:flex;justify-content:space-between;align-items:baseline;gap:6px}.bds-phone>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}.bds-sx{font-weight:800;flex:none;margin-left:auto}.bds-sx-m{color:#2f6fe0}.bds-sx-f{color:#d6457f}
