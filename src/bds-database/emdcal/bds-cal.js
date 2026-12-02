@@ -197,6 +197,23 @@
       i = j;
     }
   }
+  /* week and day view: on a phone the page is zoomed down to the screen width and the grid ends well above the bottom; make every hour taller so the grid uses the whole height */
+  function growgrid() {
+    try {
+      var wv = doc.querySelector("mwl-calendar-week-view") || doc.querySelector("mwl-calendar-day-view"); if (!wv || !window.ng || !window.ng.probe) return;
+      var c = window.ng.probe(wv).componentInstance; if (!c || typeof c.hourSegmentHeight !== "number") return;
+      if (!c.__bds0) c.__bds0 = c.hourSegmentHeight;
+      var z = parseFloat(root.getAttribute("data-bdsz")) || 1, ih = window.innerHeight || root.clientHeight, nat = root.scrollHeight / z, n = doc.querySelectorAll(".cal-time-label-column .cal-hour-segment").length || doc.querySelectorAll(".cal-day-view .cal-hour-segment").length;
+      if (!n || ih < 200 || nat < 100) return;
+      var h = c.hourSegmentHeight, want = Math.max(c.__bds0, Math.min(c.__bds0 * 2.6, Math.floor(h + (ih / z - 8 - nat) / n)));
+      if (Math.abs(want - h) < 2) return;
+      c.hourSegmentHeight = want;
+      var ch = { hourSegmentHeight: { previousValue: h, currentValue: want, firstChange: false }, events: { previousValue: c.events, currentValue: c.events, firstChange: false } };
+      if (c.ngOnChanges) c.ngOnChanges(ch);
+      if (window.ng.applyChanges) window.ng.applyChanges(wv); else if (c.cdr && c.cdr.markForCheck) c.cdr.markForCheck();
+      [].forEach.call(doc.querySelectorAll(".cal-day-view .cal-event-container"), function (e) { e.removeAttribute("data-l0"); e.removeAttribute("data-t0"); e.removeAttribute("data-h0"); });
+    } catch (e) { /* leave eMD's own hour height */ }
+  }
   /* close whatever eMD has open on top of the calendar (Legend, Settings...) when another dock button is used */
   function closeall() { [].forEach.call(doc.querySelectorAll("mdb-modal-container .close"), function (b) { if (b.offsetParent !== null) b.click(); }); }
   /* red line across the calendar at the current time (week and day views; only while today is shown) */
@@ -214,7 +231,7 @@
     old.style.left = "0"; old.style.width = "100%";
   }
   setInterval(nowline, 30000);
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); dayfit(); }, 60); }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); dayfit(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { close: closeall, bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
