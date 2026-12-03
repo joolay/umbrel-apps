@@ -15,15 +15,25 @@
   function dmy(ms) { var d = new Date(ms); return ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + d.getFullYear(); }
   function css() {
     if (document.getElementById("jz-ver-css")) return; var st = document.createElement("style"); st.id = "jz-ver-css";
-    st.textContent = ".jz-vb{position:fixed;left:50%;top:calc(var(--dock-h,56px) + 10px);z-index:25;transform:translate(-50%,-14px);opacity:0;pointer-events:none;transition:opacity .35s,transform .35s;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 24px);padding:7px 16px;border-radius:99px;border:1px solid var(--glass-line,rgba(0,0,0,.12));background:var(--glass,rgba(255,255,255,.75));-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 8px 24px rgba(0,0,0,.14);color:var(--text,inherit);font:inherit;font-size:.82rem;cursor:pointer;white-space:nowrap}" +
-      ".jz-vb.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}.jz-vb b{font-weight:700}.jz-vb i{width:8px;height:8px;border-radius:50%;background:#2f9e6b;flex:none}.jz-vb.up i{background:#f5a524}.jz-vb em{font-style:normal;font-weight:600;color:#2f9e6b}.jz-vb.up em{color:#b97500}[data-theme=dark] .jz-vb.up em{color:#ffc15a}" +
+    st.textContent = ".jz-vb{position:fixed;left:50%;top:calc(var(--dock-h,56px) + 10px);z-index:25;transform:translate(-50%,-14px);opacity:0;pointer-events:none;transition:opacity .35s,transform .35s;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);padding:14px 26px;border-radius:99px;border:1px solid var(--glass-line,rgba(0,0,0,.12));background:var(--glass,rgba(255,255,255,.75));-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 12px 32px rgba(0,0,0,.18);color:var(--text,inherit);font:inherit;font-size:1.12rem;cursor:pointer;white-space:nowrap}" +
+      ".jz-vb.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}.jz-vb b{font-weight:700}.jz-vb i{width:12px;height:12px;border-radius:50%;background:#2f9e6b;flex:none}.jz-vb.up i{background:#f5a524}.jz-vb em{font-style:normal;font-weight:600;color:#2f9e6b}.jz-vb.up em{color:#b97500}[data-theme=dark] .jz-vb.up em{color:#ffc15a}" +
       "@media(prefers-reduced-motion:reduce){.jz-vb{transition:opacity .2s}}";
     document.head.appendChild(st);
+  }
+  /* "Updated" icon next to the title: shown from the moment the running version differs from the one the person signed in with, and it stays until the next sign-in
+     (the sign-in screen, gate.js, records the running version under the same key). No record yet = nothing to compare with, so the version is remembered and no icon is shown. */
+  var LV = "jz.loginver:" + url;
+  function mark(j) {
+    if (!j || !j.version) return; var base = null; try { base = localStorage.getItem(LV); if (!base) { localStorage.setItem(LV, j.version); base = j.version; } } catch (x) { return; }
+    var br = document.querySelector(".topbar .brand"), old = document.getElementById("jz-upd"); if (base === j.version) { if (old) old.remove(); return; }
+    if (!document.getElementById("jz-upd-css")) { var st = document.createElement("style"); st.id = "jz-upd-css"; st.textContent = ".jz-upd{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:#2f9e6b;color:#fff;box-shadow:0 0 0 3px rgba(47,158,107,.25);cursor:help;align-self:center}.jz-upd svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}"; document.head.appendChild(st); }
+    if (!br) return; if (!old) { old = document.createElement("span"); old.id = "jz-upd"; old.className = "jz-upd"; old.setAttribute("role", "img"); old.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg>'; br.appendChild(old); }
+    old.title = "Updated to v" + String(j.version).replace(/[^0-9.]/g, "") + " (you signed in on v" + String(base).replace(/[^0-9.]/g, "") + "). This mark stays until you sign in again."; old.setAttribute("aria-label", old.title);
   }
   function hide() { if (timer) { clearTimeout(timer); timer = null; } if (el) { el.classList.remove("on"); el.setAttribute("aria-hidden", "true"); } }
   function mount() { if (el) return el; css(); el = document.createElement("button"); el.type = "button"; el.className = "jz-vb"; el.setAttribute("role", "status"); el.addEventListener("click", function () { if (el.dataset.reload) location.reload(); else hide(); }); document.body.appendChild(el); return el; }
   function show(j) {
-    if (!j || !j.version) return; if (first === null) first = j.version;
+    mark(j); if (!j || !j.version) return; if (first === null) first = j.version;
     var cls = "", txt = "", ms = 6000, reload = false, title = "";
     if (j.version !== first) { txt = "Updated, tap to reload"; ms = 0; reload = true; title = "This app was updated to v" + j.version + ". Tap to load it."; }
     else if (j.latest && newer(j.latest, j.version)) { cls = "up"; txt = "Please update"; ms = 12000; title = "v" + j.latest + " is available. Update it in umbrelOS or App Updater."; }

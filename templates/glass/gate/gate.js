@@ -20,6 +20,8 @@
     spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>'
   };
   window.JZGate = function (o) {
+    /* the person is about to sign in: remember which version is running now, so the app can show its "Updated" mark if it is updated later in this session (appversion.js reads the same key) */
+    try { fetch(o.versionUrl || "api/version", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.version) localStorage.setItem("jz.loginver:" + (o.versionUrl || "api/version"), j.version); }).catch(function () {}); } catch (e) { /* no version feed */ }
     var TOKEN = o.tokenKey || "gd.token", HEAD = o.tokenHeader || "x-gd-token", NAME = o.name || "JoolzApp", ACCT = o.account || "JoolzApp";   // o.account: another network (JoolzApp Biz) names its own accounts
     var cfg = {}, view = document.getElementById("view"), sub = document.getElementById("sub"), card = document.getElementById("card");
     document.body.classList.add("jz-gate");
