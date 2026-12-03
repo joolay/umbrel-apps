@@ -8,7 +8,7 @@
   if (!/^[0-9A-F]{32}$/.test(UNID) && !NEWFN[NEW]) return;        // a normal eMD page: leave it alone
   if (!/^[0-9A-F]{32}$/.test(UNID)) UNID = "";
   root.classList.add("bds-lp");
-  var REMOVED = /^(pathology|growth chart|clinical sketchpad)$/i, WRITE = { edit: 1, update: 1, claim: 1, dependant: 1, tools: 1 };
+  var REMOVED = /^(pathology|growth chart|clinical sketchpad)$/i, WRITE = { edit: 1, update: 1, claim: 1, dependant: 1, tools: 1, credit: 1 };
   var $ = function (s, r) { return (r || doc).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || doc).querySelectorAll(s)); };
   var txt = function (e) { return (e.textContent || "").replace(/\s+/g, " ").trim(); };
   var post = function (m) { try { m.bdslp = true; parent.postMessage(m, location.origin); } catch (e) { /* standalone */ } };
@@ -21,7 +21,7 @@
     });
     return out;
   }
-  var TOOLDEF = [["edit", "Edit", "#addDependantAction button.btn", /^edit$/i], ["update", "Update patient", "#UpdateInclusivePatAction", null], ["claim", "New claim", "#addDependantAction button", /^claim$/i], ["dependant", "New dependant", "#newDependantBtn", null], ["benefits", "Patient benefits", "#addDependantAction button", /patient benefits$/i], ["tools", "Tools", "#addDependantAction button", /tools$/i], ["selfreg", "Self registration", "#patientSelfRegistrationBtn", null]];
+  var TOOLDEF = [["edit", "Edit", "#addDependantAction button.btn", /^edit$/i], ["update", "Update patient", "#UpdateInclusivePatAction", null], ["claim", "New claim", "#addDependantAction button", /^claim$/i], ["dependant", "New dependant", "#newDependantBtn", null], ["benefits", "Patient benefits", "#addDependantAction button", /patient benefits$/i], ["tools", "Tools", "#addDependantAction button", /tools$/i], ["selfreg", "Self registration", "#patientSelfRegistrationBtn", null], ["credit", "Add credit", "#PatBodyPatient button, #PatBodyPatient a.btn, #PatBodyPatient a[onclick], #PatBodyPatient input[type=button]", /^add credit$/i]];
   function tool(k) {
     for (var i = 0; i < TOOLDEF.length; i++) if (TOOLDEF[i][0] === k) {
       var d = TOOLDEF[i], l = $$(d[2]); if (d[3]) l = l.filter(function (b) { return d[3].test(txt(b).replace(/^[a-z_]+\s+(?=[A-Z])/, "")); });
@@ -47,7 +47,7 @@
     }, 250);
   }
   // tidy-up (agreed with the owner 02/12/2026): hide the blue banner, the avatar, the mandatory-marker key, the "Personal Details" title, and the rarely used fields. Only hidden, never removed, so eMD still saves everything.
-  var HIDE_FIELDS = /^(Nickname|Maiden Name|Passport Number|Title|Home language|Marital Status)\s*\*?$/;
+  var HIDE_FIELDS = /^(Nickname|Maiden Name|Passport Number|Title|Home language|Marital Status|Chronic Med[a-z.]*|Referring Dr[a-z. ]*|Referring Doctor[a-z. ]*|File (N[a-z.]*|#)|Dr\.? Email|Doctor.s Email)\s*\*?$/i;
   function tidy() {
     var cr = $("#crudType"); if (cr) { var bc = cr.closest(".card-header"); if (bc && !bc.classList.contains("bds-hide")) bc.classList.add("bds-hide"); }   /* the banner is the header of the big card that also holds the form */
     var body = $("#PatBodyPatient"), card = body && body.querySelector(".card.card-stats");
@@ -63,6 +63,13 @@
   function chrome() {   // mark eMD's own menu column and the column next to it so the style sheet can hide the one and widen the other
     $$("a[onclick^='PatNavAction']").forEach(function (a) { var u = a.closest("ul"); if (u && !u.classList.contains("bds-hide")) u.classList.add("bds-hide"); });
     var m = $("#mySidenav"); if (m && !m.classList.contains("bds-hide")) { m.classList.add("bds-hide"); var s = m.nextElementSibling; if (s) s.classList.add("bds-wide"); }
+    var cr = tool("credit"); if (cr && !cr.classList.contains("bds-hide")) cr.classList.add("bds-hide");   /* "Add credit" lives in the third dock instead (clicking a hidden button still works) */
+    $$("footer").forEach(function (f) { if (!f.querySelector("form,input,select,textarea") && !f.classList.contains("bds-hide")) f.classList.add("bds-hide"); });   /* eMD's footer: the "eMD ... licensed to" banner under the page */
+    if (Date.now() - (chrome.t || 0) < 3000 || doc.querySelector(".bds-lic")) return; chrome.t = Date.now();   /* scan at most every 3 s (a big page must not slow down), and not again once found */
+    $$("body *").forEach(function (e) {   /* the licence banner when it is not a footer element: a small block at the bottom whose text says licensed / licence, holding no form fields */
+      if (e.classList.contains("bds-hide") || e.children.length > 6 || !/licen[sc]e[ds]?\b/i.test(e.textContent || "") || (e.textContent || "").length > 220 || e.querySelector("form,input,select,textarea,button")) return;
+      var r = e.getBoundingClientRect(), tall = Math.max(doc.documentElement.scrollHeight, 1); if (r.height && r.top + (window.pageYOffset || 0) > tall * 0.6) e.classList.add("bds-hide", "bds-lic");
+    });
   }
   // eMD's clinical-notes app (#InclusivePatientMEAN, an iframe 100vh tall) stays on top of the page when another tab is chosen, so the other tabs end up pushed out of sight: hide it unless Clinical Notes is the chosen tab
   function meanFix(li) {

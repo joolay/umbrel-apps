@@ -116,6 +116,7 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 
 /* month view: appointments listed as small lines instead of dots */
 .cal-month-view .cal-cell-row .cal-events{display:none!important}
+.cal-month-view .cal-day-badge{display:none!important}
 .bds-mlist{display:flex;flex-direction:column;gap:2px;padding:0 4px 4px;min-width:0;pointer-events:none}
 .bds-mp{display:block;box-sizing:border-box;font-size:11px;line-height:15px;height:15px;padding:0 6px;border-radius:6px;border-left:3px solid var(--mp,#2a6bab);background:color-mix(in srgb,var(--ms,#c1ddf9) 70%,var(--glass-strong,#fff));color:var(--text,#1b2233);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bds-mp.bds-plain{border-left-color:var(--muted,#6b7488);background:color-mix(in srgb,var(--muted,#6b7488) 22%,var(--glass-strong,#fff))}

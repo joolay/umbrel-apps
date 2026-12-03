@@ -50,18 +50,18 @@
   var NOTES = {}, DEMO = {};
   /* age and sex from a South African ID number (YYMMDD SSSS ...): only the result is kept, never the number */
   function demo(id) {
-    id = String(id == null ? "" : id).replace(/\D+/g, ""); if (id.length === 12) id = "0" + id; /* a stored number loses its leading zero (births 2000-2009) */ if (!/^\d{13}$/.test(id)) return null;
+    id = String(id == null ? "" : id).replace(/\D+/g, ""); if (id.length === 12) id = "0" + id; /* a stored number loses its leading zero (births 2000-2009) */ if (!/^\d{13}$/.test(id) && !/^\d{6}$/.test(id)) return null;   /* only the first 6 digits (the birthday) are enough for an age */
     var yy = +id.slice(0, 2), mm = +id.slice(2, 4), dd = +id.slice(4, 6), now = new Date(), cy = now.getFullYear() % 100, yr = yy > cy ? 1900 + yy : 2000 + yy;
     if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
     var age = now.getFullYear() - yr - ((now.getMonth() + 1 < mm || (now.getMonth() + 1 === mm && now.getDate() < dd)) ? 1 : 0);
-    return age < 0 || age > 120 ? null : { age: age, sex: +id.slice(6, 10) >= 5000 ? "m" : "f" };
+    return age < 0 || age > 120 ? null : { age: age, sex: id.length < 13 ? "" : +id.slice(6, 10) >= 5000 ? "m" : "f" };
   }
   var PAT = {};
   /* the booking carries no ID number: ask BDS for the patient's age and gender (found through the patient record), once per patient */
   var ASKED = {};
   function lookup(x) {
     var u = String(x.pat_refunid).toUpperCase(), q = String(x.patient_lastname || x.patient_name || "").trim(); if (!/^[0-9A-F]{32}$/.test(u) || q.length < 3 || ASKED[u]) return; ASKED[u] = 1;
-    try { fetch("/api/patage?unid=" + u + "&q=" + encodeURIComponent(q), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { if (j && typeof j.age === "number") { PAT[u] = { age: j.age, sex: j.gender === "Male" ? "m" : "f" }; DEMO[String(x.id)] = PAT[u]; soon(); } }).catch(function () { delete ASKED[u]; }); } catch (e) { delete ASKED[u]; }
+    try { fetch("/api/patage?unid=" + u + "&q=" + encodeURIComponent(q), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { if (j && typeof j.age === "number") { PAT[u] = { age: j.age, sex: j.gender === "Male" ? "m" : j.gender === "Female" ? "f" : "" }; DEMO[String(x.id)] = PAT[u]; soon(); } }).catch(function () { delete ASKED[u]; }); } catch (e) { delete ASKED[u]; }
   }
   function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm; else if (x.pat_refunid) { var pu = String(x.pat_refunid).toUpperCase(); if (PAT[pu]) DEMO[String(x.id)] = PAT[pu]; else lookup(x); }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
@@ -96,9 +96,9 @@
     var d = doc.createElement("div"); d.className = cls; fill(d, txt, dm, key); box.insertBefore(d, before ? box.querySelector(before) : null);
   }
   function fill(el, txt, dm, key) {
-    el.textContent = ""; el.setAttribute("data-k", key); el.title = (dm ? (dm.sex === "m" ? "Male, " : "Female, ") + dm.age + " years  " : "") + txt;
+    el.textContent = ""; el.setAttribute("data-k", key); el.title = (dm ? (dm.sex === "m" ? "Male, " : dm.sex === "f" ? "Female, " : "") + dm.age + " years  " : "") + txt;
     el.appendChild(doc.createElement("span")).textContent = txt;   /* phone number on the left, age and gender symbol on the right of the same line */
-    if (dm) { var s = doc.createElement("span"); s.className = "bds-sx bds-sx-" + dm.sex; s.textContent = (dm.sex === "m" ? "\u2642" : "\u2640") + " " + dm.age; el.appendChild(s); }
+    if (dm) { var s = doc.createElement("span"); s.className = "bds-sx bds-sx-" + dm.sex; s.textContent = (dm.sex === "m" ? "\u2642 " : dm.sex === "f" ? "\u2640 " : "") + dm.age; el.appendChild(s); }
   }
   function meta(box, ev) {
     var v = ev && Array.isArray(ev.mycustomvalue) ? ev.mycustomvalue : null, ph = "", ma = "", h = box.offsetHeight;
