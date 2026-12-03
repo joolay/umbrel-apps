@@ -1017,15 +1017,21 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
       var need = same.reduce(function (a, d) { return a + d.offsetHeight; }, 0) + 12 * (same.length - 1);
       if (same.length > 1 && (window.innerHeight - top1 - 8) / need < 0.8) { td0.classList.toggle("right", pos0 !== "right"); document.body.classList.add("dk-opp"); }
     }
+    var plan = [];   /* first work out each edge's docks, then give every dock the SAME scale (the smallest that fits), so the left and right docks are one size */
     [false, true].forEach(function (rt) {
       var g = ds.filter(function (d) { return d.classList.contains("right") === rt; }); if (!g.length) return;
       var vd = document.getElementById("vdock"), top0 = g.indexOf(vd) >= 0 ? (parseFloat(getComputedStyle(vd).top) || 64) : (g[0].id === "tdock" && document.body.classList.contains("lp-tools") ? 72 : 64);
-      var hs = g.map(function (d) { return d.offsetHeight; }), tot = hs.reduce(function (a, b) { return a + b; }, 0) + 12 * (g.length - 1), s, t = top0;
+      var hs = g.map(function (d) { return d.offsetHeight; }), tot = hs.reduce(function (a, b) { return a + b; }, 0) + 12 * (g.length - 1), s;
       if (sc) {   // no shrinking: a dock that does not fit keeps its button size and scrolls
         s = us; var availU = (window.innerHeight - top0 - 8) / s - 12 * (g.length - 1), sumH = hs.reduce(function (a, b) { return a + b; }, 0);
         if (sumH > availU) hs = g.map(function (d, i) { d.style.maxHeight = Math.max(60, Math.floor(availU * hs[i] / sumH)) + "px"; d.classList.add("scr"); return d.offsetHeight; });
       } else s = Math.max(0.6, Math.min(us, (window.innerHeight - top0 - 8) / tot));
-      g.forEach(function (d, i) { if (d === vd) { if (i === 0 && s === 1) d.style.top = ""; else d.style.top = t + "px"; } else d.style.top = t + "px"; if (s !== 1) { d.style.transformOrigin = rt ? "top right" : "top left"; d.style.transform = "scale(" + s + ")"; } t += hs[i] * s + 12 * s; });
+      plan.push({ g: g, vd: vd, rt: rt, hs: hs, s: s, top0: top0 });
+    });
+    var common = sc ? 0 : Math.min.apply(null, plan.map(function (p) { return p.s; }));
+    plan.forEach(function (p) {
+      var s = common || p.s, t = p.top0, vd = p.vd, rt = p.rt, hs = p.hs;
+      p.g.forEach(function (d, i) { if (d === vd) { if (i === 0 && s === 1) d.style.top = ""; else d.style.top = t + "px"; } else d.style.top = t + "px"; if (s !== 1) { d.style.transformOrigin = rt ? "top right" : "top left"; d.style.transform = "scale(" + s + ")"; } t += hs[i] * s + 12 * s; });
     });
   }
   function applySDock() { applySDock0(); applyTDock(); dockScale(); }
