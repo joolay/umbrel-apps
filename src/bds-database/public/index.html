@@ -198,6 +198,8 @@ body.dp-bottom .wrap,body.dkz.dp-bottom .wrap,body.cal-emb.dp-bottom .wrap{paddi
 body.dp-bottom .lpwrap{bottom:var(--dkh)}
 #docks.bottom .vdock button{flex:none;width:calc(46px*var(--dks,1));height:calc(46px*var(--dks,1));max-width:none;aspect-ratio:auto}#docks.bottom .vdock button svg{width:calc(26px*var(--dks,1));height:calc(26px*var(--dks,1));max-width:none}
 }
+/* phone held upright: the calendar starts clear of the docks and uses the rest of the width */
+@media (max-width:600px) and (orientation:portrait){body.cal-emb.dp-left .wrap{padding-left:calc(60px + env(safe-area-inset-left,0px));padding-right:4px}}
 </style>
 </head>
 <body>
@@ -1164,7 +1166,11 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   }
   document.addEventListener("pointerdown", function (e) { if ($("#spop") && !(e.target.closest && e.target.closest("#spop,#qdock"))) closeSearch(); }, true);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSearch(); });
-  function applySDock() { document.body.classList.toggle("cal-day", S.view === "calendar" && S.cal.mode === "day"); applySDock0(); applyQDock(); applyTDock(); dockScale(); }
+  function applySDock() { document.body.classList.toggle("cal-day", S.view === "calendar" && S.cal.mode === "day"); applySDock0(); applyQDock(); applyTDock(); dockScale(); padDocks(); }
+  function padDocks() {   // make room beside the docks whenever ANY of them is on the left, not only when the main dock is showing
+    if (dockPos() === "bottom") return;
+    document.body.classList.toggle("dp-left", ["vdock", "qdock", "sdock", "tdock"].some(function (k) { var d = document.getElementById(k); return d && !d.hidden && !d.classList.contains("right"); }));
+  }
   /* a popup from the third dock (doctor menu, Legend, Calendar settings) closes as soon as any other dock button is used */
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("#vdock button,#qdock button,#sdock button,#tdock button"); if (!b) return;

@@ -125,6 +125,14 @@
         var d = doc.createElement("div"); d.className = "bds-note"; d.textContent = n; d.title = n; box.insertBefore(d, box.querySelector(".bds-ma"));
       } catch (e) { /* leave this one as eMD draws it */ }
     });
+    trim();
+  }
+  /* a short appointment shows only the lines that fit whole (name first), so nothing is cut in half or spills into the next one */
+  function trim() {
+    [].forEach.call(doc.querySelectorAll(".cal-day-view .cal-event"), function (box) {
+      var end = box.getBoundingClientRect().bottom + 1;
+      [].forEach.call(box.querySelectorAll(".bds-phone,.bds-note,.bds-ma"), function (l) { l.style.visibility = l.getBoundingClientRect().bottom > end ? "hidden" : ""; });
+    });
   }
   /* eMD's top row (full date, doctor picker, search, settings, legend) is hidden: BDS shows those as buttons in its third dock and clicks the real ones from here */
   function top() { var g = doc.querySelector("a.btn-floating .fa-cog"), a = g && g.closest("a"), row = a && a.closest(".row"); if (row && !row.classList.contains("bds-top")) { row.classList.add("bds-top"); if (row.parentElement) row.parentElement.classList.add("bds-wrap"); setTimeout(fit, 80); } }
