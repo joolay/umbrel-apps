@@ -1112,7 +1112,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     var plan = [];   /* first work out each edge's docks, then give every dock the SAME scale (the smallest that fits), so the left and right docks are one size */
     [false, true].forEach(function (rt) {
       var g = ds.filter(function (d) { return d.classList.contains("right") === rt; }); if (!g.length) return;
-      var vd = document.getElementById("vdock"), top0 = g.indexOf(vd) >= 0 ? (parseFloat(getComputedStyle(vd).top) || 64) : (g[0].id === "tdock" && document.body.classList.contains("lp-tools") ? 72 : 64);
+      var vd = document.getElementById("vdock"), top0 = g.indexOf(vd) >= 0 ? (parseFloat(getComputedStyle(vd).top) || 64) : (g[0].id === "tdock" && document.body.classList.contains("lp-tools") ? 72 + satop() : 64);
       var hs = g.map(function (d) { return d.offsetHeight; }), tot = hs.reduce(function (a, b) { return a + b; }, 0) + 12 * (g.length - 1), s;
       if (sc) {   // no shrinking: a dock that does not fit keeps its button size and scrolls
         s = us; var availU = (window.innerHeight - top0 - 8) / s - 12 * (g.length - 1), sumH = hs.reduce(function (a, b) { return a + b; }, 0);
@@ -1126,6 +1126,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
       p.g.forEach(function (d, i) { if (d === vd) { if (i === 0 && s === 1) d.style.top = ""; else d.style.top = t + "px"; } else d.style.top = t + "px"; if (s !== 1) { d.style.transformOrigin = rt ? "top right" : "top left"; d.style.transform = "scale(" + s + ")"; } t += hs[i] * s + 12 * s; });
     });
   }
+  function satop() { var q = document.createElement("div"); q.style.cssText = "position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none"; document.body.appendChild(q); var h = q.offsetHeight; q.remove(); return h; }   /* the notch / status bar height: the left dock already sits below it, the launchpad tools dock on the right did not */
   function applySDock() { applySDock0(); applyTDock(); dockScale(); }
   /* a popup from the third dock (doctor menu, Legend, Calendar settings) closes as soon as any other dock button is used */
   document.addEventListener("click", function (e) {
@@ -1155,7 +1156,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     td.className = "vdock sdock tdock" + (pos === "left" ? "" : " " + pos);
     td.innerHTML = items.map(function (x) { return '<button type="button" data-act="' + x[0] + '" data-n="' + x[1] + '" aria-label="' + x[2] + '" title="' + x[2] + '" aria-pressed="false">' + (ICONS[x[3]] || ICONS.list) + "</button>"; }).join("");
     td.style.top = td.style.maxHeight = td.style.left = td.style.right = ""; document.body.classList.toggle("lp-tools", !!lpt && pos !== "bottom");
-    if (lpt && pos !== "bottom") { td.style.top = "72px"; td.style.maxHeight = Math.max(80, window.innerHeight - 80) + "px"; td.className = "vdock sdock tdock" + (pos === "left" ? " right" : ""); return; }
+    if (lpt && pos !== "bottom") { var sa = satop(); td.style.top = (72 + sa) + "px"; td.style.maxHeight = Math.max(80, window.innerHeight - 80 - sa) + "px"; td.className = "vdock sdock tdock" + (pos === "left" ? " right" : ""); return; }
     if (pos === "bottom") return;
     var prev = !sd.hidden ? sd : (!vd.hidden ? vd : null);
     var tp = prev ? Math.round(prev.getBoundingClientRect().bottom + 12) : 64; td.style.top = tp + "px"; td.style.maxHeight = Math.max(80, window.innerHeight - tp - 8) + "px";
