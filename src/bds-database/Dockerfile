@@ -3,7 +3,7 @@ LABEL org.opencontainers.image.source=https://github.com/joolay/umbrel-apps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
-COPY server.js accounts.js emd.js store.js idinfo.js cal.js calproxy.js lpproxy.js visits.js version.js whatsapp.js ./
+COPY server.js accounts.js emd.js store.js idinfo.js cal.js offline.js calproxy.js lpproxy.js visits.js version.js whatsapp.js ./
 COPY emdcal ./emdcal
 COPY emdlp ./emdlp
 COPY public ./public

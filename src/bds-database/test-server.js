@@ -241,5 +241,12 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual((await call("POST", "/api/whatsapp/unlink", null, T.admin)).s, 200); assert.ok(!fs.existsSync(path.join(process.env.DATA_DIR, "whatsapp-auth", "creds.json")) || true);
     await wa.stop(false);
   });
+  await ok("eMD's top 10 list is parsed and served to people who can search", async () => {
+    const U = "0123456789ABCDEF0123456789ABCDEF", D = "FEDCBA9876543210FEDCBA9876543210", blk = (n, b) => `<p class='col-lg-12 col-md-6 col-sm-12 card'></p><p class='col-lg-3'><span onclick="softDeleteFile('${U}')"><i>delete_forever</i></span><a onclick="LoadInclusivePatientMain('read', '${U}','initialize','S');return false"><i>person</i> ${n}</a></p><p>ID: 9606210376088</p><p>DISCOVERY KEYCARE</p><p>Med Aid#: 1017025950</p><p>Acc#: ZJ001349</p><p>File#: </p><p><img onclick="patientQueueGetDr('${U}','${D}')">${b ? "<img onclick=\"PatBenefitAll('x')\">" : ""}</p>`;
+    const rows = require("./emd.js")({ dataDir: tmp, fetchImpl: () => {} }).parseTop("x$~$<strong>Top 10</strong>" + blk("NONJABULO S JALI", 1) + blk("Kyle Govender", 0) + "$~$<span>1,705</span>");
+    assert.strictEqual(rows.length, 2); assert.strictEqual(rows[0].unid, U); assert.strictEqual(rows[0].name, "NONJABULO S JALI"); assert.strictEqual(rows[0].plan, "DISCOVERY KEYCARE"); assert.strictEqual(rows[0].medAid, "1017025950"); assert.strictEqual(rows[0].acc, "ZJ001349"); assert.strictEqual(rows[0].dr, D); assert.ok(rows[0].benefits && !rows[1].benefits);
+    assert.strictEqual((await call("GET", "/api/emd/top")).s, 401);
+    const r = await call("GET", "/api/emd/top", null, T.admin); assert.strictEqual(r.s, 200); assert.ok(Array.isArray(r.j.rows));
+  });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

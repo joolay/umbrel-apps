@@ -13,7 +13,8 @@ module.exports = function makeStore(dataDir) {
   const ROOT = path.join(dataDir, "patients"); fs.mkdirSync(ROOT, { recursive: true });
   const dir = u => { if (!UNID.test(u)) throw fail(400, "That is not a valid eMD record ID."); return path.join(ROOT, u); };
   const rj = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
-  const wj = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const t = f + "." + process.pid + ".tmp"; fs.writeFileSync(t, JSON.stringify(o)); fs.renameSync(t, f); };
+  let gen = 0, lpc = null;   // gen: bumped by every write so the patient list is only rebuilt when something changed (it used to read 4 files per patient folder on every call)
+  const wj = (f, o) => { gen++; fs.mkdirSync(path.dirname(f), { recursive: true }); const t = f + "." + process.pid + ".tmp"; fs.writeFileSync(t, JSON.stringify(o)); fs.renameSync(t, f); };
   const nid = () => crypto.randomBytes(10).toString("base64url");
   const now = () => new Date().toISOString();
   const who = u => ({ by: u.id, byName: u.name || u.email });
@@ -30,6 +31,7 @@ module.exports = function makeStore(dataDir) {
   }
   const patient = unid => rj(path.join(dir(unid), "patient.json"), null);
   function listPatients(all) {
+    const ck = (all ? "a" : "n") + gen; if (lpc && lpc.k === ck && Date.now() - lpc.t < 60e3) return lpc.v;
     const out = [];
     for (const u of fs.readdirSync(ROOT)) if (UNID.test(u)) {
       const p = rj(path.join(ROOT, u, "patient.json"), null); if (!p) continue;
@@ -37,7 +39,7 @@ module.exports = function makeStore(dataDir) {
       if (!all && !n && !i && !c) continue;      // opened only: it belongs in the person's recent list, not here
       out.push({ ...p, notes: n, images: i, chart: c });
     }
-    return out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))); lpc = { k: ck, t: Date.now(), v: out }; return out;
   }
 
   /* ---- practice-wide recently opened list (everyone sees the same one) ---- */

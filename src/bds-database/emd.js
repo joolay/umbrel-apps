@@ -71,7 +71,11 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     });
   }
   // Pass-through for eMD's own web pages (the patient launchpad shown inside BDS, see lpproxy.js). Not serialised and not slowed like req(): one launchpad page makes dozens of calls.
-  async function pass({ path: p, method, headers, body }) {
+  let passN = 0; const passQ = [];      // at most 6 launchpad requests to eMD at once: its page asks for dozens of files together and the Umbrel should not be flooded
+  const slot = () => new Promise(ok => { if (passN < 6) { passN++; ok(); } else passQ.push(ok); });
+  const free = () => { const n = passQ.shift(); if (n) n(); else passN--; };
+  async function pass(a) { await slot(); try { return await pass1(a); } finally { free(); } }
+  async function pass1({ path: p, method, headers, body }) {
     const c = load(); if (!c.username || !c.password) throw fail(409, "eMD is not connected yet. An admin can add the login in Settings.");
     if (!/^\/emd\/[\w\-.\/()$%~+,:@ ]*$/.test(p.split("?")[0]) || /\.\.|%2e/i.test(p.split("?")[0])) throw fail(400, "Not allowed.");
     if (!loggedAt || Date.now() - loggedAt > 25 * 60e3) await run(async () => { if (!loggedAt || Date.now() - loggedAt > 25 * 60e3) await login(); });
@@ -252,6 +256,27 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     }
     return out;
   }
+  // eMD's own Patients tab "Top 10 Last created / modified patients": the agent its page calls on load (LoadLastModifiedPatients, read 3/12/2026).
+  // The answer is "$~$"-joined: the HTML list, then a total. Each patient is a block opened by <p ... card>: name link (LoadInclusivePatientMain('read','<unid>'...)),
+  // then "ID: ..", the plan, "Med Aid#: ..", "Acc#: ..", "File#: ..", and the row of icon buttons (we only note which exist; Benefits is missing for private patients).
+  function parseTop(t) {
+    const html = String(t).split("$~$")[1] || String(t), out = [];
+    for (const blk of html.split(/<p\b[^>]*class\s*=\s*["']?[^"'>]*\bcard\b/i).slice(1)) {
+      const u = /LoadInclusivePatientMain\(\s*['"]read['"]\s*,\s*['"]([0-9A-Fa-f]{32})['"]/.exec(blk); if (!u) continue;
+      const link = /LoadInclusivePatientMain\(\s*['"]read['"][^>]*>([\s\S]*?)<\/a>/i.exec(blk), name = strip(String(link ? link[1] : "").replace(/<i\b[\s\S]*?<\/i>/gi, " "));
+      const ps = [...blk.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map(m => strip(m[1])).filter(Boolean);
+      const lab = re => { const x = ps.find(v => re.test(v)); return x ? x.replace(re, "").trim() : ""; };
+      const iId = ps.findIndex(v => /^ID\s*:/i.test(v)), plan = iId >= 0 && ps[iId + 1] && !/^(Med Aid|Acc|File)\s*#?\s*:/i.test(ps[iId + 1]) ? ps[iId + 1] : "";
+      out.push({ unid: u[1].toUpperCase(), name, id: lab(/^ID\s*:\s*/i), plan, medAid: lab(/^Med Aid\s*#?\s*:\s*/i), acc: lab(/^Acc\s*#?\s*:\s*/i), file: lab(/^File\s*#?\s*:\s*/i), benefits: /PatBenefitAll/.test(blk), dr: ((/patientQueueGetDr\(\s*['"][0-9A-Fa-f]{32}['"]\s*,\s*['"]([0-9A-Fa-f]{32})['"]/.exec(blk) || [])[1] || "").toUpperCase() });
+    }
+    return out;
+  }
+  let topCache = { t: 0, v: [] };
+  async function top() {
+    if (Date.now() - topCache.t < 15000) return topCache.v;
+    const c = load(), v = parseTop(await agent("ACLUserRoles=$$WebClient; [v3 Rollout] $$ userLNFull=" + c.username + "/Doctor/eMD $$ ", "LoadLastModifiedPatients", "", 40000));
+    topCache = { t: Date.now(), v }; return v;
+  }
   async function queue() { return parseQueue(await agent("ACLUserRoles=$$WebClient; [v3 Rollout] $$ ", "LoadVisitQueue", "", 40000)); }
   // One visit's real lines (diagnosis, treatment, tooth, quantity, amount) and its claim status: the agent eMD's own Visit History tab calls when a visit is opened
   // (read from the page 1/12/2026, LoadStatus=0 = "view only"). The answer is records "id$~$html" joined by "$|$"; the lines are the keyContainer blocks of ClaimsGridContainer_<key>
@@ -286,5 +311,5 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     if (!/^[0-9A-Fa-f]{32}$/.test(String(patUnid)) || !/^[0-9A-Fa-f]{32}$/.test(String(drUnid))) throw fail(400, "Missing patient or doctor reference.");
     return agent("patRefUNID=" + patUnid + " $$ drRefUNID=" + drUnid + " $$ userLN=" + String(userName || "").replace(/[$\r\n]/g, " ") + " $$ userAction=" + (action || "appointmentNotKept") + " $$ ", "calendarActions", "", 30000);
   }
-  return { pass, base: () => baseOf(load()), calendarAction, publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
+  return { pass, base: () => baseOf(load()), calendarAction, top, parseTop, publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
 };

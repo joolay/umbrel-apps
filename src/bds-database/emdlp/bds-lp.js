@@ -2,8 +2,11 @@
    and the dock buttons in BDS click eMD's own tabs and buttons through window.BDSLP. If eMD changes its page this only loses the tidy-up, never the patient. */
 (function () {
   "use strict";
-  var doc = document, root = doc.documentElement, q = new URLSearchParams(location.search), UNID = (q.get("bdsunid") || "").toUpperCase();
-  if (!/^[0-9A-F]{32}$/.test(UNID)) return;                       // a normal eMD page: leave it alone
+  var doc = document, root = doc.documentElement, q = new URLSearchParams(location.search), UNID = (q.get("bdsunid") || "").toUpperCase(), NEW = q.get("bdsnew") || "";
+  /* bdsnew=new|auto|self opens eMD's own Create menu entries (Create new patient, Auto Member, Patient Self Registration) instead of a patient */
+  var NEWFN = { "new": ["LoadInclusivePatientMain", ["loadform", "", "initialize", ""]], auto: ["patientAutoCreate", []], self: ["patientSelfRegistrationGetDr", []] };
+  if (!/^[0-9A-F]{32}$/.test(UNID) && !NEWFN[NEW]) return;        // a normal eMD page: leave it alone
+  if (!/^[0-9A-F]{32}$/.test(UNID)) UNID = "";
   root.classList.add("bds-lp");
   var REMOVED = /^(pathology|growth chart|clinical sketchpad)$/i, WRITE = { edit: 1, update: 1, claim: 1, dependant: 1, tools: 1 };
   var $ = function (s, r) { return (r || doc).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || doc).querySelectorAll(s)); };
@@ -38,7 +41,7 @@
       n++;
       if (window.jQuery && typeof window.LoadInclusivePatientMain === "function" && $("#InclusivePatient")) {
         clearInterval(iv);
-        try { window.LoadInclusivePatientMain("read", UNID, "initialize"); } catch (e) { post({ type: "error", message: "eMD would not open this patient." }); }
+        try { if (UNID) window.LoadInclusivePatientMain("read", UNID, "initialize"); else { var nf = NEWFN[NEW]; window[nf[0]].apply(window, nf[1]); } } catch (e) { post({ type: "error", message: UNID ? "eMD would not open this patient." : "eMD would not open that." }); }
         post({ type: "opened" }); soon(); setTimeout(push, 1500); setTimeout(push, 4000);
       } else if (n > 120) { clearInterval(iv); post({ type: "error", message: "eMD's page did not load." }); }
     }, 250);
@@ -80,6 +83,12 @@
     close: function () {   // close whatever a tool button opened on top of the launchpad (eMD dialogs) before another button is used
       $$(".modal.in .close,.modal.show .close,.modal.in [data-dismiss='modal'],.modal.show [data-dismiss='modal'],.ui-dialog-titlebar-close").forEach(function (b) { if (b.offsetParent !== null) b.click(); });
       try { if (window.jQuery) { window.jQuery(".modal.in,.modal.show").modal("hide"); window.jQuery(".ui-dialog-content:visible").dialog("close"); } } catch (e) { /* none open */ }
+    },
+    /* the same icon buttons eMD's Patients tab shows on every patient row: the page's own functions, called with the patient (dr = eMD's doctor reference, taken from eMD's list) */
+    act: function (k, dr) {
+      var fns = { claim: ["loadVisitinfo", [UNID, "patientsIndex", "", "3"]], queue: ["patientQueueGetDr", [UNID, dr || ""]], pay: ["PayWizzard", [UNID, "initialize", "patient"]], rec: ["QuickVoiceToText", [UNID]], ben: ["PatBenefitAll", [UNID]] }, f = fns[k];
+      if (!f || !UNID || typeof window[f[0]] !== "function" || (k === "queue" && !dr)) return false;
+      try { window[f[0]].apply(window, f[1]); soon(); return true; } catch (e) { return false; }
     },
     tool: function (k) { var e = tool(k); if (e) { e.click(); soon(); return true; } return false; },
     open: function (u) { if (/^[0-9A-Fa-f]{32}$/.test(u)) try { window.LoadInclusivePatientMain("read", String(u).toUpperCase(), "initialize"); return true; } catch (e) { return false; } return false; }
