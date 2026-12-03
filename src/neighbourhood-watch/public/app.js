@@ -1,0 +1,446 @@
+"use strict";
+const $ = s => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
+let sat = true, M = new DOMMatrix(), angle = 0, world;
+let S = { me: null, map: null, neighbours: [], pending: [] }, view = null, full = null, tab = "map", street = null;
+
+const token = () => { try { return localStorage.getItem("gd.token") || ""; } catch { return ""; } };
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { return null; } };
+// While signed in as the demo neighbour, the master's own session is kept to go back to.
+const backToMe = () => { const t = store("nw.master"); if (!t) return false; store("nw.master", null); store("gd.token", t); location.replace("./"); return true; };
+const toGate = () => { store("gd.token", null); store("nw.master", null); location.replace("gate.html"); };
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { "content-type": "application/json", "x-gd-token": token() }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.code === "signin_required") { if (!backToMe()) toGate(); }
+  if (!r.ok) throw Object.assign(new Error(j.message || "Something went wrong."), { status: r.status });
+  return j;
+}
+let toastT; function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 3500); }
+const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+const btn = (text, cls, fn) => { const b = make("button", "btn small " + (cls || ""), text); b.type = "button"; b.onclick = fn; return b; };
+const za = d => (d ? d.split("-").reverse().join("/") : "");
+const KIND_NAMES = { house: "House", business: "Business", apartment: "Apartment", outhouse: "Outhouse" }, TENURE_NAMES = { owner: "Owner", tenant: "Tenant" };
+const dwelling = p => [TENURE_NAMES[p.tenure], KIND_NAMES[p.kind]].filter(Boolean).join(" · ");
+const lived = p => !p.since ? "" : p.until ? "Lived here " + za(p.since) + " to " + za(p.until) : "Resident since " + za(p.since);
+
+/* ---------- tabs: opening one always closes the pane and dialogs that were open ---------- */
+function show(name) {
+  if ($("#dlg").open) $("#dlg").close();
+  if (street && name !== "map") endStreet();
+  const locked = !S.me.agreed;
+  tab = locked ? "consent" : name;
+  for (const v of ["consent", "map", "list", "admin", "set"]) $("#v-" + v).hidden = v !== tab;
+  $("#tabs").hidden = locked;
+  document.querySelectorAll("[data-tab]").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === tab); });
+  $("[data-settings]").setAttribute("aria-pressed", tab === "set");
+}
+
+// My details lives at the top of the Settings pane.
+function openDetails() { show("set"); scrollTo(0, 0); }
+
+/* ---------- map ---------- */
+const K = Math.cos(29.85 * Math.PI / 180) * 111320, xy = p => [p[0] * K, -p[1] * 110850];
+const poly = (ring, cls) => { const e = document.createElementNS(NS, "polygon"); e.setAttribute("points", ring.map(p => { const q = xy(p); return (q[0] - view.ox).toFixed(1) + "," + (q[1] - view.oy).toFixed(1); }).join(" ")); e.setAttribute("class", cls); return e; };
+const setBox = () => $("#map").setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+const AERIAL = "https://gis.durban.gov.za/server/rest/services/AerialPhotography/AerialPhotography2026/ImageServer/exportImage";
+const el = (name, attrs) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const local = pt => { const q = xy(pt); return [q[0] - view.ox, q[1] - view.oy]; };
+function aerial(m) {   // the municipality's 2026 aerial photos, loaded by the browser in square tiles
+  const pts = m.parcels.flatMap(p => p.ring), pad = 0.0006;
+  let T = 0.002;
+  const lo = i => Math.floor((Math.min(...pts.map(p => p[i])) - pad) / T), hi = i => Math.floor((Math.max(...pts.map(p => p[i])) + pad) / T);
+  while ((hi(0) - lo(0) + 1) * (hi(1) - lo(1) + 1) > 80) T *= 2;   // bigger tiles as the map grows
+  for (let i = lo(0); i <= hi(0); i++) for (let j = lo(1); j <= hi(1); j++) {
+    const a = local([i * T, (j + 1) * T]), b = local([(i + 1) * T, j * T]);
+    const bbox = [i * T, j * T, (i + 1) * T, (j + 1) * T].map(n => n.toFixed(6)).join(",");
+    world.appendChild(el("image", { href: `${AERIAL}?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=768,768&format=jpg&f=image`, x: a[0], y: a[1], width: b[0] - a[0] + .3, height: b[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+  }
+}
+function label(text, x, y, cls, along) {
+  const t = el("text", { class: cls }); t.textContent = text; t.dataset.x = x; t.dataset.y = y; t.dataset.along = along || 0; t.dataset.road = along === undefined ? "" : "1";
+  world.appendChild(t);
+}
+function turn() {   // apply the rotation; names stay the right way up
+  if (!world) return;
+  world.setAttribute("transform", `matrix(${M.a} ${M.b} ${M.c} ${M.d} ${M.e} ${M.f})`);
+  for (const t of world.querySelectorAll("text")) {
+    let a = -angle;
+    if (t.dataset.road) { const seen = (((+t.dataset.along + angle) % 360) + 540) % 360 - 180; a = +t.dataset.along + (Math.abs(seen) > 90 ? 180 : 0); }
+    t.setAttribute("transform", `translate(${t.dataset.x} ${t.dataset.y}) rotate(${a})`);
+  }
+  $("#north").style.transform = `rotate(${angle}deg)`;
+}
+function rotate(deg, cx, cy) {
+  if (!view) return;
+  const r = $("#map").getBoundingClientRect(), p = toMap(cx ?? r.left + r.width / 2, cy ?? r.top + r.height / 2);
+  M = new DOMMatrix().translate(p.x, p.y).rotate(deg).translate(-p.x, -p.y).multiply(M); angle += deg; turn();
+}
+function draw(refit) {
+  const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat({ name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
+  svg.textContent = ""; world = null; svg.parentNode.classList.toggle("sat", sat);
+  $("#credit").hidden = !sat;
+  if (!m || !m.parcels.length) return;
+  if (refit || !view) {
+    let a = 1e12, b = 1e12, c = -1e12, d = -1e12;
+    for (const p of m.parcels) for (const pt of p.ring) { const q = xy(pt); a = Math.min(a, q[0]); b = Math.min(b, q[1]); c = Math.max(c, q[0]); d = Math.max(d, q[1]); }
+    view = { ox: a, oy: b, x: -10, y: -10, w: c - a + 20, h: d - b + 20 }; full = { ...view }; M = new DOMMatrix(); angle = 0;
+  }
+  world = svg.appendChild(el("g", {}));
+  const reach = el("g", { class: "reachshape" });
+  if (sat) aerial(m);
+  else for (const road of m.roads) for (const line of road.lines) world.appendChild(el("polyline", { points: line.map(p => local(p).join(",")).join(" "), class: "road" }));
+  const lived = new Set(S.neighbours.filter(n => !n.until).map(n => n.pid)), fresh = new Set(street ? street.parcels.map(p => p.id) : []), noted = new Set((S.prefills || []).map(n => n.pid));
+  for (const p of m.parcels) {
+    const e = poly(p.ring, "parcel" + (fresh.has(p.id) ? " picked" : p.id === S.me.pid ? " mine" : lived.has(p.id) ? " has" : noted.has(p.id) ? " noted" : ""));
+    e.dataset.id = p.id;
+    const t = el("title", {}); t.textContent = p.address || "Property"; e.appendChild(t);
+    world.appendChild(e);
+  }
+  for (const r of m.buildings) world.appendChild(poly(r, "house"));
+  const home = m.parcels.find(p => p.id === S.me.pid);
+  if (home) {   // the area within my chosen distance: the outline thickened by that many metres (map units are metres)
+    const zone = poly(home.ring, ""); zone.setAttribute("stroke-width", 2 * +$("#radius").value); reach.appendChild(zone); world.appendChild(reach);
+  }
+  for (const p of m.parcels) {   // street numbers
+    const n = (p.address || "").match(/^\d+[A-Za-z]?/); if (!n) continue;
+    const c = local(Geo.centre(p.ring)); label(n[0], c[0], c[1], "num");
+  }
+  for (const road of m.roads) {   // street name on the road's longest straight stretch
+    let best = null;
+    for (const line of road.lines) for (let i = 1; i < line.length; i++) { const a = local(line[i - 1]), b = local(line[i]), len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || len > best.len) best = { a, b, len }; }
+    if (best) label(road.name, (best.a[0] + best.b[0]) / 2, (best.a[1] + best.b[1]) / 2, "street", Math.atan2(best.b[1] - best.a[1], best.b[0] - best.a[0]) * 180 / Math.PI);
+  }
+  turn(); setBox();
+}
+function zoom(f, cx, cy) {
+  if (!view) return;
+  const r = $("#map").getBoundingClientRect(), pt = toMap(cx ?? r.left + r.width / 2, cy ?? r.top + r.height / 2);
+  const w = Math.max(30, Math.min(full.w * 3, view.w * f)), k = w / view.w;
+  view.x = pt.x - (pt.x - view.x) * k; view.y = pt.y - (pt.y - view.y) * k; view.w = w; view.h *= k; setBox();
+}
+function toMap(cx, cy) { const s = $("#map"), p = s.createSVGPoint(); p.x = cx; p.y = cy; return p.matrixTransform(s.getScreenCTM().inverse()); }
+const pointers = new Map(); let moved = 0, downOn = null;
+$("#map").addEventListener("pointerdown", e => { if (!pointers.size) { moved = 0; downOn = e.target.dataset.id || null; } else downOn = null; pointers.set(e.pointerId, [e.clientX, e.clientY]); $("#map").setPointerCapture(e.pointerId); });
+$("#map").addEventListener("pointermove", e => {
+  const old = pointers.get(e.pointerId); if (!old || !view) return;
+  const other = [...pointers].find(([i]) => i !== e.pointerId);
+  const a = toMap(...old), b = toMap(e.clientX, e.clientY);
+  if (other) { const d0 = Math.hypot(old[0] - other[1][0], old[1] - other[1][1]), d1 = Math.hypot(e.clientX - other[1][0], e.clientY - other[1][1]); if (d0 && d1) { const mx = (e.clientX + other[1][0]) / 2, my = (e.clientY + other[1][1]) / 2; zoom(d0 / d1, mx, my);
+    let da = (Math.atan2(e.clientY - other[1][1], e.clientX - other[1][0]) - Math.atan2(old[1] - other[1][1], old[0] - other[1][0])) * 180 / Math.PI;
+    da = ((da + 540) % 360) - 180; rotate(da, mx, my); } }
+  else { view.x -= b.x - a.x; view.y -= b.y - a.y; setBox(); }
+  moved += Math.hypot(e.clientX - old[0], e.clientY - old[1]); pointers.set(e.pointerId, [e.clientX, e.clientY]);
+});
+$("#map").addEventListener("pointerup", e => { pointers.delete(e.pointerId); if (!pointers.size && downOn && moved < 8) tap(downOn); });
+$("#map").addEventListener("pointercancel", e => pointers.delete(e.pointerId));
+$("#map").addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
+$("#zin").onclick = () => zoom(0.7); $("#zout").onclick = () => zoom(1.4); $("#zfit").onclick = () => draw(true);
+$("#rl").onclick = () => rotate(-15); $("#rr").onclick = () => rotate(15); $("#nbtn").onclick = () => rotate(-angle);
+$("#radius").oninput = () => { $("#rval").textContent = $("#radius").value; const z = document.querySelector(".reachshape polygon"); if (z) z.setAttribute("stroke-width", 2 * +$("#radius").value); };
+$("#radius").onchange = () => act("PUT", "api/sharing", { radius: +$("#radius").value }, "Distance saved.");
+$("#shareadmin").onchange = () => act("PUT", "api/sharing", { shareAdmin: $("#shareadmin").checked }, "Saved.");
+$("#satbtn").onclick = () => { sat = !sat; $("#satbtn").setAttribute("aria-pressed", sat); draw(); api("PUT", "api/prefs", { satellite: sat }).catch(() => {}); };
+function tap(id) { if (!street) property(id); }
+
+/* ---------- dialogs ---------- */
+function dialog(title) {
+  const b = $("#dbody"); b.textContent = ""; b.appendChild(make("h2", "", title));
+  if (!$("#dlg").open) $("#dlg").showModal();
+  return b;
+}
+const closeRow = (...more) => { const r = make("div", "row"); r.append(...more, btn("Close", "", () => $("#dlg").close())); return r; };
+function person(n) {
+  const d = make("div", "person"); d.appendChild(make("strong", "", n.name));
+  d.appendChild(make("div", "muted", [dwelling(n), lived(n)].filter(Boolean).join(" · ")));
+  if (n.phone) { const a = make("a", "", n.phone); a.href = "tel:" + n.phone.replace(/[^+\d]/g, ""); d.appendChild(a); }
+  if (n.email) { const a = make("a", "", n.email); a.href = "mailto:" + n.email; d.appendChild(a); }
+  return d;
+}
+const verified = () => S.me.status === "verified";
+function property(id) {
+  const p = S.map.parcels.find(x => x.id === id); if (!p) return;
+  const b = dialog(p.address || "Property without a number"), here = S.neighbours.filter(n => n.pid === id);
+  for (const n of here) { const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d); }
+  if (id === S.me.pid) b.appendChild(make("p", "muted", "This is your property."));
+  else if (!here.length && !(S.prefills || []).some(n => n.pid === id)) b.appendChild(make("p", "muted", "Nothing to show. Details appear only for nearby neighbours who have an account, agreed to the privacy notice and been verified."));
+  if (id !== S.me.pid) b.appendChild(btn("I live here", "", () => { openDetails(); const sel = $("#mpid"); if (![...sel.options].some(o => o.value === id)) sel.appendChild(new Option(p.address || "Property without a number", id)); sel.value = id; }));
+  for (const n of (S.prefills || []).filter(n => n.pid === id)) b.appendChild(noteCard(n));
+  const more = [btn("Report a concern", "", () => report(id))];
+  if ((S.invitable || []).some(x => x.pid === id)) more.unshift(btn("Invite", "", () => invite(id)));
+  if (S.prefills) more.unshift(btn("Add a note", "", () => note({ pid: id })));
+  b.appendChild(closeRow(...more));
+}
+function appeal() {
+  const b = dialog("Report abuse"), t = make("textarea"), err = make("p", "err"), who = make("select");
+  who.add(new Option("Not about a particular person", ""));
+  for (const a of (S.admins || []).filter(a => !a.master)) who.add(new Option(a.name, a.id));
+  const field = (text, control) => { const l = make("label", "", text); l.appendChild(control); return l; };
+  t.rows = 4; t.maxLength = 1000;
+  b.append(make("p", "muted", "Goes to the master administrator only, with your name. Contact: " + (S.contact || "see the privacy notice") + "."), field("About", who), field("What happened", t), err,
+    closeRow(btn("Send", "primary", async () => { try { await api("POST", "api/report", { kind: "abuse", target: who.value, text: t.value }); $("#dlg").close(); toast("Report sent."); } catch (e) { err.textContent = e.message; } })));
+}
+function report(pid, about, kind) {
+  if (S.me.status === "suspended") return appeal();
+  const b = dialog("Report a concern"), t = make("textarea"), err = make("p", "err"), type = make("select"), to = make("select"), who = make("select");
+  const field = (text, control) => { const l = make("label", "", text); l.appendChild(control); return l; };
+  if (verified() && (pid || about)) type.add(new Option("Wrong details", "data"));
+  type.add(new Option("Suspicious information", "suspicious")); type.add(new Option("Abuse of power", "abuse"));
+  if (kind) type.value = kind;
+  const others = (S.admins || []).filter(a => a.id !== S.me.id);
+  for (const a of others) { who.add(new Option(a.name + (a.master ? " (master)" : ""), a.id)); to.add(new Option(a.name + (a.master ? " (master)" : " (Street Admin)"), a.id)); }
+  const master = (S.admins || []).find(a => a.master); to.add(new Option("All Street Admins and the master", "all")); if (master) to.value = master.id;
+  const whoL = field("About which administrator", who), sync = () => { whoL.hidden = type.value !== "abuse"; };
+  type.onchange = sync; sync(); t.rows = 4; t.maxLength = 1000;
+  b.append(...(about ? [make("p", "muted", "About " + about.name + ".")] : []), field("Type", type), whoL, field("Send to", to), field("What happened", t),
+    make("p", "muted", "Your name goes with the report. The master administrator always receives it."), err,
+    closeRow(btn("Send", "primary", async () => {
+      const abuse = type.value === "abuse";
+      try { await api("POST", "api/report", { kind: type.value, to: to.value, pid: abuse ? "" : pid, target: abuse ? who.value : about && about.id, text: t.value }); $("#dlg").close(); toast("Report sent."); } catch (e) { err.textContent = e.message; }
+    })));
+}
+// A second tap confirms anything that cannot be undone.
+function sure(button, label, fn) { button.onclick = () => { if (button.dataset.sure) return fn(); button.dataset.sure = "1"; button.textContent = "Tap again: " + label; }; return button; }
+
+/* ---------- invitations ---------- */
+function invite(pid) {
+  const b = dialog("Invite a neighbour"), sel = make("select"), err = make("p", "err");
+  for (const x of S.invitable) sel.add(new Option(x.address, x.pid));
+  if (pid) sel.value = pid;
+  const l = make("label", "", "Their property"); l.appendChild(sel);
+  b.append(make("p", "muted", "Whoever opens the link is verified straight away, so send it only to someone you know lives there. It works once, for 7 days."), l, err,
+    closeRow(btn("Create link", "primary", async () => {
+      try {
+        const next = await api("POST", "api/invite", { pid: sel.value }), url = new URL("gate.html#invite=" + next.code, location.href).href;
+        apply(next);   // apply() closes any open dialog
+        const d = dialog("Invitation link"), box = make("textarea"); box.readOnly = true; box.rows = 3; box.value = url; box.setAttribute("aria-label", "Invitation link");
+        const buttons = [btn("Copy", "primary", async () => { try { await navigator.clipboard.writeText(url); toast("Copied."); } catch { box.select(); } })];
+        if (navigator.share) buttons.push(btn("Share", "", () => navigator.share({ title: "Neighbourhood Watch", url }).catch(() => {})));
+        d.append(...(S.me.demo || S.demo && S.demo.on || S.demoUser ? [make("p", "muted", "Demo link: it creates a demo account that real neighbours never see.")] : []), box, closeRow(...buttons));
+      } catch (e) { err.textContent = e.message; }
+    })));
+}
+/* ---------- private notes: only their writer sees them ---------- */
+function note(n) {
+  const b = dialog(n.id ? "Edit note" : "Private note"), err = make("p", "err"), sel = make("select"), area = make("textarea");
+  for (const p of [...S.map.parcels].filter(p => p.address).sort((x, y) => x.address.localeCompare(y.address, undefined, { numeric: true }))) sel.add(new Option(p.address, p.id));
+  if (n.pid) sel.value = n.pid;
+  const field = (text, control) => { const l = make("label", "", text); l.appendChild(control); return l; };
+  const input = (type, value) => { const i = make("input"); i.type = type; i.value = value || ""; return i; };
+  const choose = (names, value) => { const s = make("select"); s.add(new Option("Choose", "")); for (const k in names) s.add(new Option(names[k], k)); s.value = value || ""; return s; };
+  const name = input("text", n.name), mail = input("email", n.email), phone = input("tel", n.phone), since = input("date", n.since), kind = choose(KIND_NAMES, n.kind), tenure = choose(TENURE_NAMES, n.tenure);
+  area.rows = 3; area.maxLength = 500; area.value = n.note || "";
+  b.append(make("p", "muted", "Only you can see this. Add their email or phone so it can be matched when they join."), field("Property", sel), field("It is a", kind), field("Name", name), field("Owner or tenant (optional)", tenure), field("Email", mail), field("Phone", phone), field("Resident since", since), field("Note", area), err,
+    closeRow(btn("Save", "primary", async () => {
+      try { apply(await api("POST", "api/prefill", { id: n.id, pid: sel.value, kind: kind.value, tenure: tenure.value, name: name.value, email: mail.value, phone: phone.value, since: since.value, note: area.value })); toast("Saved."); } catch (e) { err.textContent = e.message; }
+    })));
+}
+function noteCard(n) {
+  const d = make("div", "person"); d.appendChild(make("div", "muted", "Private note · " + n.address + (n.updated ? " · includes their own details" : "")));
+  d.appendChild(make("strong", "", n.name));
+  const line = [dwelling(n), n.phone, n.email, n.since ? "since " + za(n.since) : ""].filter(Boolean).join(" · ");
+  if (line) d.appendChild(make("div", "muted", line));
+  if (n.note) d.appendChild(make("div", "", n.note));
+  if (n.request) {
+    const r = n.request, q = make("div", "askbox");
+    q.append(make("strong", "", r.name + " asks you to update this note"), make("div", "muted", [r.address, dwelling(r), r.phone, r.email, r.since ? "since " + za(r.since) : ""].filter(Boolean).join(" · ")));
+    const row = make("div", "row"); row.append(btn("Update", "primary", () => act("POST", "api/prefill/answer", { id: n.id, accept: true }, "Updated.")), btn("Ignore", "", () => act("POST", "api/prefill/answer", { id: n.id }))); q.appendChild(row); d.appendChild(q);
+  }
+  const row = make("div", "row"); row.append(btn("Edit", "", () => note(n)), sure(btn("Delete", "danger"), "delete note", () => act("POST", "api/prefill/remove", { id: n.id }))); d.appendChild(row);
+  return d;
+}
+function extras() {
+  $("#invitebtn").hidden = !(S.invitable || []).length; $("#notebtn").hidden = !S.prefills || !S.map; $("#reportbtn").hidden = false;
+  const box = $("#invites"); box.textContent = "";
+  for (const i of S.invites || []) { const d = make("div", "row invrow"); d.append(make("span", "muted", "Unused invitation: " + i.address + ", until " + za(i.expires)), btn("Cancel", "", () => act("POST", "api/invite/cancel", { id: i.id }))); box.appendChild(d); }
+  const notes = [...(S.prefills || [])].sort((a, b) => !!b.request - !!a.request); $("#notesbox").hidden = !notes.length;
+  $("#noteshelp").textContent = "Only you can see these. " + (S.me.master ? "When that neighbour is verified, what they fill in updates your note; the rest stays." : "They change only if you edit them, or accept a neighbour's request to update.");
+  const waiting = notes.filter(n => n.request).length;
+  document.querySelector('[data-tab="list"]').textContent = "Neighbours" + (waiting ? " (" + waiting + ")" : "");
+  const nb = $("#notes"); nb.textContent = "";
+  for (const n of notes) { const c = make("div", "card"); c.appendChild(noteCard(n)); nb.appendChild(c); }
+  const list = S.blocklist; $("#blockcard").hidden = !list;
+  const bl = $("#blocklist"); bl.textContent = list && list.length ? "" : "Nobody is blocked.";
+  for (const x of list || []) {
+    const d = make("div", "person"); d.append(make("strong", "", x.name), make("div", "muted", [x.email, x.phone, x.address, "blocked by " + x.by + ", " + za(x.at.slice(0, 10))].filter(Boolean).join(" · ")), sure(btn("Lift block"), "lift block", () => act("POST", "api/blocklist/lift", { id: x.id })));
+    bl.appendChild(d);
+  }
+}
+/* ---------- demo ---------- */
+async function enterDemo() {
+  try { const t = (await api("POST", "api/demo/enter")).token; store("nw.master", token()); store("gd.token", t); location.replace("./"); } catch (e) { toast(e.message); }
+}
+async function setDemo(on) {
+  try { apply(await api("PUT", "api/demo", { on }), true); toast(on ? "Demo mode on." : "Demo mode off. This is the real neighbourhood."); } catch (e) { toast(e.message); apply(S); }
+}
+function demo() {
+  const d = S.demo, bar = $("#demobar"), keys = $("#demobtns"); keys.textContent = "";
+  $("#democard").hidden = !d;
+  if (S.demoUser) { bar.hidden = false; $("#demotext").textContent = "Demo account. Real neighbours never see it."; if (store("nw.master")) keys.appendChild(btn("Back to my account", "primary", backToMe)); return; }
+  bar.hidden = !d || !d.on || !S.me.agreed;
+  if (!d) return;
+  const real = [d.waiting ? d.waiting + " real waiting to be verified" : "", d.reports ? d.reports + " real open report" + (d.reports > 1 ? "s" : "") : ""].filter(Boolean).join(", ");
+  $("#demotext").textContent = "Demo mode: real neighbours see nothing you do here." + (real ? " Switch off to deal with " + real + "." : "");
+  keys.append(btn("Be the demo neighbour", "", enterDemo), btn("Switch off", "primary", () => setDemo(false)));
+  $("#demoswitch").checked = d.on;
+  $("#demohelp").textContent = d.on ? "You are in a practice copy with a demo neighbour. Real neighbours see nothing you do. Private notes are shared with the real app." : "Off: you are in the real neighbourhood, and the demo neighbour cannot sign in.";
+  const info = $("#demoinfo"); info.textContent = "";
+  if (d.neighbour) info.append(make("p", "", "Demo neighbour, " + d.neighbour.address), make("p", "muted", "To sign in on another device:"), make("p", "temp", d.neighbour.email), make("p", "temp", d.neighbour.password));
+  if (d.on) { const row = make("div", "row"); row.append(btn("Be the demo neighbour", "", enterDemo), sure(btn("Reset demo", "danger"), "reset demo", () => act("POST", "api/demo/reset", {}, "Demo reset."))); info.appendChild(row); }
+}
+
+/* ---------- neighbours and verification ---------- */
+function list() {
+  const q = $("#q").value.toLowerCase(), box = $("#rows"), pend = $("#pending");
+  box.textContent = ""; pend.textContent = "";
+  for (const p of S.pending || []) {
+    const c = make("div", "card"); c.appendChild(make("strong", "", p.name));
+    c.appendChild(make("div", "muted", "Says they live at " + p.address + " since " + za(p.since) + (dwelling(p) ? " (" + dwelling(p) + ")" : "")));
+    if (p.hold) c.appendChild(make("div", "err", "Matches a blocked person by " + p.hold.join(" and ") + ". Only you can verify them."));
+    c.appendChild(sure(btn("Verify", "primary"), "I know this is true", () => act("POST", "api/verify", { id: p.id }, "Verified.")));
+    pend.appendChild(c);
+  }
+  if (pend.children.length) pend.prepend(make("h2", "", "Waiting for you to verify"));
+  for (const n of [...S.neighbours].sort((a, b) => a.address.localeCompare(b.address, undefined, { numeric: true }))) {
+    if (q && !(n.name + " " + n.address).toLowerCase().includes(q)) continue;
+    const c = make("div", "card"); c.tabIndex = 0; c.appendChild(make("div", "muted", n.address)); c.appendChild(person(n));
+    c.onclick = e => { if (e.target.tagName !== "A") property(n.pid); }; c.onkeydown = e => { if (e.key === "Enter") property(n.pid); };
+    box.appendChild(c);
+  }
+  if (!box.children.length) box.textContent = verified() ? "No neighbours to show yet." : "Neighbours appear after you have been verified.";
+}
+
+/* ---------- my details ---------- */
+function mine() {
+  const m = S.me, sel = $("#mpid"); sel.textContent = ""; sel.appendChild(new Option("Choose your property", ""));
+  for (const p of [...(S.map ? S.map.parcels : [])].filter(p => p.address).sort((a, b) => a.address.split(" ").slice(1).join(" ").localeCompare(b.address.split(" ").slice(1).join(" ")) || parseInt(a.address) - parseInt(b.address))) sel.appendChild(new Option(p.address, p.id));
+  if (m.pid && ![...sel.options].some(o => o.value === m.pid)) sel.appendChild(new Option("Property without a number", m.pid));
+  sel.value = m.pid; $("#mname").value = m.name; $("#mphone").value = m.phone; $("#msince").value = m.since; $("#muntil").value = m.until; $("#mkind").value = m.kind; $("#mtenure").value = m.tenure;
+  $("#askcard").hidden = !(verified() && m.since);
+  $("#mnow").value = m.until ? "date" : ""; $("#muntil").hidden = !m.until; $("#memail").textContent = m.email;
+  $("#msince").max = $("#muntil").max = new Date().toLocaleDateString("en-CA");
+}
+
+/* ---------- Street Admin ---------- */
+function admin() {
+  const a = S.admin; $("#admintab").hidden = !a; if (!a) return;
+  const open = a.reports.filter(r => r.state === "open").length;
+  $("#admintab").textContent = "Street Admin" + (open ? " (" + open + ")" : "");
+  const rb = $("#reports"); rb.textContent = a.reports.length ? "" : "No reports.";
+  const KIND = { data: "Wrong details", suspicious: "Suspicious information", abuse: "Abuse of power" };
+  for (const r of [...a.reports].reverse()) {
+    const d = make("div", "person"); d.appendChild(make("strong", "", KIND[r.kind] + (r.about ? ": " + r.about : "") + (r.address ? " · " + r.address : "")));
+    d.appendChild(make("div", "", r.text)); d.appendChild(make("div", "muted", "From " + r.from + ", " + za(r.at.slice(0, 10)) + (r.state === "resolved" ? " (resolved)" : "")));
+    if (r.state === "open") d.appendChild(btn("Mark resolved", "", () => act("POST", "api/admin/report", { id: r.id })));
+    if (S.me.master) d.appendChild(sure(btn("Delete", "danger"), "delete report", () => act("POST", "api/admin/report", { id: r.id, action: "delete" })));
+    rb.appendChild(d);
+  }
+  const ub = $("#users"); ub.textContent = "";
+  $("#scope").textContent = S.me.master ? "You can demote, block or remove any account." : "You can block or remove users on " + (S.me.street || "your street") + ", but not other Street Admins.";
+  for (const u of a.users) {
+    const d = make("div", "person"); d.appendChild(make("strong", "", u.name + (u.master ? " · Master" : u.admin ? " · Street Admin" : "")));
+    d.appendChild(make("div", "muted", [u.address || "no property yet", (u.status === "suspended" ? "blocked" : u.status) + (u.verifiedBy ? " by " + u.verifiedBy : ""), u.agreed ? "" : "notice not accepted", u.matches && u.matches.length ? "matches a blocked person by " + u.matches.join(" and ") : u.held ? "held for the master" : ""].filter(Boolean).join(" · ")));
+    if (u.email) d.appendChild(make("div", "muted", [u.email, u.phone, dwelling(u), u.since ? lived(u) : "", u.radius ? "visible within " + u.radius + " m" : "", u.shareAdmin ? "shares with Street Admins" : ""].filter(Boolean).join(" · ")));
+    else d.appendChild(make("div", "muted", "Contact details not shared with you."));
+    const row = make("div", "row"), go = action => act("POST", "api/admin/user", { id: u.id, action }), can = u.can;
+    if (u.status === "pending" && (S.pending || []).some(p => p.id === u.id)) row.appendChild(sure(btn("Verify", "primary"), "verify", () => act("POST", "api/verify", { id: u.id }, "Verified.")));
+    if (can["make-admin"]) row.appendChild(sure(btn("Make Street Admin"), "make admin", () => go("make-admin")));
+    if (can["remove-admin"]) row.appendChild(sure(btn(u.id === S.me.id ? "Step down as Street Admin" : "Demote"), u.id === S.me.id ? "step down" : "demote", () => go("remove-admin")));
+    if (can.block) row.appendChild(sure(btn("Block"), "block", () => go("block")));
+    if (can.unblock) row.appendChild(btn("Unblock", "", () => go("unblock")));
+    if (can["reset-password"]) row.appendChild(sure(btn("Temporary password"), "reset password", () => go("reset-password")));
+    if (can.remove) row.appendChild(sure(btn("Remove", "danger"), "remove account", () => go("remove")));
+    d.appendChild(row); ub.appendChild(d);
+  }
+  const sb = $("#streets"); sb.textContent = "";
+  a.settings.streets.forEach((s, index) => { const d = make("div", "row"); d.append(make("span", "", s.name + " (" + s.count + " properties)"), sure(btn("Remove", "danger"), "remove street", () => act("POST", "api/admin/street/remove", { index, name: s.name }))); sb.appendChild(d); });
+  $("#party").hidden = !a.settings.party;
+  if (a.settings.party) { $("#pname").value = a.settings.party.name; $("#pcontact").value = a.settings.party.contact; $("#paddress").value = a.settings.party.address; }
+}
+function endStreet() { street = null; $("#previewbar").hidden = true; draw(true); }
+$("#streetform").onsubmit = async e => {
+  e.preventDefault(); $("#serr").textContent = ""; $("#streetfind").disabled = true;
+  try {
+    const s = (await api("POST", "api/admin/street/find", { name: $("#streetname").value })).street;
+    show("map"); street = s; $("#previewtext").textContent = s.name + ": " + s.parcels.length + " new properties (blue)"; $("#previewbar").hidden = false; draw(true);
+  } catch (x) { $("#serr").textContent = x.message; }
+  $("#streetfind").disabled = false;
+};
+$("#streetcancel").onclick = () => { endStreet(); show("admin"); };
+$("#streetadd").onclick = async () => { const name = street.name; try { const next = await api("POST", "api/admin/street/add", { name }); street = null; $("#previewbar").hidden = true; apply(next, true); toast(name + " added."); } catch (e) { toast(e.message); } };
+$("#party").onsubmit = async e => {
+  e.preventDefault(); $("#perr").textContent = "";
+  try { apply(await api("PUT", "api/admin/settings", { name: $("#pname").value, contact: $("#pcontact").value, address: $("#paddress").value })); show("admin"); toast("Saved."); } catch (x) { $("#perr").textContent = x.message; }
+};
+
+/* ---------- state, settings and start ---------- */
+function noticeInto(box) { box.textContent = ""; for (const [h, t] of S.notice.sections) box.append(make("h3", "", h), make("p", "", t)); }
+function apply(next, refit) {
+  if ($("#dlg").open) $("#dlg").close();
+  S = { map: null, neighbours: [], pending: [], admins: [], ...next };
+  $("#radius").value = S.me.radius; $("#rval").textContent = S.me.radius; $("#shareadmin").checked = S.me.shareAdmin; $("#reach").hidden = !S.me.pid;
+  noticeInto($("#ctext"));
+  const m = S.me, b = $("#bannertext"), blocked = m.status === "suspended";
+  b.textContent = m.mustChange ? "You signed in with a temporary password. Change it in Settings." : blocked ? "Your account is blocked. You can report abuse to the master administrator" + (S.contact ? " (" + S.contact + ")" : "") + " or delete your account." : m.status === "verified" ? (m.pid && !m.since && !m.master ? "You are verified. Add the date you moved in to see your neighbours." : "") : !m.pid ? "Start by filling in My details. A neighbour then verifies you." : "Waiting for a nearby neighbour or the Street Admin to verify you.";
+  $("#banner").hidden = !b.textContent || !m.agreed; $("#appeal").hidden = !blocked;
+  $("#godetails").hidden = blocked || !(!m.pid || m.status === "verified" && !m.since && !m.master);
+  admin(); mine(); list(); extras(); demo();
+  show(tab); if (S.map) draw(refit);
+}
+async function act(method, url, body, done) {
+  try { const j = await api(method, url, body); apply(j); if (j.temporary) dialog("Temporary password").append(make("p", "muted", "Give this to the person privately. It is shown once."), make("p", "temp", j.temporary), closeRow()); else if (done) toast(done); }
+  catch (e) { toast(e.message); }
+}
+$("#q").oninput = list;
+$("#invitebtn").onclick = () => invite();
+$("#notebtn").onclick = () => note({});
+$("#appeal").onclick = appeal;
+$("#godetails").onclick = openDetails;
+sure($("#asknotes"), "send my details", async () => { delete $("#asknotes").dataset.sure; $("#asknotes").textContent = "Ask neighbours to update my details"; try { await api("POST", "api/notes/request", {}); toast("Request sent."); } catch (e) { toast(e.message); } });
+$("#demoswitch").onchange = () => setDemo($("#demoswitch").checked);
+$("#reportbtn").onclick = () => report("", null, "suspicious");
+$("#mnow").onchange = () => { $("#muntil").hidden = !$("#mnow").value; $("#muntil").required = !!$("#mnow").value; };
+$("#profile").onsubmit = async e => {
+  e.preventDefault(); $("#merr").textContent = "";
+  try { apply(await api("PUT", "api/profile", { name: $("#mname").value, pid: $("#mpid").value, kind: $("#mkind").value, tenure: $("#mtenure").value, since: $("#msince").value, until: $("#mnow").value ? $("#muntil").value : "", phone: $("#mphone").value })); toast("Saved."); }
+  catch (x) { $("#merr").textContent = x.message; }
+};
+$("#cgo").onclick = async () => {
+  if (!$("#cagree").checked) return ($("#cerr").textContent = "Tick the box to agree.");
+  try { const next = await api("POST", "api/consent", { agree: true, noticeVersion: S.notice.version }); tab = "map"; apply(next, true); } catch (e) { $("#cerr").textContent = e.message; }
+};
+async function download() {
+  try { const a = make("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(await api("GET", "api/export"), null, 2)], { type: "application/json" })); a.download = "my-neighbourhood-watch-data.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+  catch (e) { toast(e.message); }
+}
+$("#export").onclick = $("#cexport").onclick = download;
+$("#readnotice").onclick = () => { const b = dialog("Privacy notice"), n = make("div", "notice"); noticeInto(n); b.append(n, closeRow()); };
+document.querySelectorAll("[data-delete]").forEach(x => (x.onclick = () => {
+  const b = dialog("Delete my account"), pw = make("input"), err = make("p", "err"); pw.type = "password"; pw.placeholder = "Your password"; pw.setAttribute("aria-label", "Your password"); pw.autocomplete = "current-password";
+  const wipe = make("input"), wl = make("label", "agree"); wipe.type = "checkbox"; wl.append(wipe, make("span", "", "Also erase private notes neighbours saved about me"));
+  b.append(make("p", "", "This erases your account and your reports, and withdraws your agreement. It cannot be undone."), wl, pw, err,
+    closeRow(btn("Delete my account", "danger", async () => { try { await api("DELETE", "api/account", { password: pw.value, eraseNotes: wipe.checked }); try { localStorage.removeItem("jz.quick.neighbourhood-watch"); localStorage.removeItem("nw.known"); } catch {} toGate(); } catch (e) { err.textContent = e.message; } })));
+}));
+$("#pwform").onsubmit = async e => {
+  e.preventDefault(); $("#pwerr").textContent = "";
+  try { localStorage.setItem("gd.token", (await api("PUT", "api/account/password", { current: $("#pwold").value, password: $("#pwnew").value })).token); $("#pwform").reset(); apply(await api("GET", "api/state")); toast("Password changed."); }
+  catch (x) { $("#pwerr").textContent = x.message; }
+};
+document.querySelectorAll("[data-tab]").forEach(b => (b.onclick = () => { show(b.dataset.tab); if (tab === "map") draw(); }));
+$("[data-settings]").onclick = () => show(tab === "set" ? "map" : "set");
+const QA = window.JZQuick ? JZQuick({ app: "neighbourhood-watch", name: "Neighbourhood Watch", request: (m, p, b) => api(m, p, b) }) : null;
+$("#quick").onclick = () => QA && QA.manage();
+$("#signout").onclick = $("[data-logout]").onclick = toGate;
+let ready = false;
+addEventListener("jz-theme", () => { if (ready) setTimeout(() => api("PUT", "api/prefs", { theme: document.documentElement.dataset.theme || "" }).catch(() => {}), 0); });
+(async () => {
+  if (!token()) return toGate();
+  try {
+    const first = await api("GET", "api/state"), prefs = first.me.prefs || {};
+    sat = prefs.satellite !== false; $("#satbtn").setAttribute("aria-pressed", sat);
+    if (window.JZBar) JZBar.setUser({ name: first.me.name });
+    if (prefs.theme && window.JZTheme) JZTheme.set(prefs.theme, true);
+    store("nw.known", "1");
+    apply(first, true); ready = true;
+    if (QA && first.me.agreed && !first.demoUser) QA.offer();
+  } catch (e) { toast(e.message); }
+})();

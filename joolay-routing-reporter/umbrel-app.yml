@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-routing-reporter
 category: developer
 name: Port Master
-version: "1.10.3"
+version: "1.10.4"
 tagline: Checks every app's LAN, Tailscale and Public routes and tells Portal Admin
 description: >-
   Finds every app installed on this Umbrel and checks, every few minutes, that it answers on the home network (LAN), on your Tailscale address and,
@@ -20,7 +20,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "New: Gym Guru gets its public Tailscale name (gym-guru, port 3926) from the start, like the other JoolzApp-account apps. Nothing else changes."
+releaseNotes: "New: Neighbourhood Watch gets its public Tailscale name (neighbourhood-watch, port 3936) from the start. Nothing else changes."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-routing-reporter/icon.svg

@@ -1,0 +1,346 @@
+"use strict";
+const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nw-"));
+Object.assign(process.env, { DATA_DIR: dir, APP_SEED: "test-seed", SETUP_CODE: "open-sesame" });
+const { server } = require("./server"), streets = require("./streets"), R = require("./rules"), SEED = require("./seed.json");
+
+(async () => {
+  await new Promise(ok => server.listen(0, ok));
+  const base = "http://127.0.0.1:" + server.address().port;
+  const call = async (t, method, url, body, ip) => {
+    const r = await fetch(base + url, { method, headers: { "x-gd-token": t || "", "x-forwarded-for": ip || "1" }, body: body && JSON.stringify(body) });
+    const text = await r.text(); let json = {}; try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: r.status, text, ...{ j: json } };
+  };
+  // three properties: two neighbouring, one far away
+  const at = SEED.parcels[0], close = SEED.parcels.find(p => p !== at && R.gap(p.ring, at.ring) < 5), far = SEED.parcels.find(p => R.gap(p.ring, at.ring) > 200);
+  assert(close && far);
+
+  const party = { name: "Admin Person", contact: "admin@example.test", address: "1 Example Road" };
+  assert.equal((await call("", "POST", "/api/register", { setupCode: "wrong", party })).status, 400);
+  const notice = (await call("", "POST", "/api/register", { setupCode: "open-sesame", party })).j.review;
+  const person = n => ({ name: n, email: n.toLowerCase() + "@example.test", password: "password-" + n, noticeVersion: notice.version, agree: true, adult: true });
+  assert.equal((await call("", "POST", "/api/register", { ...person("Adam"), setupCode: "open-sesame", party, agree: false })).status, 400);
+  const admin = (await call("", "POST", "/api/register", { ...person("Adam"), setupCode: "open-sesame", party })).j.token;
+  // demo mode is on at first; the older checks below run against the real neighbourhood
+  assert.equal((await call(admin, "GET", "/api/state")).j.demo.on, true);
+  assert.equal((await call(admin, "PUT", "/api/demo", { on: false })).j.demo.on, false);
+  const tokens = {};
+  for (const n of ["Ben", "Cara", "Dan"]) tokens[n] = (await call("", "POST", "/api/register", person(n), n)).j.token;
+  const profile = (t, name, pid, extra) => call(t, "PUT", "/api/profile", { name, pid, kind: "house", tenure: "owner", since: "2020-01-15", phone: "082 000 " + name.length, ...extra });
+  await profile(admin, "Adam", at.id); await profile(tokens.Ben, "Ben", close.id); await profile(tokens.Cara, "Cara", at.id); await profile(tokens.Dan, "Dan", far.id);
+  const state = async t => (await call(t, "GET", "/api/state")).j;
+  const id = async t => (await state(t)).me.id;
+
+  // pending people see nobody, and cannot verify, report or administer
+  assert.deepEqual((await state(tokens.Ben)).neighbours, []);
+  assert.equal((await call(tokens.Ben, "POST", "/api/verify", { id: await id(tokens.Cara) })).status, 403);
+  assert.equal((await call(tokens.Ben, "POST", "/api/report", { pid: at.id, text: "x" })).status, 403);
+  assert.equal((await call(tokens.Ben, "POST", "/api/admin/street/find", { name: "Vernon" })).status, 403);
+  assert.equal((await call(tokens.Ben, "POST", "/api/verify", { id: await id(tokens.Ben) })).status, 403);
+
+  // the admin verifies Ben; Ben (nearby) verifies Cara but not Dan (far away)
+  await call(admin, "POST", "/api/verify", { id: await id(tokens.Ben) });
+  const b = await state(tokens.Ben);
+  assert.deepEqual(b.pending.map(p => p.name), ["Cara"]);
+  assert(!("phone" in b.pending[0]) && !("email" in b.pending[0]));
+  assert.equal((await call(tokens.Ben, "POST", "/api/verify", { id: await id(tokens.Dan) })).status, 403);
+  await call(tokens.Ben, "POST", "/api/verify", { id: await id(tokens.Cara) });
+  await call(admin, "POST", "/api/verify", { id: await id(tokens.Dan) });
+
+  const names = async t => (await state(t)).neighbours.map(n => n.name).sort();
+  assert.deepEqual(await names(tokens.Cara), ["Adam", "Ben"]);
+  assert.deepEqual(await names(tokens.Dan), []);
+  assert((await state(tokens.Cara)).neighbours.every(n => n.phone && n.email));
+  // the master's list carries everything
+  assert((await state(admin)).admin.users.every(u => "phone" in u && "email" in u));
+
+  // nothing personal is readable in the stored file
+  const stored = fs.readFileSync(path.join(dir, "watch.json"), "utf8");
+  for (const s of ["\"Ben\"", "ben@example.test", "082 000", "password-Ben", "2020-01-15"]) assert(!stored.includes(s), "stored in clear: " + s);
+
+  // reports
+  assert.equal((await call(tokens.Cara, "POST", "/api/report", { target: await id(tokens.Dan), text: "x" })).status, 403);
+  assert.equal((await call(tokens.Cara, "POST", "/api/report", { target: await id(tokens.Ben), text: "Ben's number is wrong" })).status, 200);
+  assert.equal((await state(admin)).admin.reports[0].about, "Ben");
+
+  // moved away: still listed for neighbours without contact details, and can no longer see theirs
+  await profile(tokens.Ben, "Ben", close.id, { until: "2024-06-30" });
+  const past = (await state(tokens.Cara)).neighbours.find(n => n.name === "Ben");
+  assert(past && past.until === "2024-06-30" && !("phone" in past) && !("email" in past));
+  assert.deepEqual(await names(tokens.Ben), []);
+  assert.equal((await profile(tokens.Ben, "Ben", close.id, { until: "2019-01-01" })).status, 400);
+
+  // moving to another property needs verification again
+  await profile(tokens.Dan, "Dan", at.id);
+  assert.equal((await state(tokens.Dan)).me.status, "pending");
+  assert.deepEqual(await names(tokens.Dan), []);
+
+  // distance: each person decides how far others may see them from
+  const mid = SEED.parcels.find(p => { const g = R.gap(p.ring, at.ring); return g > 100 && g < 200; });
+  const far2 = mid || far;
+  const eve = (await call("", "POST", "/api/register", person("Eve"), "Eve")).j.token;
+  await profile(eve, "Eve", far2.id); await call(admin, "POST", "/api/verify", { id: await id(eve) });
+  assert.equal((await state(eve)).me.radius, 80);
+  assert(!(await names(eve)).includes("Cara"));
+  await call(tokens.Cara, "PUT", "/api/sharing", { radius: 500 });
+  assert((await names(eve)).includes("Cara") && !(await names(tokens.Cara)).includes("Eve"));
+  assert.equal((await call(tokens.Cara, "PUT", "/api/sharing", { radius: 5000 })).status, 400);
+
+  // the master sees everyone; a Street Admin only with permission or within the person's distance
+  assert((await names(admin)).includes("Eve"));
+  assert((await state(admin)).admin.users.every(u => u.email));
+  const eveId = await id(eve), benId = await id(tokens.Ben), caraId = await id(tokens.Cara), adminId = await id(admin);
+  assert.equal((await call(tokens.Cara, "POST", "/api/admin/user", { id: eveId, action: "make-admin" })).status, 403);
+  await call(admin, "POST", "/api/admin/user", { id: eveId, action: "make-admin" });
+  const row = async () => (await state(eve)).admin.users.find(u => u.id === benId);
+  await call(tokens.Ben, "PUT", "/api/sharing", { radius: 10 });
+  assert(!("email" in await row()) && !("phone" in await row()));
+  await call(tokens.Ben, "PUT", "/api/sharing", { shareAdmin: true });
+  assert((await row()).email);
+
+  // a Street Admin cannot touch the master or other admins, hand out passwords or edit the notice
+  for (const action of ["suspend", "remove", "remove-admin", "reset-password"]) assert.equal((await call(eve, "POST", "/api/admin/user", { id: adminId, action })).status, 403);
+  assert.equal((await call(eve, "POST", "/api/admin/user", { id: caraId, action: "reset-password" })).status, 403);
+  assert.equal((await call(eve, "PUT", "/api/admin/settings", party)).status, 403);
+
+  // abuse reports reach the master and the chosen admin, never the person reported
+  assert.equal((await call(tokens.Cara, "POST", "/api/report", { kind: "abuse", target: eveId, to: eveId, text: "x" })).status, 400);
+  assert.equal((await call(tokens.Cara, "POST", "/api/report", { kind: "abuse", target: eveId, to: "all", text: "misused access" })).status, 200);
+  assert(!(await state(eve)).admin.reports.some(r => r.kind === "abuse"));
+  const abuse = (await state(admin)).admin.reports.find(r => r.kind === "abuse"); assert(abuse);
+  assert.equal((await call(eve, "POST", "/api/admin/report", { id: abuse.id, action: "delete" })).status, 404);
+  await call(tokens.Cara, "POST", "/api/report", { kind: "suspicious", to: adminId, text: "odd account" });
+  assert(!(await state(eve)).admin.reports.some(r => r.text === "odd account"));
+  await call(admin, "POST", "/api/admin/user", { id: eveId, action: "remove" });
+  assert((await state(admin)).admin.reports.some(r => r.kind === "abuse" && r.about === "Eve"));
+
+  // changing the notice hides everyone until they agree again
+  await call(admin, "PUT", "/api/admin/settings", { ...party, contact: "new@example.test" });
+  const stale = await state(tokens.Cara);
+  assert(!stale.me.agreed && !stale.neighbours && !stale.map);
+  assert.equal((await call(tokens.Cara, "PUT", "/api/profile", {})).status, 403);
+  await call(tokens.Cara, "POST", "/api/consent", { agree: true, noticeVersion: stale.notice.version });
+  assert.deepEqual(await names(tokens.Cara), []);   // the others have not agreed again yet
+
+  // streets: a Street Admin acts only on ordinary users of their own street
+  {
+    const v = stale.notice.version;
+    for (const t of [admin, tokens.Ben, tokens.Dan]) await call(t, "POST", "/api/consent", { agree: true, noticeVersion: (await state(t)).notice.version });
+    const road = p => R.streetName(p, SEED.roads);
+    const home = SEED.parcels.filter(p => road(p) === "Windmill Road"), away = SEED.parcels.find(p => road(p) && road(p) !== "Windmill Road");
+    assert(home.length > 4 && away);
+    const join = async (n, p) => { const t = (await call("", "POST", "/api/register", { ...person(n), noticeVersion: (await state(admin)).notice.version }, n)).j.token; await profile(t, n, p.id); await call(admin, "POST", "/api/verify", { id: await id(t) }); return { t, id: await id(t) }; };
+    const sam = await join("Sam", home[1]), tia = await join("Tia", home[2]), uma = await join("Uma", home[3]), vic = await join("Vic", away);
+    const act = (t, target, action) => call(t, "POST", "/api/admin/user", { id: target, action }).then(r => r.status);
+    assert.equal(await act(admin, sam.id, "make-admin"), 200);
+    assert.equal(await act(sam.t, vic.id, "make-admin"), 403);
+    assert.equal(await act(sam.t, tia.id, "make-admin"), 200);
+    for (const a of ["block", "remove", "remove-admin", "reset-password"]) assert.equal(await act(sam.t, tia.id, a), 403, a + " another admin");
+    for (const a of ["block", "remove"]) assert.equal(await act(sam.t, vic.id, a), 403, a + " other street");
+    assert.equal(await act(sam.t, uma.id, "block"), 200);
+    assert.equal((await state(uma.t)).me, undefined);   // blocking ends their session
+    assert.equal(await act(sam.t, uma.id, "unblock"), 200);
+    assert.equal(await act(admin, uma.id, "block"), 200);
+    assert.equal(await act(sam.t, uma.id, "unblock"), 403);   // the master's block stays
+    assert.equal(await act(sam.t, sam.id, "remove-admin"), 200);   // stepping down
+    assert.equal((await call(sam.t, "POST", "/api/admin/user", { id: uma.id, action: "remove" })).status, 403);
+    assert.equal(await act(admin, tia.id, "block"), 200);   // the master may block an admin, which also demotes them
+    assert.equal((await state(admin)).admin.users.find(x => x.id === tia.id).admin, false);
+    for (const x of [uma.id, tia.id]) assert.equal(await act(admin, x, "remove"), 200);
+
+    // deleting your own account erases your reports too; a blocked person can still do it
+    await call(vic.t, "POST", "/api/report", { kind: "suspicious", to: await id(admin), text: "vic was here" });
+    await act(admin, vic.id, "block");
+    const again = (await call("", "POST", "/api/account/login", { email: "vic@example.test", password: "password-Vic" }, "vic2")).j.token;
+    assert.equal((await call(again, "DELETE", "/api/account", { password: "password-Vic" })).status, 200);
+    assert(!(await state(admin)).admin.reports.some(r => r.text === "vic was here"));
+    assert(v);
+  }
+
+  // blocklist: outlives the account; blocked people can still reach the master
+  {
+    for (const t of [admin, tokens.Ben, tokens.Cara, tokens.Dan]) await call(t, "POST", "/api/consent", { agree: true, noticeVersion: (await state(t)).notice.version });
+    const v = (await state(admin)).notice.version, join = who => call("", "POST", "/api/register", { ...person("Bart"), noticeVersion: v }, who);
+    const bart = (await join("b1")).j.token, bartId = await id(bart);
+    await call(admin, "POST", "/api/admin/user", { id: bartId, action: "block" });
+    assert((await state(admin)).blocklist.some(b => b.name === "Bart"));
+    assert.equal((await state(tokens.Cara)).blocklist, undefined);
+    assert.equal((await call(tokens.Cara, "POST", "/api/blocklist/lift", { id: (await state(admin)).blocklist[0].id })).status, 403);
+    const again = (await call("", "POST", "/api/account/login", { email: "bart@example.test", password: "password-Bart" }, "b2")).j.token;
+    assert((await state(again)).contact);
+    assert.equal((await call(again, "POST", "/api/report", { to: "all", text: "I was blocked unfairly" })).status, 200);
+    const r = (await state(admin)).admin.reports.find(x => x.text === "I was blocked unfairly");
+    assert(r && r.kind === "abuse" && r.from === "Bart");
+    await call(again, "DELETE", "/api/account", { password: "password-Bart" });
+    const refused = await join("b3");
+    assert(refused.status === 400 && refused.j.message.includes("report abuse"));
+    const entry = async () => (await state(admin)).blocklist.find(b => b.name === "Bart");
+    assert(await entry());
+    await call(admin, "POST", "/api/blocklist/lift", { id: (await entry()).id });
+    const back = (await join("b4")).j.token; assert(back);
+    await call(admin, "POST", "/api/admin/user", { id: await id(back), action: "remove" });
+  }
+
+  // blocklist cross-check, everyone's private notes, tenure and dwelling type
+  {
+    const v = (await state(admin)).notice.version, adminPid = (await state(admin)).me.pid, join = (n, extra) => call("", "POST", "/api/register", { ...person(n), noticeVersion: v, ...extra }, "x" + Math.random());
+    const verify = async t => call(admin, "POST", "/api/verify", { id: await id(t) });
+    const gus = (await join("Gus")).j.token; await profile(gus, "Gus Grant", adminPid, { phone: "082 555 6666" });
+    await call(admin, "POST", "/api/admin/user", { id: await id(gus), action: "block" });
+    // same name in another order: waits for the master, even by invitation
+    const code = (await call(admin, "POST", "/api/invite", { pid: adminPid })).j.code;
+    const twin = (await join("Hal", { name: "grant, GUS", invite: code })).j.token;
+    assert.equal((await state(twin)).me.status, "pending");
+    assert.deepEqual((await state(admin)).admin.users.find(u => u.name === "grant, GUS").matches, ["name"]);
+    // same phone number under another name, written with the dialling code
+    const ivy = (await join("Ivy")).j.token; await profile(ivy, "Ivy", adminPid); await verify(ivy);
+    await profile(ivy, "Ivy", adminPid, { phone: "+27 82 555 6666" });
+    assert.equal((await state(ivy)).me.status, "pending");
+    await verify(ivy);   // the master clears it, and saving again does not bring it back
+    await profile(ivy, "Ivy", adminPid, { phone: "+27 82 555 6666" });
+    assert.equal((await state(ivy)).me.status, "verified");
+    for (const bad of [{ kind: "castle" }, { tenure: "" }]) assert.equal((await profile(ivy, "Ivy", adminPid, bad)).status, 400);
+    assert.equal((await profile(ivy, "Ivy", adminPid, { kind: "outhouse", tenure: "tenant" })).status, 200);
+
+    // several neighbours at one address
+    const jon = (await join("Jon")).j.token; await profile(jon, "Jon", adminPid); await verify(jon);
+    const seen = (await state(jon)).neighbours.filter(n => n.pid === adminPid).map(n => n.name);
+    assert(seen.includes("Ivy") && seen.includes("Adam"));
+
+    // a private note belongs to its writer, and changes only when the neighbour asks and the writer accepts
+    const mine = { name: "Kim", email: "kim@example.test", pid: adminPid, kind: "house", phone: "082 100 0000", note: "garden gate" };
+    assert.equal((await call(ivy, "POST", "/api/prefill", mine)).status, 200);
+    assert(!(await state(admin)).prefills.some(n => n.name === "Kim"));
+    assert(!JSON.stringify(await state(jon)).includes("garden gate"));
+    const noteId = (await state(ivy)).prefills[0].id;
+    assert.equal((await call(jon, "POST", "/api/prefill/remove", { id: noteId })).status, 404);
+    const kim = (await join("Kim")).j.token; await profile(kim, "Kim", adminPid, { phone: "082 200 0000" }); await verify(kim);
+    let n = (await state(ivy)).prefills[0];
+    assert(n.phone === "082 100 0000" && !n.request && !n.updated);
+    assert.equal((await call(kim, "POST", "/api/notes/request", {})).status, 200);
+    n = (await state(ivy)).prefills[0];
+    assert.equal(n.request.phone, "082 200 0000");
+    assert.equal(n.phone, "082 100 0000");
+    await call(ivy, "POST", "/api/prefill/answer", { id: noteId, accept: true });
+    n = (await state(ivy)).prefills[0];
+    assert(n.phone === "082 200 0000" && n.note === "garden gate" && !n.request);
+    // editing the remark keeps their number; leaving removes what they entered, not the note
+    await call(ivy, "POST", "/api/prefill", { ...mine, id: noteId, phone: n.phone, note: "blue gate" });
+    await call(kim, "DELETE", "/api/account", { password: "password-Kim" });
+    n = (await state(ivy)).prefills[0];
+    assert(n.phone === "082 100 0000" && n.note === "blue gate");
+    const kim2 = (await join("Kim")).j.token;
+    await call(kim2, "DELETE", "/api/account", { password: "password-Kim", eraseNotes: true });
+    for (const u of (await state(admin)).admin.users) if (["Ivy", "Jon", "Gus Grant", "grant, GUS"].includes(u.name)) await call(admin, "POST", "/api/admin/user", { id: u.id, action: "remove" });
+    for (const b of (await state(admin)).blocklist) await call(admin, "POST", "/api/blocklist/lift", { id: b.id });
+  }
+
+  // demo, notes and invitations
+  {
+    for (const t of [admin, tokens.Ben, tokens.Cara, tokens.Dan]) await call(t, "POST", "/api/consent", { agree: true, noticeVersion: (await state(t)).notice.version });
+    const v = (await state(admin)).notice.version, join = (n, extra, who) => call("", "POST", "/api/register", { ...person(n), noticeVersion: v, ...extra }, who || n);
+    const adminPid = (await state(admin)).me.pid, nextTo = SEED.parcels.find(p => p.address && p.id !== adminPid && R.gap(p.ring, SEED.parcels.find(x => x.id === adminPid).ring) < 40);
+    const real = fs.readFileSync(path.join(dir, "watch.json"), "utf8"), realUsers = JSON.parse(real).users.length;
+
+    // the master's private notes: nobody else sees them
+    const note = { name: "Wendy", email: "wendy@example.test", pid: nextTo.id, kind: "house", phone: "082 111 2222", note: "has a big dog" };
+    assert.equal((await call(admin, "POST", "/api/prefill", note)).j.prefills.length, 1);
+    assert(!(await state(tokens.Cara)).prefills || !(await state(tokens.Cara)).prefills.length);
+    assert(!JSON.stringify(await state(tokens.Cara)).includes("big dog"));
+    for (const x of ["wendy@example.test", "082 111 2222", "big dog"]) assert(!fs.readFileSync(path.join(dir, "watch.json"), "utf8").includes(x));
+    const wendy = (await join("Wendy")).j.token;
+    assert(!JSON.stringify(await state(wendy)).includes("big dog"));
+    await profile(wendy, "Wendy", nextTo.id);
+    assert.equal((await state(admin)).prefills[0].updated, false);   // not before she is confirmed
+    await call(admin, "POST", "/api/verify", { id: await id(wendy) });
+    // kept after joining; only what she filled in replaces what was typed
+    let n = (await state(admin)).prefills[0];
+    assert(n.updated && n.note === "has a big dog" && n.phone === "082 000 5" && n.email === "wendy@example.test" && n.tenure === "owner");
+    await profile(wendy, "Wendy", nextTo.id, { phone: "", tenure: "tenant" });
+    n = (await state(admin)).prefills[0];
+    assert(n.phone === "082 111 2222" && n.tenure === "tenant");
+
+    // invitations: only for a property close by, once only, verified straight away
+    const away = SEED.parcels.find(p => p.address && R.gap(p.ring, nextTo.ring) > 300);
+    await call(admin, "POST", "/api/prefill", { name: "Xavier", email: "xavier@example.test", pid: nextTo.id, kind: "apartment", phone: "082 333 4444" });
+    assert.equal((await call(wendy, "POST", "/api/invite", { pid: away.id })).status, 403);
+    const code = (await call(wendy, "POST", "/api/invite", { pid: nextTo.id })).j.code;
+    assert.equal((await call("", "POST", "/api/invite/check", { code }, "inv")).j.from, "Wendy");
+    assert.equal((await join("Xavier", { invite: "nonsense" })).status, 400);
+    const xavier = (await join("Xavier", { invite: code }, "x2")).j.token, x = await state(xavier);
+    assert(x.me.status === "verified" && x.me.pid === nextTo.id);
+    assert.equal((await join("Yan", { invite: code })).status, 400);
+    assert.equal((await state(admin)).prefills.length, 2);
+    await profile(xavier, "Xavier", nextTo.id);
+    assert.equal((await state(xavier)).me.status, "verified");
+    // a blocked inviter's unused invitations die
+    const code2 = (await call(wendy, "POST", "/api/invite", { pid: nextTo.id })).j.code;
+    await call(admin, "POST", "/api/admin/user", { id: await id(wendy), action: "block" });
+    assert.equal((await join("Yan", { invite: code2 }, "y2")).status, 400);
+
+    // the demo world never touches the real one
+    const before = JSON.parse(fs.readFileSync(path.join(dir, "watch.json"), "utf8"));
+    const d = (await call(admin, "PUT", "/api/demo", { on: true })).j;
+    assert(d.demo.on && d.demo.neighbour.password && d.admin.users.length === 2);
+    assert.deepEqual(d.neighbours.map(n => n.name), ["Demo Neighbour"]);
+    const bot = (await call("", "POST", "/api/account/login", { email: d.demo.neighbour.email, password: d.demo.neighbour.password }, "bot")).j.token;
+    assert((await call(admin, "POST", "/api/demo/enter")).j.token);
+    assert.deepEqual((await state(bot)).neighbours.map(n => n.name), ["Adam"]);
+    assert.equal((await state(bot)).demoUser, true);
+    assert.equal((await call(bot, "POST", "/api/demo/enter")).status, 403);
+    const dcode = (await call(bot, "POST", "/api/invite", { pid: (await state(bot)).me.pid })).j.code;
+    const zed = (await join("Zed", { invite: dcode })).j.token;
+    assert.equal((await state(zed)).me.status, "verified");
+    await call(admin, "POST", "/api/admin/user", { id: d.admin.users.find(u => !u.master && u.name === "Demo Neighbour").id, action: "make-admin" });
+    await call(bot, "POST", "/api/report", { kind: "suspicious", to: await id(admin), text: "demo only" });
+    assert.equal((await call(admin, "PUT", "/api/admin/settings", party)).status, 400);
+    assert(!(await state(tokens.Cara)).neighbours.some(n => n.name === "Demo Neighbour" || n.name === "Zed"));
+    const after = JSON.parse(fs.readFileSync(path.join(dir, "watch.json"), "utf8"));
+    assert.deepEqual(after.users, before.users); assert.deepEqual(after.reports, before.reports);
+    // the demo neighbour stays next door when you move
+    await profile(admin, "Adam", away.id);
+    const moved = (await state(admin)).neighbours.map(n => n.name);
+    assert(moved.includes("Demo Neighbour"));
+    // switching off signs demo accounts out and shows the real neighbourhood again
+    const off = (await call(admin, "PUT", "/api/demo", { on: false })).j;
+    assert.equal(off.me.pid, adminPid); assert(!off.admin.users.some(u => u.name === "Zed"));
+    assert.equal((await call(bot, "GET", "/api/state")).status, 401);
+    assert.equal((await call("", "POST", "/api/account/login", { email: d.demo.neighbour.email, password: d.demo.neighbour.password }, "bot2")).status, 400);
+    assert(realUsers);
+  }
+
+  // PIN sign-in, and five wrong tries switch it off
+  const dev = (await call(tokens.Cara, "POST", "/api/account/quick", { kind: "pin4", code: "4821" })).j;
+  const quick = code => call("", "POST", "/api/account/login", { quick: { deviceId: dev.deviceId, deviceSecret: dev.deviceSecret, code } }, "q");
+  assert((await quick("4821")).j.token);
+  let last; for (let i = 0; i < 5; i++) last = await quick("0000");
+  assert.equal(last.status, 423); assert.equal((await quick("4821")).status, 401);
+
+  // deleting removes the account; the master cannot leave others without one
+  assert.equal((await call(admin, "DELETE", "/api/account", { password: "password-Adam" })).status, 400);
+  assert.equal((await call(tokens.Cara, "DELETE", "/api/account", { password: "password-Cara" })).status, 200);
+  assert.equal((await call(tokens.Cara, "GET", "/api/state")).status, 401);
+  for (const u of (await state(admin)).admin.users) if (!u.master) await call(admin, "POST", "/api/admin/user", { id: u.id, action: "remove" });
+  assert.equal((await call(admin, "DELETE", "/api/account", { password: "password-Adam" })).status, 200);
+  assert.equal((await call("", "GET", "/api/public")).j.first, true);
+  assert.equal((await call("forged.1.zzz.sig", "GET", "/api/state")).status, 401);
+  assert.equal((await call("", "GET", "/../server.js")).status, 404);
+  assert.equal((await call("", "GET", "/%2e%2e/server.js")).status, 404);
+
+  // street lookup, against a stand-in for the municipal service
+  assert.equal(streets.baseName("Vernon Road"), "VERNON");
+  assert.equal(streets.baseName("x' OR 1=1 --"), "X OR 1 1");
+  const ring = [[31.0001, -29.8461], [31.0003, -29.8461], [31.0003, -29.8463], [31.0001, -29.8463]];
+  const fake = async url => {
+    const features = url.includes("MapServer/17") ? [{ attributes: { STRNUM: "7", STRNAME: "TEST" }, geometry: { rings: [ring] } }]
+      : url.includes("Open_Spaces") ? [] : [{ attributes: { ROAD_NAME: "TEST", ROAD_TYPE: "RD" }, geometry: { paths: [[[31.0001, -29.846], [31.0004, -29.846]]] } }];
+    return { ok: true, json: async () => ({ features }) };
+  };
+  const found = await streets.findStreet("test road", SEED, fake);
+  assert.equal(found.name, "Test Road"); assert.equal(found.parcels[0].address, "7 Test Road");
+  await assert.rejects(streets.findStreet("ab", SEED, fake));
+
+  console.log("ok");
+  server.close(); fs.rmSync(dir, { recursive: true, force: true });
+})().catch(e => { console.error(e); process.exit(1); });

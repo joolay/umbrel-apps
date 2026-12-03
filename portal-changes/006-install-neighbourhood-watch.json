@@ -1,0 +1,6 @@
+{
+  "id": "install-neighbourhood-watch",
+  "title": "Install Neighbourhood Watch",
+  "summary": "Adds Neighbourhood Watch to your Umbrel. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-neighbourhood-watch" } ]
+}

@@ -1,0 +1,4 @@
+.notice{text-align:left;max-height:46vh;max-height:46dvh;overflow:auto;font-size:.9rem;line-height:1.45}
+.notice h3{margin:10px 0 2px;font-size:.95rem}.notice h3:first-child{margin-top:0}.notice p{margin:0;overflow-wrap:anywhere}
+label.agree,.jz-form label.agree{display:flex;flex-direction:row;gap:10px;align-items:flex-start;color:var(--text);font-size:.95rem;margin:6px 0}
+label.agree input,.jz-form label.agree input{width:auto;margin:3px 0 0}

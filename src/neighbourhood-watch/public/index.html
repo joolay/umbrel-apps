@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Neighbourhood Watch</title>
+<meta name="theme-color" content="#111827">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Watch">
+<script src="jz.js"></script>
+<link rel="stylesheet" href="notice.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="tb-btn" data-home hidden aria-label="Home" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/></svg></button>
+  <div class="brand"><span>Neighbourhood Watch</span></div><span class="tb-gap"></span>
+  <button class="tb-btn" data-settings aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2 2M16.4 16.4l2 2M5.6 18.4l2-2M16.4 7.6l2-2"/></svg></button>
+  <button class="tb-btn" data-theme-toggle><svg class="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg></button>
+  <button class="tb-btn" data-pwa-install hidden aria-label="Install"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+  <button data-logout hidden>Log out</button>
+</header>
+<nav class="menubar" id="tabs" role="tablist" aria-label="Sections"><button type="button" class="mb-btn" role="tab" aria-selected="false" data-tab="map">Map</button><button type="button" class="mb-btn" role="tab" aria-selected="false" data-tab="list">Neighbours</button><button type="button" class="mb-btn" role="tab" aria-selected="false" data-tab="admin" id="admintab" hidden>Street Admin</button></nav>
+<main class="wrap">
+  <section class="card" id="v-consent" hidden>
+    <h2>Privacy notice</h2>
+    <p class="muted">Read and agree before you use the app. Your details stay hidden until you do.</p>
+    <div id="ctext" class="notice"></div>
+    <label class="agree"><input type="checkbox" id="cagree"> I have read this notice and I agree</label>
+    <p class="err" id="cerr" role="alert"></p>
+    <div class="row"><button class="btn primary" id="cgo">Agree</button><button class="btn" id="cexport">Download my data</button><button class="btn danger" data-delete>Delete my account</button></div>
+  </section>
+  <div class="card demobar" id="demobar" hidden><span id="demotext"></span><span class="row" id="demobtns"></span></div>
+  <div class="card banner" id="banner" hidden><span id="bannertext"></span> <button class="btn small primary" id="godetails" type="button" hidden>Open My details</button> <button class="btn small danger" id="appeal" type="button" hidden>Report abuse to the master</button></div>
+  <section id="v-map" hidden>
+    <div class="card previewbar" id="previewbar" hidden><span id="previewtext"></span><span class="row"><button class="btn small" id="streetcancel">Cancel</button><button class="btn small primary" id="streetadd">Add to map</button></span></div>
+    <div class="mapbox card">
+      <svg id="map" aria-label="Property map" role="img"></svg>
+      <div class="tools"><button class="btn small" id="satbtn" aria-pressed="true">Satellite</button><button class="btn small" id="nbtn" aria-label="North up" title="North up"><span id="north">⬆</span> N</button><button class="btn small" id="rl" aria-label="Rotate left" title="Rotate left">⟲</button><button class="btn small" id="rr" aria-label="Rotate right" title="Rotate right">⟳</button></div>
+      <label class="reach card" id="reach"><span>Neighbours within <b id="rval">80</b> m can see me</span><input type="range" id="radius" min="10" max="500" step="10" value="80"></label>
+      <small id="credit">Aerial photos: eThekwini Municipality, 2026</small>
+      <div class="zoom"><button class="btn small" id="zin" aria-label="Zoom in" title="Zoom in">+</button><button class="btn small" id="zout" aria-label="Zoom out" title="Zoom out">−</button><button class="btn small" id="zfit" title="Show the whole map">Fit</button></div>
+    </div>
+  </section>
+  <section id="v-list" hidden>
+    <div class="row listbtns"><button class="btn small primary" id="invitebtn" type="button" hidden>Invite a neighbour</button><button class="btn small" id="notebtn" type="button" hidden>Add a private note</button><button class="btn small" id="reportbtn" type="button">Report a concern</button></div>
+    <div id="invites"></div>
+    <div id="pending"></div>
+    <input id="q" type="search" placeholder="Search name or address">
+    <div id="rows"></div>
+    <div id="notesbox" hidden><h2>My private notes</h2><p class="muted" id="noteshelp"></p><div id="notes"></div></div>
+  </section>
+  <section id="v-admin" hidden>
+    <div class="card"><h2>Reports</h2><div id="reports"></div></div>
+    <div class="card"><h2>Add a street</h2><p class="muted">Fetches properties from eThekwini Municipality. You see them on the map before adding.</p>
+      <form class="row" id="streetform"><input id="streetname" placeholder="e.g. Vernon Road" required><button class="btn primary" id="streetfind">Find</button></form>
+      <p class="err" id="serr" role="alert"></p><div id="streets"></div></div>
+    <div class="card"><h2>Accounts</h2><p class="muted" id="scope"></p><div id="users"></div></div>
+    <div class="card" id="blockcard" hidden><h2>Blocklist</h2><p class="muted">These email addresses cannot register. They can still contact you to report abuse.</p><div id="blocklist"></div></div>
+    <form class="card" id="party" hidden><h2>Privacy notice details</h2><p class="muted">Changing any of these asks everyone to agree again.</p>
+      <label>Your name<input id="pname" required></label><label>Contact<input id="pcontact" required></label><label>Address<input id="paddress" required></label>
+      <p class="err" id="perr" role="alert"></p><button class="btn primary">Save</button></form>
+  </section>
+  <section id="v-set" hidden>
+    <form class="card" id="profile">
+      <h2>My details</h2>
+      <label>Full name<input id="mname" required autocomplete="name"></label>
+      <label>My property<select id="mpid" required></select></label>
+      <label>It is a<select id="mkind" required><option value="">Choose</option><option value="house">House</option><option value="business">Business</option><option value="apartment">Apartment</option><option value="outhouse">Outhouse</option></select></label>
+      <label>I am<select id="mtenure" required><option value="">Choose</option><option value="owner">The owner</option><option value="tenant">A tenant</option></select></label>
+      <label>Resident since<input type="date" id="msince" required></label>
+      <label>Until<select id="mnow"><option value="">I still live here</option><option value="date">A date I left</option></select></label>
+      <input type="date" id="muntil" aria-label="Date I left" hidden>
+      <label>Phone (optional)<input id="mphone" type="tel" autocomplete="tel"></label>
+      <p class="muted">Email: <span id="memail"></span></p>
+      <p class="muted">Changing your name or property means a neighbour has to verify you again.</p>
+      <p class="err" id="merr" role="alert"></p>
+      <button class="btn primary">Save</button>
+    </form>
+    <div class="card" id="askcard" hidden><h2>Neighbours' saved details</h2><p class="muted">Neighbours may keep private notes about you. This offers them your current name, contact details, property and dates; each one decides whether to update their note. You are not told who they are.</p><button class="btn" id="asknotes" type="button">Ask neighbours to update my details</button></div>
+    <div class="card"><h2>Who sees me</h2><p class="muted">Set your distance with the slider on the map.</p><label class="agree"><input type="checkbox" id="shareadmin"> Let Street Admins see my details even if they are further away</label></div>
+    <div class="card" id="democard" hidden><h2>Demo</h2><label class="agree"><input type="checkbox" id="demoswitch"> Demo mode</label><p class="muted" id="demohelp"></p><div id="demoinfo"></div></div>
+    <div class="card"><h2>Sign-in</h2><button class="btn" id="quick">PIN / pattern sign-in</button> <button class="btn danger" id="signout">Sign out</button></div>
+    <form class="card" id="pwform"><h2>Change password</h2><label>Current password<input type="password" id="pwold" required autocomplete="current-password"></label><label>New password<input type="password" id="pwnew" minlength="8" required autocomplete="new-password"></label><p class="err" id="pwerr" role="alert"></p><button class="btn">Change</button></form>
+    <div class="card"><h2>My information</h2><button class="btn" id="readnotice">Privacy notice</button> <button class="btn" id="export">Download my data</button> <button class="btn danger" data-delete>Delete my account</button></div>
+  </section>
+</main>
+<dialog id="dlg" class="card"><div id="dbody"></div></dialog>
+<div class="toast" id="toast" hidden></div>
+<script src="quick-ui.js"></script>
+<script src="geo.js"></script>
+<script src="app.js"></script>
+<script src="theme-global.js"></script>
+</body>
+</html>

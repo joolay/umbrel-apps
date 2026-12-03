@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Neighbourhood Watch</title>
+<meta name="theme-color" content="#111827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Watch">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="glass.css">
+<link rel="stylesheet" href="gate.css">
+<link rel="stylesheet" href="notice.css">
+<style>
+/* Brand tokens only (see templates/glass/README.md) */
+:root{--accent:#111827;--accent-2:#374151;--accent-t:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#e5e7eb;--accent-2:#cbd5e1;--accent-t:#111827}}
+:root[data-theme="dark"]{--accent:#e5e7eb;--accent-2:#cbd5e1;--accent-t:#111827}
+</style>
+<script src="theme-global.js"></script>
+</head>
+<body>
+<main class="jz-card" id="card">
+  <img class="jz-logo" src="icon.svg" alt="">
+  <h1>Neighbourhood Watch</h1>
+  <p class="jz-sub" id="sub">Windmill Road neighbours</p>
+  <div id="view"></div>
+</main>
+<script src="pwtoggle.js"></script>
+<script src="quick-ui.js"></script>
+<script src="gate.js"></script>
+</body>
+</html>
