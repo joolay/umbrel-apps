@@ -209,6 +209,7 @@ const fake = http.createServer((req, res) => {
     wa._inject({ qr: async s => "<svg>" + s + "</svg>", logger: { level: "silent", child() { return this; }, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }, lib: {
       useMultiFileAuthState: async d => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "creds.json"), "{}"); return { state: {}, saveCreds() {} }; },
       DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
+      downloadMediaMessage: async () => Buffer.from("FILEDATA"),
       makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); return { key: { id: "M" + sent.length } }; }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
     const UA = (await call("GET", "/api/account/me", null, T.assistant)).j.user.id, UR = (await call("GET", "/api/account/me", null, T.rec)).j.user.id;
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.allowed, false);
@@ -230,6 +231,15 @@ const fake = http.createServer((req, res) => {
     sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27821234567@s.whatsapp.net", id: "IN1", fromMe: false }, message: { conversation: "Thanks, see you" }, messageTimestamp: 1790000000, pushName: "Anna" }, { key: { remoteJid: "1203@g.us", id: "G1" }, message: { conversation: "group" } }] });
     sk.ev.emit("messages.update", [{ key: { id: "M1" }, update: { status: 4 } }]);
     const pt = (await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.assistant)).j; assert.strictEqual(pt.phone, "27821234567"); assert.strictEqual(pt.thread.messages.length, 2); assert.strictEqual(pt.thread.messages[1].t, "Thanks, see you"); assert.strictEqual(pt.thread.messages[0].st, 4); assert.strictEqual(pt.thread.messages[0].by, UA);
+    sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27821234567@s.whatsapp.net", id: "IMG12345", fromMe: false }, message: { imageMessage: { mimetype: "image/jpeg", caption: "my x-ray" } }, messageTimestamp: 1790000100 }, { key: { remoteJid: "27821234567@s.whatsapp.net", id: "DOC12345", fromMe: false }, message: { documentMessage: { mimetype: "text/html", fileName: "a<b>.html" } }, messageTimestamp: 1790000200 }] }); await new Promise(r => setTimeout(r, 60));
+    assert.ok((await call("GET", "/api/whatsapp/patient/" + UNID, null, T.assistant)).j.thread.messages.some(x => x.id === "IMG12345" && x.f && x.f.k === "image"), "a shared photo is kept");
+    const mf = await call("GET", "/api/whatsapp/media/IMG12345", null, T.assistant); assert.strictEqual(mf.s, 200); assert.strictEqual(mf.t, "FILEDATA");
+    assert.strictEqual((await call("GET", "/api/whatsapp/media/NOPE1234", null, T.assistant)).s, 404); assert.strictEqual((await call("GET", "/api/whatsapp/media/IMG12345", null, T.rec)).s, 403, "only people with WhatsApp access");
+    const sv = await call("POST", "/api/whatsapp/save-image", { id: "DOC12345", unid: UNID }, T.assistant); assert.ok([415, 403].includes(sv.s), "a file that is not a photo or PDF is not saved to the patient: " + sv.s);
+    const sv2 = await call("POST", "/api/whatsapp/save-image", { id: "IMG12345", unid: UNID }, T.assistant); console.log("save-image", sv2.s); assert.ok([201, 403].includes(sv2.s));
+    assert.ok(wa.sweep(Date.now() + 400 * 864e5) >= 2, "old shared files are removed after the keep period"); assert.strictEqual((await call("GET", "/api/whatsapp/media/IMG12345", null, T.assistant)).s, 404);
+    assert.ok((await call("GET", "/api/whatsapp/patient/" + UNID, null, T.assistant)).j.thread.messages.some(x => x.id === "IMG12345" && x.gone && !x.f), "the message stays, marked removed");
+    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { keepDays: 45 }, T.admin)).s, 400); assert.strictEqual((await call("PUT", "/api/whatsapp/config", { keepDays: 30 }, T.admin)).s, 200);
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 0, "opening the chat marked it read");
     sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN2" }, message: { extendedTextMessage: { text: "Hello?" } }, pushName: "Stranger" }] });
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 1);

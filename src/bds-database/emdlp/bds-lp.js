@@ -31,7 +31,8 @@
   }
   function info() {
     var hd = $$("#InclusivePatient .card-title, #InclusivePatient h4, #InclusivePatient h3").map(txt).filter(function (t) { return /Launchpad/i.test(t); })[0] || "";
-    return { unid: UNID, title: hd, tabs: tabs().map(function (t, i) { return { i: i, label: t.label, on: t.on }; }), tools: TOOLDEF.map(function (d) { var e = tool(d[0]); return e && (d[0] !== "update" && d[0] !== "dependant" || e.offsetParent) ? { k: d[0], label: d[1], w: !!WRITE[d[0]] } : null; }).filter(Boolean) };
+    var cell = ""; $$("#PatBodyPatient .stats").forEach(function (w) { if (cell) return; var l = w.querySelector("label"), i = w.querySelector("input"); if (l && i && /^(cell|cellphone|cell phone|mobile)( ?(number|no\.?|#))?\s*\*?$/i.test(txt(l))) cell = String(i.value || "").trim(); });   /* the saved cell number, for WhatsApp */
+    return { unid: UNID, cell: cell, title: hd, tabs: tabs().map(function (t, i) { return { i: i, label: t.label, on: t.on }; }), tools: TOOLDEF.map(function (d) { var e = tool(d[0]); return e && (d[0] !== "update" && d[0] !== "dependant" || e.offsetParent) ? { k: d[0], label: d[1], w: !!WRITE[d[0]] } : null; }).filter(Boolean) };
   }
   var last = "", t0 = 0;
   function push() { var i = info(), s = JSON.stringify(i); if (s !== last) { last = s; post({ type: "info", info: i }); } }

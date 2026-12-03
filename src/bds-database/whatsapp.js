@@ -15,12 +15,13 @@ module.exports = function whatsapp(opts) {
 
   /* ---------- settings (admin) ---------- */
   let cfg = null;
-  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [] }; })());
+  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [], keepDays: [0, 30, 90, 180].includes(Number(j.keepDays)) ? Number(j.keepDays) : 90 }; })());
   function setConfig(b) {
     const c = { ...config() };
     if ("enabled" in b) c.enabled = !!b.enabled;
     if ("cc" in b) { const v = String(b.cc || "").replace(/\D/g, ""); if (!/^\d{1,3}$/.test(v)) throw fail(400, "The country code is a number such as 27."); c.cc = v; }
     if ("allowed" in b) { if (!Array.isArray(b.allowed)) throw fail(400, "Pick people from the list."); c.allowed = [...new Set(b.allowed.map(String))].filter(x => /^[\w-]{4,64}$/.test(x)).slice(0, 200); }
+    if ("keepDays" in b) { const v = Number(b.keepDays); if (![0, 30, 90, 180].includes(v)) throw fail(400, "Pick 30, 90 or 180 days, or forever."); c.keepDays = v; }
     cfg = c; writeJson(CFG, c); return c;
   }
   const isAllowed = u => !!u && (u.role === "admin" || config().allowed.includes(u.id));
@@ -37,11 +38,47 @@ module.exports = function whatsapp(opts) {
   let db = null, saveT = null;
   const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {} }; })());
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { writeJson(CHATS, data()); } catch (e) { console.error("whatsapp save", e.message); } }, 300); if (saveT.unref) saveT.unref(); };
+  /* ---------- shared photos, PDFs and other files: kept in the practice's own data folder, shown only to people with WhatsApp access ---------- */
+  const MEDIA = path.join(dir, "whatsapp-media"), MAX_FILE = 25 * 1024 * 1024, SAFE_ID = /^[A-Za-z0-9_-]{4,80}$/;
+  const mediaOf = m => { let x = m && m.message; if (x && x.ephemeralMessage && x.ephemeralMessage.message) x = x.ephemeralMessage.message; if (x && x.viewOnceMessage && x.viewOnceMessage.message) x = x.viewOnceMessage.message; if (!x) return null;
+    for (const [k, kind] of [["imageMessage", "image"], ["documentMessage", "doc"], ["videoMessage", "video"], ["audioMessage", "audio"], ["stickerMessage", "image"]]) if (x[k]) return { kind, mime: String(x[k].mimetype || "application/octet-stream").split(";")[0].toLowerCase().slice(0, 80), name: String(x[k].fileName || "").replace(/[^\w .()-]/g, "_").slice(0, 80), size: Number(x[k].fileLength && x[k].fileLength.low !== undefined ? x[k].fileLength.low : x[k].fileLength) || 0 };
+    return null; };
+  async function keepMedia(B, s, m, num, id) {
+    const md = mediaOf(m); if (!md || !SAFE_ID.test(id) || (md.size && md.size > MAX_FILE)) return;
+    try {
+      const buf = await B.downloadMediaMessage(m, "buffer", {}, { reuploadRequest: s.updateMediaMessage }); if (!buf || buf.length > MAX_FILE) return;
+      fs.mkdirSync(MEDIA, { recursive: true }); fs.writeFileSync(path.join(MEDIA, id), buf);
+      const c = data().chats[num], msg = c && c.msgs.find(x => x.id === id); if (msg) { msg.f = { k: md.kind, mime: md.mime, name: md.name, size: buf.length }; save(); }
+    } catch (e) { console.error("whatsapp media", String(e.message || e).slice(0, 100)); }
+  }
+  /* the patient's WhatsApp profile picture: fetched with the practice's own link when they message us (or when the chat is opened), kept a week, hidden pictures are simply not shown */
+  const PP_DAYS = 7, ppFile = num => path.join(MEDIA, "pp-" + num);
+  async function fetchProfile(num) {
+    const c = data().chats[num]; if (!c || !sock || st.state !== "connected" || !/^\d{6,20}$/.test(num)) return; if (c.pp && Date.now() - c.pp.at < PP_DAYS * 864e5) return; c.pp = { at: Date.now(), ok: !!(c.pp && c.pp.ok) };
+    try {
+      const url = await sock.profilePictureUrl(c.jid || num + "@s.whatsapp.net", "image"); if (!url || !/^https:\/\//.test(url)) { c.pp.ok = false; save(); return; }
+      const r = await fetch(url, { signal: AbortSignal.timeout(15000) }); if (!r.ok) { c.pp.ok = false; save(); return; }
+      const buf = Buffer.from(await r.arrayBuffer()); if (!buf.length || buf.length > 3 * 1024 * 1024) { c.pp.ok = false; save(); return; }
+      fs.mkdirSync(MEDIA, { recursive: true }); fs.writeFileSync(ppFile(num), buf); c.pp.ok = true; save();
+    } catch { c.pp.ok = false; save(); }
+  }
+  const profile = num => { num = String(num || "").replace(/\D/g, ""); const c = data().chats[num]; return c && c.pp && c.pp.ok && fs.existsSync(ppFile(num)) ? ppFile(num) : null; };
+  function dropFile(m) { if (m && m.f && SAFE_ID.test(String(m.id || ""))) { try { fs.rmSync(path.join(MEDIA, m.id), { force: true }); } catch {} } }
+  function sweep(now = Date.now()) {      /* files older than the admin's "keep for" setting are removed; the message stays, marked "file removed" */
+    const d = config().keepDays; if (!d) return 0; let n = 0;
+    for (const c of Object.values(data().chats)) for (const m of c.msgs) if (m.f && m.at < now - d * 864e5) { dropFile(m); m.f = null; m.gone = 1; n++; }
+    if (n) save(); return n;
+  }
+  function media(id) {      // the saved file of one message: { path, mime, name } or null
+    if (!SAFE_ID.test(String(id || ""))) return null;
+    for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id && x.f); if (m) { const f = path.join(MEDIA, id); return fs.existsSync(f) ? { path: f, mime: m.f.mime, name: m.f.name, kind: m.f.k } : null; } }
+    return null;
+  }
   function chat(num, jid) { const c = data().chats; return c[num] || (c[num] = { jid: jid || num + "@s.whatsapp.net", name: "", unread: 0, last: 0, msgs: [] }); }
   function addMsg(num, m, jid) {
     const c = chat(num, jid); if (jid) c.jid = jid;
     if (m.id && c.msgs.some(x => x.id === m.id)) return false;
-    c.msgs.push(m); if (c.msgs.length > MAX_MSGS) c.msgs.splice(0, c.msgs.length - MAX_MSGS);
+    c.msgs.push(m); if (c.msgs.length > MAX_MSGS) for (const o of c.msgs.splice(0, c.msgs.length - MAX_MSGS)) dropFile(o);
     c.last = Math.max(c.last, m.at); if (m.d === "in") c.unread = (c.unread || 0) + 1; save(); return true;
   }
   const textOf = m => { const x = m && m.message; if (!x) return null; const t = x.conversation || (x.extendedTextMessage && x.extendedTextMessage.text) || (x.ephemeralMessage && x.ephemeralMessage.message && (x.ephemeralMessage.message.conversation || (x.ephemeralMessage.message.extendedTextMessage || {}).text)); if (t) return String(t).slice(0, MAX_TEXT); if (x.imageMessage) return "[Photo" + (x.imageMessage.caption ? ": " + String(x.imageMessage.caption).slice(0, 500) : "") + "]"; if (x.documentMessage) return "[Document]"; if (x.audioMessage) return "[Voice message]"; if (x.videoMessage) return "[Video]"; if (x.stickerMessage) return "[Sticker]"; if (x.contactMessage) return "[Contact]"; if (x.locationMessage) return "[Location]"; return null; };
@@ -85,8 +122,8 @@ module.exports = function whatsapp(opts) {
             const t = textOf(m); if (t == null) continue;
             const pn = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || "") : jid, num = numOf(pn || jid); if (!/^\d{6,20}$/.test(num)) continue;
             const ts = Number(m.messageTimestamp && m.messageTimestamp.low !== undefined ? m.messageTimestamp.low : m.messageTimestamp), at = ts ? ts * 1000 : Date.now();
-            if (k.fromMe) { if (ev.type === "notify" || ev.type === "append") addMsg(num, { id: String(k.id || ""), d: "out", t, at, by: "", st: 2 }, jid); }      // typed on the phone itself
-            else { addMsg(num, { id: String(k.id || ""), d: "in", t, at }, jid); const c = chat(num, jid); if (m.pushName && !c.name) c.name = String(m.pushName).slice(0, 80); if (opts.onIncoming) opts.onIncoming(num); }
+            if (k.fromMe) { if (ev.type === "notify" || ev.type === "append") { if (addMsg(num, { id: String(k.id || ""), d: "out", t, at, by: "", st: 2 }, jid)) keepMedia(B, s, m, num, String(k.id || "")); } }      // typed on the phone itself
+            else { if (addMsg(num, { id: String(k.id || ""), d: "in", t, at }, jid)) keepMedia(B, s, m, num, String(k.id || "")); const c = chat(num, jid); if (m.pushName && !c.name) c.name = String(m.pushName).slice(0, 80); if (opts.onIncoming) opts.onIncoming(num); fetchProfile(num).catch(() => {}); }
           } catch (e) { console.error("whatsapp message", e.message); }
         }
       });
@@ -120,16 +157,17 @@ module.exports = function whatsapp(opts) {
   function thread(phone, markRead) {
     const num = normalise(phone), c = data().chats[num];
     if (c && markRead && c.unread) { c.unread = 0; save(); }
-    return { phone: num, name: c ? c.name : "", messages: c ? c.msgs.slice(-200) : [] };
+    if (c) fetchProfile(num).catch(() => {});
+    return { phone: num, name: c ? c.name : "", pp: !!profile(num), messages: c ? c.msgs.slice(-200) : [] };
   }
   function linkPatient(unid, phone) { if (!phone) { delete data().links[unid]; save(); return null; } const n = normalise(phone); data().links[unid] = n; save(); return n; }
   const phoneOf = unid => data().links[unid] || "";
   function inbox(nameOf) {      // newest first; nameOf(unid) -> the patient's name (looked up from the practice's own saved patients)
     const byNum = {}; for (const [u, n] of Object.entries(data().links)) (byNum[n] = byNum[n] || []).push(u);
-    return Object.entries(data().chats).filter(([, c]) => c.msgs.length).map(([num, c]) => { const l = c.msgs[c.msgs.length - 1], u = (byNum[num] || [])[0]; return { phone: num, name: (u && nameOf && nameOf(u)) || c.name || "", unid: u || "", unread: c.unread || 0, last: c.last, preview: String(l.t).slice(0, 80), dir: l.d }; }).sort((a, b) => b.last - a.last).slice(0, 200);
+    return Object.entries(data().chats).filter(([, c]) => c.msgs.length).map(([num, c]) => { const l = c.msgs[c.msgs.length - 1], u = (byNum[num] || [])[0]; return { phone: num, name: (u && nameOf && nameOf(u)) || c.name || "", unid: u || "", pp: !!(c.pp && c.pp.ok), unread: c.unread || 0, last: c.last, preview: String(l.t).slice(0, 80), dir: l.d }; }).sort((a, b) => b.last - a.last).slice(0, 200);
   }
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
-  const boot = () => { if (config().enabled && linkedBefore()) start().catch(() => {}); };
-  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, linkPatient, phoneOf, inbox, unreadTotal, flush, boot, _inject: o => Object.assign(opts, o), _st: st };
+  const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); if (config().enabled && linkedBefore()) start().catch(() => {}); };
+  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, flush, boot, _inject: o => Object.assign(opts, o), _st: st };
 };

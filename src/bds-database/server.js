@@ -144,20 +144,39 @@ async function api(req, res, p, user, url) {
     const J2 = async () => JSON.parse((await readBody(req)).toString() || "{}"), ok = wa.isAllowed(user), cfg = wa.config(), s = wa.status();
     if (p === "/api/whatsapp" && m === "GET") {
       const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
-      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, cc: cfg.cc, allowedIds: cfg.allowed, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
+      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
       return send(res, 200, o);
     }
-    if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "allowed"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed }); }
+    if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "allowed", "keepDays"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed, keepDays: c.keepDays }); }
     if (p === "/api/whatsapp/enable" && m === "POST") { need(user, "settings"); const b = await J2(); await wa.setEnabled(!!b.on); audit(user, b.on ? "whatsapp.on" : "whatsapp.off"); return send(res, 200, { ok: true }); }
     if (p === "/api/whatsapp/unlink" && m === "POST") { need(user, "settings"); await wa.stop(true); audit(user, "whatsapp.unlink"); if (wa.config().enabled) await wa.start(); return send(res, 200, { ok: true }); }
     if (!ok) throw Object.assign(new Error("You have not been given WhatsApp access. Ask the admin."), { status: 403 });
     if (!cfg.enabled) throw Object.assign(new Error("WhatsApp is switched off."), { status: 409 });
     if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); return send(res, 200, { chats: wa.inbox(u => { const x = store.patient(u); return x ? x.label.name : ""; }), connected: s.state === "connected" }); }
+    if (p === "/api/whatsapp/save-image" && m === "POST") {      // copy a shared photo or PDF into the patient's own images (kept for good, with the bin and audit trail)
+      need(user, "search"); need(user, "img.write"); const b = await J2(), f = wa.media(String(b.id || "")), unid = String(b.unid || "");
+      if (!f) return send(res, 404, { code: "not_found", message: "That file is no longer available." }); if (!/^[0-9A-F]{32}$/.test(unid) || !store.patient(unid)) return send(res, 404, { code: "not_found", message: "Open the patient first." });
+      const it = store.addImage(unid, user, { mime: f.mime, name: f.name || "whatsapp-file", type: "Other", note: "Received on WhatsApp" }, fs.readFileSync(f.path)); audit(user, "whatsapp.saveimage", unid); return send(res, 201, { ok: true, id: it && it.id });
+    }
+    let pm = /^\/api\/whatsapp\/profile\/(\d{6,20})$/.exec(p);
+    if (pm && m === "GET") { need(user, "search"); const f = wa.profile(pm[1]); if (!f) return send(res, 404, { code: "not_found" }); res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "private, max-age=300", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" }); return fs.createReadStream(f).pipe(res); }
+    if (p === "/api/whatsapp/save-profile" && m === "POST") {      // copy the patient's WhatsApp profile picture into their images
+      need(user, "search"); need(user, "img.write"); const b = await J2(), f = wa.profile(String(b.phone || "")), unid = String(b.unid || "");
+      if (!f) return send(res, 404, { code: "not_found", message: "There is no profile picture for this number." }); if (!/^[0-9A-F]{32}$/.test(unid) || !store.patient(unid)) return send(res, 404, { code: "not_found", message: "Open the patient first." });
+      const it = store.addImage(unid, user, { mime: "image/jpeg", name: "whatsapp-profile.jpg", type: "Other", note: "WhatsApp profile picture" }, fs.readFileSync(f)); audit(user, "whatsapp.saveprofile", unid); return send(res, 201, { ok: true, id: it && it.id });
+    }
+    let mm = /^\/api\/whatsapp\/media\/([A-Za-z0-9_-]{4,80})$/.exec(p);
+    if (mm && m === "GET") {      // a photo, PDF or other file a patient sent (or was sent from the phone)
+      need(user, "search"); const f = wa.media(mm[1]); if (!f) return send(res, 404, { code: "not_found" }); audit(user, "whatsapp.file");
+      const inl = /^(image\/(png|jpe?g|gif|webp)|application\/pdf|audio\/|video\/(mp4|webm|3gpp))/.test(f.mime), nm = (f.name || "file").replace(/["\\\r\n]/g, "_");
+      res.writeHead(200, { "content-type": inl ? f.mime : "application/octet-stream", "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "content-disposition": (inl ? "inline" : "attachment") + '; filename="' + nm + '"' });
+      return fs.createReadStream(f.path).pipe(res);
+    }
     let wm = /^\/api\/whatsapp\/patient\/([0-9A-F]{32})$/.exec(p);
     if (wm && m === "GET") { need(user, "search"); const pt = store.patient(wm[1]); if (!pt) return send(res, 404, { code: "not_found" }); const num = wa.phoneOf(wm[1]); audit(user, "whatsapp.view", wm[1]); return send(res, 200, { phone: num, connected: s.state === "connected", thread: num ? wa.thread(num, true) : { phone: "", name: "", messages: [] } }); }
     if (p === "/api/whatsapp/thread" && m === "GET") { need(user, "search"); audit(user, "whatsapp.view"); return send(res, 200, { ...wa.thread(url.searchParams.get("phone") || "", true), connected: s.state === "connected" }); }
     if (p === "/api/whatsapp/link" && m === "PUT") { need(user, "search"); const b = await J2(); if (!store.patient(String(b.unid || ""))) return send(res, 404, { code: "not_found" }); const n = wa.linkPatient(String(b.unid), b.phone ? String(b.phone) : ""); audit(user, "whatsapp.link", String(b.unid)); return send(res, 200, { phone: n || "" }); }
-    if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, unid); audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
+    if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, b.cell ? "" : unid); /* sending to the saved cell number does not make it an alternative number */ audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
     return send(res, 404, { code: "not_found" });
   }
   if (p === "/api/prefs" && m === "PUT") {
