@@ -122,8 +122,8 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 .bds-more{font-size:10px;line-height:13px;color:var(--muted,#6b7488);font-weight:600;padding-left:4px}
 .cal-month-view .cal-cell-top{flex:0 0 auto!important;min-height:0!important}
 .cal-month-view .cal-day-cell{min-height:var(--mh,112px)!important;height:var(--mh,112px)!important}
-/* phone: the week view's cells are too small for the quick Present / Cancelled / Not kept buttons */
-@media (max-width:700px),(max-height:520px){.cal-week-view .cal-event .bds-qa{display:none!important}}
+/* phone: no quick Present / Cancelled / Not kept buttons on the cells (week and day); they stay in the appointment's own detail window */
+@media (max-width:700px),(max-height:520px){.cal-week-view .cal-event .bds-qa,.cal-day-view .cal-event .bds-qa{display:none!important}}
 
 /* hour rows follow --hk (set by growgrid so the grid fills the screen height) */
 html[data-hk] .cal-week-view .cal-hour-segment,html[data-hk] .cal-day-view .cal-hour-segment{height:calc(var(--bds-seg,30px)*var(--hk,1))!important;min-height:0!important;box-sizing:border-box}
