@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.11.30"
+version: "0.11.31"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "WhatsApp: a green dot on the top bar shows when it is online (red when not) with a new icon; photos, PDFs and other files patients send are saved and can be opened from the chat and saved to the patient images; the patient WhatsApp profile picture shows in the chat and can be saved to their images too. Files are removed after 90 days by default (admin setting in Settings, WhatsApp). Messages go to the number saved in the patient General tab; an alternative number can still be added and used instead. Version 0.11.29 changes: search popup and Clear in their own dock, Recent Patients heading, no count on the month view, age from a 6 digit ID, tidier General tab, Add credit in the third dock."
+releaseNotes: "The app now opens on the calendar: the week view on desktop and tablet, the day view on a phone. The back button shows on every tab, including Patients, and returns to the tab you came from. The WhatsApp online dot now matches the one on the eMD icon, in the top right corner. The Clear buttons (Recent Patients and the search dock) are removed. On a computer the dock icons now grow into a pill that shows their name when you point at them; the rest of the dock stays the same size. On desktop the calendar day view is now as narrow as the other tabs. Calendar appointment cells and their icons enlarge a bit more when you point at them. The account number no longer shows in patient lists or the Visit queue."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
