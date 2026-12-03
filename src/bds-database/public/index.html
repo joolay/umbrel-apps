@@ -70,7 +70,7 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 .photorow{display:flex;align-items:center;gap:8px;margin:6px 0}.photobtn{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.photobtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.pthumb{height:40px;border-radius:8px;border:1px solid var(--glass-line)}
 .twocol{display:grid;grid-template-columns:1fr 1fr;gap:8px}.twocol label{min-width:0}.twocol input,.twocol select{width:100%}
 .lenrow{margin:10px 0;display:grid;gap:6px}.lenlbl{font-size:.85rem;color:var(--muted)}.qlen{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:6px}.qlen .btn{padding:6px 4px;min-height:40px;width:100%;text-align:center;justify-content:center}.qlen .btn[aria-pressed="true"]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);border-color:transparent}
-.vdock{position:fixed;left:0;top:calc(env(safe-area-inset-top,0px) + 64px);z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px 6px;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid var(--glass-line);border-left:0;border-radius:0 16px 16px 0;box-shadow:var(--shadow,0 6px 20px rgba(0,0,0,.18))}
+.vdock{position:fixed;left:0;top:calc(env(safe-area-inset-top,0px) + 76px);z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px 6px;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid var(--glass-line);border-left:0;border-radius:0 16px 16px 0;box-shadow:var(--shadow,0 6px 20px rgba(0,0,0,.18))}
 #docks{display:contents}
 #rotlock[aria-pressed=true]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t)}@media(pointer:fine){#rotlock{display:none!important}}
 .vdock button{flex:0 1 44px;min-height:22px}.vdock:not(.bottom) button svg{height:min(24px,58%);width:auto;max-width:100%}
@@ -1205,7 +1205,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     var prev = !sd.hidden ? sd : (!vd.hidden ? vd : null);
     var tp = prev ? Math.round(prev.getBoundingClientRect().bottom + 12) : dockTop(); td.style.top = tp + "px"; td.style.maxHeight = Math.max(80, window.innerHeight - tp - 8) + "px";
   }
-  function dockTop() { var h = document.querySelector("header"), b = h ? Math.round(h.getBoundingClientRect().bottom) : 0; return b > 0 ? b + 8 : 64 + satop(); }   // just under the top bar, which is taller where the phone has a status bar or notch
+  function dockTop() { var h = document.querySelector("header"), b = h ? Math.round(h.getBoundingClientRect().bottom) : 0; return b > 0 ? b + 20 : 76 + satop(); }   // just under the top bar, which is taller where the phone has a status bar or notch
   function applySDock0() {
     var sd = $("#sdock"), vd = $("#vdock"), it = sdockItems(), pos = dockPos(), main = !vd.hidden;
     sd.hidden = !it.length; $("#docks").classList.toggle("bottom", pos === "bottom"); vd.style.maxHeight = sd.style.maxHeight = "";
