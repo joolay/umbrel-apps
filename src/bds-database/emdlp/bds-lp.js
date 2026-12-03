@@ -75,7 +75,8 @@
   }, true);
   doc.addEventListener("DOMContentLoaded", function () {
     open(); chrome();
-    try { new MutationObserver(function () { chrome(); tidy(); soon(); }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); } catch (e) { /* no observer */ }
+    var mt = 0;      /* eMD's page animates (loading spinners change style every frame): do the tidy-up at most 4 times a second, not on every single change, which froze phones */
+    try { new MutationObserver(function () { if (mt) return; mt = setTimeout(function () { mt = 0; chrome(); tidy(); soon(); }, 250); }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); } catch (e) { /* no observer */ }
   });
   window.BDSLP = {
     info: info,
