@@ -166,7 +166,7 @@
       try {
         var day = window.ng.probe(el).componentInstance.day, evs = (day && day.events || []).slice().sort(function (a, b) { return new Date(a.start) - new Date(b.start); }), cell = el.querySelector(".cal-day-cell") || el;
         var top = el.querySelector(".cal-cell-top"), old = el.querySelector(".bds-mlist"); if (!top) return;
-        var rows = Math.max(1, Math.floor(((cell.offsetHeight || 100) - (top.offsetHeight || 24) - 6) / 17)), show = evs.length > rows ? Math.max(1, rows - 1) : evs.length;
+        var rows = Math.max(1, Math.floor(((cell.offsetHeight || 100) - (top.offsetHeight || 24) - 6) / (window.matchMedia && window.matchMedia("(min-width:1024px)").matches ? 22 : 17))), show = evs.length > rows ? Math.max(1, rows - 1) : evs.length;
         var key = rows + "|" + evs.map(function (e) { return e.id + e.title + e.start + (NOTES[String(e.id)] ? "n" : ""); }).join(",");
         if (old && old.getAttribute("data-k") === key) return;
         if (!evs.length) { if (old) old.remove(); return; }

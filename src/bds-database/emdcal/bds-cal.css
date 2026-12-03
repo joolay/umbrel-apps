@@ -141,3 +141,14 @@ html[data-hk] .cal-week-view,html[data-hk] .cal-day-view,html[data-hk] .cal-week
 
 /* phone held upright: the calendar is sized to the screen, so the page itself never scrolls or bounces (the week and month grids still swipe sideways inside their own box) */
 @media (max-width:700px) and (orientation:portrait){html,body{overflow-y:hidden!important;overscroll-behavior:none!important}}
+/* desktop (1024px and up, the same line the Glass theme uses): larger text in every calendar cell, in the day, week and month views */
+@media (min-width:1024px){
+.cal-event,.cal-event mwl-calendar-event-title,.cal-event mwl-calendar-event-title *{font-size:14px!important;line-height:1.3!important}
+.bds-note{font-size:13px}
+.bds-phone,.bds-ma{font-size:12px;line-height:1.25}
+.bds-mp{font-size:13.5px;line-height:20px;height:20px}
+.bds-more{font-size:12.5px;line-height:17px}
+.cal-month-view .cal-day-number{font-size:1.7em!important}
+.cal-week-view .cal-day-headers .cal-header,.cal-week-view .cal-day-headers .cal-header b,.cal-week-view .cal-day-headers .cal-header span,.cal-day-view .cal-day-headers .cal-header{font-size:14px!important}
+.cal-week-view .cal-time-label-column,.cal-day-view .cal-time-label-column{font-size:13px!important}
+}
