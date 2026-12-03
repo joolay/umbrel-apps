@@ -296,7 +296,18 @@
     old.style.left = "0"; old.style.width = "100%";
   }
   setInterval(nowline, 30000);
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); }, 60); }
+  /* landscape phones: eMD's page sits in a fixed-width centred container (about 720px) leaving dead bands left and right; open every wrapper above the calendar to the full width */
+  function widen() {
+    if (!P.matchMedia("(max-height:520px)").matches) return;
+    var c = doc.querySelector(".cal-week-view,.cal-day-view,.cal-month-view"), e = c && c.parentElement;
+    while (e && e !== doc.body && e !== doc.documentElement) {
+      var cs = P.getComputedStyle(e);
+      if (cs.maxWidth !== "none" || /container/.test(e.className || "")) e.style.setProperty("max-width", "none", "important");
+      if (/container/.test(e.className || "") || (cs.marginLeft !== "0px" && cs.marginLeft === cs.marginRight)) { e.style.setProperty("width", "100%", "important"); e.style.setProperty("margin-left", "0", "important"); e.style.setProperty("margin-right", "0", "important"); }
+      e = e.parentElement;
+    }
+  }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); widen(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { close: closeall, bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
