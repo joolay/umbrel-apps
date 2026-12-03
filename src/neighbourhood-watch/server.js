@@ -2,7 +2,7 @@
 // Accounts live only in this app. Neighbour details are decrypted for a viewer only when rules.js allows it.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
-const openStore = require("./store"), noticeFor = require("./notice"), R = require("./rules"), streets = require("./streets");
+const openStore = require("./store"), noticeFor = require("./notice"), R = require("./rules"), streets = require("./streets"), address = require("./address");
 const SEED = require("./seed.json");   // Windmill Road outlines from eThekwini Municipality GIS
 
 const PORT = +process.env.PORT || 3935;
@@ -153,7 +153,7 @@ function demoPanel(ctx) {
 function state(u, w) {
   const ctx = context(w), n = noticeFor(db.settings), mine = me(u, ctx);
   const out = { me: mine, notice: n };
-  if (u.master) out.demo = demoPanel(ctx);
+  if (u.master) { out.demo = demoPanel(ctx); }
   else if (w !== db) out.demoUser = true;
   if (!mine.agreed) return out;   // nothing else until the current notice is accepted
   out.map = mapData(w);
@@ -275,17 +275,23 @@ async function register(req, body) {
   const name = R.str(body.name, 80), email = R.email(body.email), password = String(body.password || "");
   if (!name || !email) throw fail(400, "Give your name and a valid email address.", "missing");
   if (password.length < 8 || password.length > 200) throw fail(400, "Use a password of at least 8 characters.", "weak");
+  const kind = R.KINDS.includes(body.kind) ? body.kind : "", tenure = R.TENURES.includes(body.tenure) ? body.tenure : "", since = R.date(body.since);
+  if (!kind || !tenure || !since) throw fail(400, "Give your dwelling type, resident type and the date you moved in.", "missing");
+  if (since > R.today()) throw fail(400, "The date you moved in can't be in the future.", "bad_date");
   const pass = await hashed(password), key = mac("email:" + email);
   // Looked up after the slow hash, so one invitation cannot be used twice at the same moment.
   const inv = !first && body.invite ? findInvite(body.invite) : null, w = inv ? inv.w : db;
   if (db.users.some(u => u.key === key) || w.users.some(u => u.key === key) || db.blocklist.concat(w.blocklist).some(b => b.key === key))
     throw fail(400, "Couldn't create the account. If you already have one, sign in. To ask for help or report abuse, contact " + db.settings.party.name + ": " + db.settings.party.contact + ".", "taken");
   if (w.users.length >= 2000) throw fail(400, "This app is full.", "full");
+  // Everyone registers the property where they live: named by the invitation, or chosen at sign-up.
+  const pid = inv ? inv.invite.pid : context(w).parcels.has(body.pid) ? body.pid : "";
+  if (!pid) throw fail(400, "Choose the address where you live.", "missing");
   const now = new Date().toISOString();
-  const u = { id: crypto.randomBytes(9).toString("base64url"), key, pass, tv: 1, admin: first, master: first, radius: R.DEFAULT_RADIUS, shareAdmin: false, status: first ? "verified" : "pending", pid: "", createdAt: now,
-    consent: { version: body.noticeVersion, at: now }, sealed: seal({ name, email, phone: "", since: "", until: "" }), devices: [], prefs: {} };
+  const u = { id: crypto.randomBytes(9).toString("base64url"), key, pass, tv: 1, admin: first, master: first, radius: R.DEFAULT_RADIUS, shareAdmin: false, status: first ? "verified" : "pending", pid, createdAt: now,
+    consent: { version: body.noticeVersion, at: now }, sealed: seal({ name, email, phone: "", kind, tenure, since, until: "" }), devices: [], prefs: {} };
   if (inv) {
-    Object.assign(u, { status: "verified", pid: inv.invite.pid, verifiedBy: inv.by.id, verifiedAt: now, invited: true });
+    Object.assign(u, { status: "verified", verifiedBy: inv.by.id, verifiedAt: now, invited: true });
     w.invites.splice(w.invites.indexOf(inv.invite), 1);
   }
   holdIfListed(u, w, { name });
@@ -324,6 +330,17 @@ async function api(req, p, body, session) {
     throttle("invite:" + ip(req), 30, 600e3);
     const i = findInvite(body.code);
     return { from: i.ctx.open(i.by).name, address: addressOf(i.invite.pid, i.ctx), notice: noticeFor(db.settings), demo: i.w !== db };
+  }
+  // Used by the sign-up steps too, so no account is needed.
+  if (route === "POST /api/address/search") {
+    throttle("address:" + (session ? session.u.id : ip(req)), 120, 600e3);
+    const w = !session ? db : demoOn() && session.u.master ? db.demo : session.w;
+    return address.search(body.q, body.osm === true, context(w).parcels);
+  }
+  if (route === "POST /api/address/locate") {
+    throttle("address:" + (session ? session.u.id : ip(req)), 120, 600e3);
+    const w = !session ? db : demoOn() && session.u.master ? db.demo : session.w;
+    return address.locate(body.lat, body.lon, context(w).parcels);
   }
   if (!session) throw fail(401, "Sign in to continue.", "signin_required");
   // `account` is who signed in; `u` in world `w` is what they act on. In demo mode the master acts on a stand-in.
@@ -447,12 +464,14 @@ async function api(req, p, body, session) {
     const old = ctx.open(u);
     const next = { name: R.str(body.name, 80), email: old.email, kind: R.KINDS.includes(body.kind) ? body.kind : "", tenure: R.TENURES.includes(body.tenure) ? body.tenure : "", phone: R.str(body.phone, 30).replace(/[^+\d ()-]/g, ""), since: R.date(body.since), until: R.date(body.until) };
     const pid = ctx.parcels.has(body.pid) ? body.pid : "";
-    if (!next.name || !pid || !next.since || !next.kind || !next.tenure) throw fail(400, "Give your name, your property, its type, whether you own or rent, and the date you moved in.", "missing");
+    if (!next.name || !pid || !next.since || !next.kind || !next.tenure) throw fail(400, "Give your name, address, dwelling type, resident type and the date you moved in.", "missing");
     if (next.since > R.today() || next.until && (next.until < next.since || next.until > R.today())) throw fail(400, "Check the dates: they can't be in the future, and you can't leave before you arrived.", "bad_date");
     // A new property or name has to be confirmed again, so nobody can move their account next to someone to look.
     if (!u.master && u.status === "verified" && (pid !== u.pid || next.name !== old.name || old.until && !next.until)) { u.status = "pending"; u.verifiedBy = ""; }
     if (u.admin && !u.master && u.pid && ctx.street(pid) !== ctx.street(u.pid)) u.admin = false;   // Street Admin of the street they live on
     u.pid = pid; u.sealed = seal(next);
+    // The master's first address counts for the real account even when it is given in Demo.
+    if (u.shadow && !account.pid && context(db).parcels.has(pid)) { account.pid = pid; account.sealed = u.sealed; }
     holdIfListed(u, w, next);
     if (u.bot) u.auto = false;
     else if (u.shadow) follow(u, ctx);
@@ -566,7 +585,7 @@ const server = http.createServer(async (req, res) => {
     }
     const f = path.normalize(path.join(PUBLIC_DIR, p === "/" ? "/index.html" : p));
     if (!f.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end("Not found"); }
-    res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache", "x-content-type-options": "nosniff", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer" });
+    res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache", "x-content-type-options": "nosniff", "x-frame-options": "SAMEORIGIN", "referrer-policy": "strict-origin-when-cross-origin" });
     fs.createReadStream(f).pipe(res);
   } catch (e) {
     if (!e.status) console.error(e.message);

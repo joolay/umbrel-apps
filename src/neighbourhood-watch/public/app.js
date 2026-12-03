@@ -1,6 +1,6 @@
 "use strict";
 const $ = s => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
-let sat = true, M = new DOMMatrix(), angle = 0, world;
+let sat = false, M = new DOMMatrix(), angle = 0, world;
 let S = { me: null, map: null, neighbours: [], pending: [] }, view = null, full = null, tab = "map", street = null;
 
 const token = () => { try { return localStorage.getItem("gd.token") || ""; } catch { return ""; } };
@@ -23,16 +23,26 @@ const KIND_NAMES = { house: "House", business: "Business", apartment: "Apartment
 const dwelling = p => [TENURE_NAMES[p.tenure], KIND_NAMES[p.kind]].filter(Boolean).join(" · ");
 const lived = p => !p.since ? "" : p.until ? "Lived here " + za(p.since) + " to " + za(p.until) : "Resident since " + za(p.since);
 
+const myAddress = AddressBox("Address", api);
+$("#maddr").appendChild(myAddress.node);
+const homeAddress = AddressBox("Address", api);
+$("#haddr").appendChild(homeAddress.node);
+// No home registered yet: nothing else opens until there is one.
+const needsHome = () => S.me.agreed && !S.me.pid && S.me.status !== "suspended";
+const addressName = id => { const p = S.map && S.map.parcels.find(x => x.id === id); return p && p.address || "Property without a number"; };
+
 /* ---------- tabs: opening one always closes the pane and dialogs that were open ---------- */
 function show(name) {
   if ($("#dlg").open) $("#dlg").close();
   if (street && name !== "map") endStreet();
-  const locked = !S.me.agreed;
-  tab = locked ? "consent" : name;
-  for (const v of ["consent", "map", "list", "admin", "set"]) $("#v-" + v).hidden = v !== tab;
+  const locked = !S.me.agreed || needsHome();
+  tab = !S.me.agreed ? "consent" : needsHome() ? "home" : name === "home" || name === "consent" ? "map" : name;
+  for (const v of ["consent", "home", "map", "list", "admin", "set"]) $("#v-" + v).hidden = v !== tab;
   $("#tabs").hidden = locked;
   document.querySelectorAll("[data-tab]").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === tab); });
   $("[data-settings]").setAttribute("aria-pressed", tab === "set");
+  document.documentElement.classList.toggle("mapmode", tab === "map");
+  if (tab === "map") scrollTo(0, 0);
 }
 
 // My details lives at the top of the Settings pane.
@@ -56,6 +66,25 @@ function aerial(m) {   // the municipality's 2026 aerial photos, loaded by the b
     world.appendChild(el("image", { href: `${AERIAL}?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=768,768&format=jpg&f=image`, x: a[0], y: a[1], width: b[0] - a[0] + .3, height: b[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
   }
 }
+// OpenStreetMap's standard tiles, loaded by the browser for the area of the map only (their usage policy forbids bulk loading).
+const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+function streetMap(m) {
+  const pts = m.parcels.flatMap(p => p.ring), pad = 0.0006, rad = Math.PI / 180;
+  const west = Math.min(...pts.map(p => p[0])) - pad, east = Math.max(...pts.map(p => p[0])) + pad, south = Math.min(...pts.map(p => p[1])) - pad, north = Math.max(...pts.map(p => p[1])) + pad;
+  let z = 18, x0, x1, y0, y1;
+  const tx = lon => Math.floor((lon + 180) / 360 * 2 ** z), ty = lat => Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * 2 ** z);
+  do { x0 = tx(west); x1 = tx(east); y0 = ty(north); y1 = ty(south); } while ((x1 - x0 + 1) * (y1 - y0 + 1) > 60 && --z > 12);
+  const lon = x => x / 2 ** z * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) / rad;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const a = local([lon(x), lat(y)]), b = local([lon(x + 1), lat(y + 1)]);
+    world.appendChild(el("image", { href: OSM_TILES.replace("{z}", z).replace("{x}", x).replace("{y}", y), x: a[0], y: a[1], width: b[0] - a[0] + .3, height: b[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+  }
+}
+function credit() {
+  const c = $("#credit"); c.textContent = "";
+  if (sat) { c.textContent = "Aerial photos: eThekwini Municipality, 2026"; return; }
+  const a = make("a", "", "© OpenStreetMap contributors"); a.href = "https://www.openstreetmap.org/copyright"; a.target = "_blank"; a.rel = "noopener"; c.appendChild(a);
+}
 function label(text, x, y, cls, along) {
   const t = el("text", { class: cls }); t.textContent = text; t.dataset.x = x; t.dataset.y = y; t.dataset.along = along || 0; t.dataset.road = along === undefined ? "" : "1";
   world.appendChild(t);
@@ -77,8 +106,8 @@ function rotate(deg, cx, cy) {
 }
 function draw(refit) {
   const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat({ name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
-  svg.textContent = ""; world = null; svg.parentNode.classList.toggle("sat", sat);
-  $("#credit").hidden = !sat;
+  svg.textContent = ""; world = null; svg.parentNode.classList.toggle("sat", sat); svg.parentNode.classList.toggle("osm", !sat);
+  credit();
   if (!m || !m.parcels.length) return;
   if (refit || !view) {
     let a = 1e12, b = 1e12, c = -1e12, d = -1e12;
@@ -88,7 +117,7 @@ function draw(refit) {
   world = svg.appendChild(el("g", {}));
   const reach = el("g", { class: "reachshape" });
   if (sat) aerial(m);
-  else for (const road of m.roads) for (const line of road.lines) world.appendChild(el("polyline", { points: line.map(p => local(p).join(",")).join(" "), class: "road" }));
+  else streetMap(m);
   const lived = new Set(S.neighbours.filter(n => !n.until).map(n => n.pid)), fresh = new Set(street ? street.parcels.map(p => p.id) : []), noted = new Set((S.prefills || []).map(n => n.pid));
   for (const p of m.parcels) {
     const e = poly(p.ring, "parcel" + (fresh.has(p.id) ? " picked" : p.id === S.me.pid ? " mine" : lived.has(p.id) ? " has" : noted.has(p.id) ? " noted" : ""));
@@ -133,6 +162,8 @@ $("#map").addEventListener("pointermove", e => {
 });
 $("#map").addEventListener("pointerup", e => { pointers.delete(e.pointerId); if (!pointers.size && downOn && moved < 8) tap(downOn); });
 $("#map").addEventListener("pointercancel", e => pointers.delete(e.pointerId));
+// Gestures on the map move only the map: never the page, never the browser's own zoom (iPhone ignores CSS for that).
+for (const type of ["gesturestart", "gesturechange", "touchmove", "wheel"]) $(".mapbox").addEventListener(type, e => { if (e.target.type !== "range") e.preventDefault(); }, { passive: false });
 $("#map").addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
 $("#zin").onclick = () => zoom(0.7); $("#zout").onclick = () => zoom(1.4); $("#zfit").onclick = () => draw(true);
 $("#rl").onclick = () => rotate(-15); $("#rr").onclick = () => rotate(15); $("#nbtn").onclick = () => rotate(-angle);
@@ -163,7 +194,7 @@ function property(id) {
   for (const n of here) { const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d); }
   if (id === S.me.pid) b.appendChild(make("p", "muted", "This is your property."));
   else if (!here.length && !(S.prefills || []).some(n => n.pid === id)) b.appendChild(make("p", "muted", "Nothing to show. Details appear only for nearby neighbours who have an account, agreed to the privacy notice and been verified."));
-  if (id !== S.me.pid) b.appendChild(btn("I live here", "", () => { openDetails(); const sel = $("#mpid"); if (![...sel.options].some(o => o.value === id)) sel.appendChild(new Option(p.address || "Property without a number", id)); sel.value = id; }));
+  if (id !== S.me.pid) b.appendChild(btn("I live here", "", () => { $("#dlg").close(); openDetails(); myAddress.set(id, addressName(id)); }));
   for (const n of (S.prefills || []).filter(n => n.pid === id)) b.appendChild(noteCard(n));
   const more = [btn("Report a concern", "", () => report(id))];
   if ((S.invitable || []).some(x => x.pid === id)) more.unshift(btn("Invite", "", () => invite(id)));
@@ -206,7 +237,7 @@ function invite(pid) {
   const b = dialog("Invite a neighbour"), sel = make("select"), err = make("p", "err");
   for (const x of S.invitable) sel.add(new Option(x.address, x.pid));
   if (pid) sel.value = pid;
-  const l = make("label", "", "Their property"); l.appendChild(sel);
+  const l = make("label", "", "Their address"); l.appendChild(sel);
   b.append(make("p", "muted", "Whoever opens the link is verified straight away, so send it only to someone you know lives there. It works once, for 7 days."), l, err,
     closeRow(btn("Create link", "primary", async () => {
       try {
@@ -221,17 +252,16 @@ function invite(pid) {
 }
 /* ---------- private notes: only their writer sees them ---------- */
 function note(n) {
-  const b = dialog(n.id ? "Edit note" : "Private note"), err = make("p", "err"), sel = make("select"), area = make("textarea");
-  for (const p of [...S.map.parcels].filter(p => p.address).sort((x, y) => x.address.localeCompare(y.address, undefined, { numeric: true }))) sel.add(new Option(p.address, p.id));
-  if (n.pid) sel.value = n.pid;
+  const b = dialog(n.id ? "Edit note" : "Private note"), err = make("p", "err"), where = AddressBox("Address", api, true), area = make("textarea");
+  if (n.pid) where.set(n.pid, addressName(n.pid));
   const field = (text, control) => { const l = make("label", "", text); l.appendChild(control); return l; };
   const input = (type, value) => { const i = make("input"); i.type = type; i.value = value || ""; return i; };
   const choose = (names, value) => { const s = make("select"); s.add(new Option("Choose", "")); for (const k in names) s.add(new Option(names[k], k)); s.value = value || ""; return s; };
   const name = input("text", n.name), mail = input("email", n.email), phone = input("tel", n.phone), since = input("date", n.since), kind = choose(KIND_NAMES, n.kind), tenure = choose(TENURE_NAMES, n.tenure);
   area.rows = 3; area.maxLength = 500; area.value = n.note || "";
-  b.append(make("p", "muted", "Only you can see this. Add their email or phone so it can be matched when they join."), field("Property", sel), field("It is a", kind), field("Name", name), field("Owner or tenant (optional)", tenure), field("Email", mail), field("Phone", phone), field("Resident since", since), field("Note", area), err,
+  b.append(make("p", "muted", "Only you can see this. Add their email or phone so it can be matched when they join."), where.node, field("Dwelling type", kind), field("Name", name), field("Resident type (optional)", tenure), field("Email", mail), field("Phone", phone), field("Resident since", since), field("Note", area), err,
     closeRow(btn("Save", "primary", async () => {
-      try { apply(await api("POST", "api/prefill", { id: n.id, pid: sel.value, kind: kind.value, tenure: tenure.value, name: name.value, email: mail.value, phone: phone.value, since: since.value, note: area.value })); toast("Saved."); } catch (e) { err.textContent = e.message; }
+      try { apply(await api("POST", "api/prefill", { id: n.id, pid: where.pid, kind: kind.value, tenure: tenure.value, name: name.value, email: mail.value, phone: phone.value, since: since.value, note: area.value })); toast("Saved."); } catch (e) { err.textContent = e.message; }
     })));
 }
 function noteCard(n) {
@@ -272,15 +302,21 @@ async function enterDemo() {
 async function setDemo(on) {
   try { apply(await api("PUT", "api/demo", { on }), true); toast(on ? "Demo mode on." : "Demo mode off. This is the real neighbourhood."); } catch (e) { toast(e.message); apply(S); }
 }
-function demo() {
-  const d = S.demo, bar = $("#demobar"), keys = $("#demobtns"); keys.textContent = "";
-  $("#democard").hidden = !d;
-  if (S.demoUser) { bar.hidden = false; $("#demotext").textContent = "Demo account. Real neighbours never see it."; if (store("nw.master")) keys.appendChild(btn("Back to my account", "primary", backToMe)); return; }
-  bar.hidden = !d || !d.on || !S.me.agreed;
-  if (!d) return;
+// The Demo button in the top bar: only for the master, and while the master is signed in as the demo neighbour.
+function demoMenu() {
+  const d = S.demo, b = dialog("Demo");
+  if (S.demoUser) { b.append(make("p", "muted", "Demo account. Real neighbours never see it."), closeRow(...(store("nw.master") ? [btn("Back to my account", "primary", backToMe)] : []))); return; }
+  if (!d.on) { b.append(make("p", "muted", "Demo is off: you are in the real neighbourhood."), closeRow(btn("Switch on", "primary", () => setDemo(true)))); return; }
   const real = [d.waiting ? d.waiting + " real waiting to be verified" : "", d.reports ? d.reports + " real open report" + (d.reports > 1 ? "s" : "") : ""].filter(Boolean).join(", ");
-  $("#demotext").textContent = "Demo mode: real neighbours see nothing you do here." + (real ? " Switch off to deal with " + real + "." : "");
-  keys.append(btn("Be the demo neighbour", "", enterDemo), btn("Switch off", "primary", () => setDemo(false)));
+  b.append(make("p", "muted", "Demo is on: real neighbours see nothing you do here." + (real ? " Switch off to deal with " + real + "." : "")), closeRow(btn("Be the demo neighbour", "", enterDemo), btn("Switch off", "primary", () => setDemo(false))));
+}
+function demo() {
+  const d = S.demo, top = $("#demobtn");
+  $("#democard").hidden = !d;
+  top.hidden = !(d && S.me.agreed || S.demoUser && store("nw.master"));
+  const on = S.demoUser || !!(d && d.on), say = on ? "Demo is on" : "Demo is off";
+  top.classList.toggle("on", on); top.setAttribute("aria-label", say); top.title = say;
+  if (!d) return;
   $("#demoswitch").checked = d.on;
   $("#demohelp").textContent = d.on ? "You are in a practice copy with a demo neighbour. Real neighbours see nothing you do. Private notes are shared with the real app." : "Off: you are in the real neighbourhood, and the demo neighbour cannot sign in.";
   const info = $("#demoinfo"); info.textContent = "";
@@ -311,10 +347,9 @@ function list() {
 
 /* ---------- my details ---------- */
 function mine() {
-  const m = S.me, sel = $("#mpid"); sel.textContent = ""; sel.appendChild(new Option("Choose your property", ""));
-  for (const p of [...(S.map ? S.map.parcels : [])].filter(p => p.address).sort((a, b) => a.address.split(" ").slice(1).join(" ").localeCompare(b.address.split(" ").slice(1).join(" ")) || parseInt(a.address) - parseInt(b.address))) sel.appendChild(new Option(p.address, p.id));
-  if (m.pid && ![...sel.options].some(o => o.value === m.pid)) sel.appendChild(new Option("Property without a number", m.pid));
-  sel.value = m.pid; $("#mname").value = m.name; $("#mphone").value = m.phone; $("#msince").value = m.since; $("#muntil").value = m.until; $("#mkind").value = m.kind; $("#mtenure").value = m.tenure;
+  const m = S.me;
+  myAddress.set(m.pid, addressName(m.pid));
+  $("#mname").value = m.name; $("#mphone").value = m.phone; $("#msince").value = m.since; $("#muntil").value = m.until; $("#mkind").value = m.kind; $("#mtenure").value = m.tenure;
   $("#askcard").hidden = !(verified() && m.since);
   $("#mnow").value = m.until ? "date" : ""; $("#muntil").hidden = !m.until; $("#memail").textContent = m.email;
   $("#msince").max = $("#muntil").max = new Date().toLocaleDateString("en-CA");
@@ -384,6 +419,7 @@ function apply(next, refit) {
   $("#banner").hidden = !b.textContent || !m.agreed; $("#appeal").hidden = !blocked;
   $("#godetails").hidden = blocked || !(!m.pid || m.status === "verified" && !m.since && !m.master);
   admin(); mine(); list(); extras(); demo();
+  if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#htenure").value ||= S.me.tenure; $("#hsince").value ||= S.me.since; $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
   show(tab); if (S.map) draw(refit);
 }
 async function act(method, url, body, done) {
@@ -396,13 +432,19 @@ $("#notebtn").onclick = () => note({});
 $("#appeal").onclick = appeal;
 $("#godetails").onclick = openDetails;
 sure($("#asknotes"), "send my details", async () => { delete $("#asknotes").dataset.sure; $("#asknotes").textContent = "Ask neighbours to update my details"; try { await api("POST", "api/notes/request", {}); toast("Request sent."); } catch (e) { toast(e.message); } });
+$("#demobtn").onclick = demoMenu;
 $("#demoswitch").onchange = () => setDemo($("#demoswitch").checked);
 $("#reportbtn").onclick = () => report("", null, "suspicious");
 $("#mnow").onchange = () => { $("#muntil").hidden = !$("#mnow").value; $("#muntil").required = !!$("#mnow").value; };
 $("#profile").onsubmit = async e => {
   e.preventDefault(); $("#merr").textContent = "";
-  try { apply(await api("PUT", "api/profile", { name: $("#mname").value, pid: $("#mpid").value, kind: $("#mkind").value, tenure: $("#mtenure").value, since: $("#msince").value, until: $("#mnow").value ? $("#muntil").value : "", phone: $("#mphone").value })); toast("Saved."); }
+  try { apply(await api("PUT", "api/profile", { name: $("#mname").value, pid: myAddress.pid, kind: $("#mkind").value, tenure: $("#mtenure").value, since: $("#msince").value, until: $("#mnow").value ? $("#muntil").value : "", phone: $("#mphone").value })); toast("Saved."); }
   catch (x) { $("#merr").textContent = x.message; }
+};
+$("#homeform").onsubmit = async e => {
+  e.preventDefault(); $("#herr").textContent = "";
+  try { const next = await api("PUT", "api/profile", { name: S.me.name, pid: homeAddress.pid, kind: $("#hkind").value, tenure: $("#htenure").value, since: $("#hsince").value, until: S.me.until, phone: S.me.phone }); tab = "map"; apply(next, true); toast("Saved."); }
+  catch (x) { $("#herr").textContent = x.message; }
 };
 $("#cgo").onclick = async () => {
   if (!$("#cagree").checked) return ($("#cerr").textContent = "Tick the box to agree.");
@@ -436,7 +478,7 @@ addEventListener("jz-theme", () => { if (ready) setTimeout(() => api("PUT", "api
   if (!token()) return toGate();
   try {
     const first = await api("GET", "api/state"), prefs = first.me.prefs || {};
-    sat = prefs.satellite !== false; $("#satbtn").setAttribute("aria-pressed", sat);
+    sat = prefs.satellite === true; $("#satbtn").setAttribute("aria-pressed", sat);
     if (window.JZBar) JZBar.setUser({ name: first.me.name });
     if (prefs.theme && window.JZTheme) JZTheme.set(prefs.theme, true);
     store("nw.known", "1");

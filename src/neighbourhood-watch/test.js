@@ -19,12 +19,17 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   const party = { name: "Admin Person", contact: "admin@example.test", address: "1 Example Road" };
   assert.equal((await call("", "POST", "/api/register", { setupCode: "wrong", party })).status, 400);
   const notice = (await call("", "POST", "/api/register", { setupCode: "open-sesame", party })).j.review;
-  const person = n => ({ name: n, email: n.toLowerCase() + "@example.test", password: "password-" + n, noticeVersion: notice.version, agree: true, adult: true });
+  const person = n => ({ name: n, email: n.toLowerCase() + "@example.test", password: "password-" + n, noticeVersion: notice.version, agree: true, adult: true, kind: "house", tenure: "owner", since: "2020-01-15", pid: at.id });
   assert.equal((await call("", "POST", "/api/register", { ...person("Adam"), setupCode: "open-sesame", party, agree: false })).status, 400);
   const admin = (await call("", "POST", "/api/register", { ...person("Adam"), setupCode: "open-sesame", party })).j.token;
   // demo mode is on at first; the older checks below run against the real neighbourhood
   assert.equal((await call(admin, "GET", "/api/state")).j.demo.on, true);
   assert.equal((await call(admin, "PUT", "/api/demo", { on: false })).j.demo.on, false);
+  // sign-up asks where the person lives
+  const bare = { name: "No Home", email: "nohome@example.test", password: "password-x", agree: true, adult: true, noticeVersion: notice.version };
+  assert.equal((await call("", "POST", "/api/register", bare, "z1")).status, 400);
+  assert.equal((await call("", "POST", "/api/register", { ...bare, kind: "house", tenure: "owner", since: "2020-01-01", noAddress: true }, "z2")).status, 400);
+  assert((await call("", "POST", "/api/address/search", { q: at.address }, "z3")).j.results.some(r => r.pid === at.id));
   const tokens = {};
   for (const n of ["Ben", "Cara", "Dan"]) tokens[n] = (await call("", "POST", "/api/register", person(n), n)).j.token;
   const profile = (t, name, pid, extra) => call(t, "PUT", "/api/profile", { name, pid, kind: "house", tenure: "owner", since: "2020-01-15", phone: "082 000 " + name.length, ...extra });
@@ -342,5 +347,23 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   await assert.rejects(streets.findStreet("ab", SEED, fake));
 
   console.log("ok");
+  // address search: the map's own addresses while typing; OpenStreetMap only on request, matched to a property
+  const address = require("./address"), parcels = new Map(SEED.parcels.map(p => [p.id, p])), home = SEED.parcels.find(p => p.address);
+  const never = async () => { throw new Error("nothing should leave the server while typing"); };
+  const local = await address.search(home.address, false, parcels, never);
+  assert(!local.osm && local.results.some(r => r.pid === home.id));
+  const centreOf = [0, 1].map(i => home.ring.reduce((s, p) => s + p[i], 0) / home.ring.length);
+  let asked = 0;
+  const reply = list => async (url, opts) => { asked++; assert(url.startsWith("https://nominatim.openstreetmap.org/search?") && /NeighbourhoodWatch/.test(opts.headers["user-agent"])); return { ok: true, json: async () => list }; };
+  const near = { lon: String(centreOf[0]), lat: String(centreOf[1]), category: "building" };
+  const osm = await address.search("Some Place", true, parcels, reply([near, { ...near, category: "highway" }, { lon: "18.4", lat: "-33.9", category: "building" }]));
+  assert(osm.osm && osm.results.length === 1 && osm.results[0].pid === home.id);
+  await address.search("some place", true, parcels, never);   // cached
+  assert.equal(asked, 1);
+  await assert.rejects(address.search("Other Place", true, parcels, async () => ({ ok: false, status: 403 })), /did not answer/);
+  // detect my location: nearest properties first, nothing for somewhere far away
+  assert.equal(address.locate(centreOf[1], centreOf[0], parcels).results[0].pid, home.id);
+  assert.deepEqual(address.locate(-33.9, 18.4, parcels).results, []);
+  assert.throws(() => address.locate("x", 1, parcels), /did not come through/);
   server.close(); fs.rmSync(dir, { recursive: true, force: true });
 })().catch(e => { console.error(e); process.exit(1); });

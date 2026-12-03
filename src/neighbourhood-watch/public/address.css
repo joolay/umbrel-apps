@@ -1,0 +1,11 @@
+/* Address search box (this app only) */
+.addr{text-align:left}
+.addr input{width:100%}
+.addr-list{display:grid;gap:4px;margin-top:4px;max-height:220px;overflow-y:auto}
+.addr-list:empty,.addr-note:empty{display:none}
+.addr-item{font:inherit;color:var(--text);text-align:left;background:var(--glass-strong);border:1px solid var(--glass-line);border-radius:var(--r-sm);padding:9px 12px;cursor:pointer}
+.addr-item:hover,.addr-item:focus-visible{border-color:var(--accent)}
+.addr-note{margin:4px 2px 0;font-size:.78rem;color:var(--muted)}
+.addr-more{font:inherit;font-size:.85rem;font-weight:600;color:var(--text);background:var(--glass-strong);border:1px solid var(--glass-line);border-radius:var(--r-pill);padding:8px 14px;margin:6px 6px 4px 0;cursor:pointer}
+.jz-form .addr label{margin-bottom:0}
+.jz-form select{width:100%}

@@ -46,12 +46,36 @@
     view.appendChild(button("I already have an account", "jz-alt", signIn));
     f.onsubmit = e => { e.preventDefault(); account({ noticeVersion: pub.notice.version, agree: a.checked, adult: adult.checked }); };
   }
-  function account(extra) {
-    page("Create your account");
+  function account(extra, kept) {
+    page(extra.invite ? "Create your account" : "Step 1 of 2: create your account");
     const f = el("form", "jz-form"), name = field(f, "Full name", "text", "name"), email = field(f, "Email", "email", "username"), pass = field(f, "Password (8 or more characters)", "password", "new-password"), err = el("p", "jz-err");
     pass.minLength = 8;
+    if (kept) { name.value = kept.name; email.value = kept.email; pass.value = kept.password; }
+    f.append(err, button("Next", "jz-go")); view.appendChild(f);
+    submit(f, err, async () => home(extra, { name: name.value, email: email.value, password: pass.value }));
+  }
+  function choice(form, text, options) {
+    const l = el("label", "", text), s = el("select"); s.required = true; s.add(new Option("Choose", ""));
+    for (const [v, t] of options) s.add(new Option(t, v));
+    l.appendChild(s); form.appendChild(l); return s;
+  }
+  // Where the person lives: asked of everyone who signs up.
+  function home(extra, who) {
+    page(extra.invite ? "Your home: " + extra.at : "Step 2 of 2: register the house where you live");
+    const f = el("form", "jz-form"), err = el("p", "jz-err");
+    let addr = null;
+    if (!extra.invite) {
+      addr = AddressBox("Address", api); f.appendChild(addr.node);
+    }
+    const kind = choice(f, "Dwelling type", [["house", "House"], ["business", "Business"], ["apartment", "Apartment"], ["outhouse", "Outhouse"]]);
+    const tenure = choice(f, "Resident type", [["owner", "Owner"], ["tenant", "Tenant"]]);
+    const since = field(f, "Resident since", "date", "off"); since.max = new Date().toLocaleDateString("en-CA");
     f.append(err, button("Create account", "jz-go")); view.appendChild(f);
-    submit(f, err, async () => enter((await api("POST", "api/register", { ...extra, name: name.value, email: email.value, password: pass.value })).token));
+    view.appendChild(button("Back", "jz-alt", () => account(extra, who)));
+    submit(f, err, async () => {
+      const { at, ...base } = extra;
+      enter((await api("POST", "api/register", { ...base, ...who, pid: addr ? addr.pid : "", kind: kind.value, tenure: tenure.value, since: since.value })).token);
+    });
   }
   function setup() {
     page("Set up your master account");
@@ -77,7 +101,7 @@
     const f = el("form", "jz-form"), a = tick(f, "I have read this notice and I agree"), adult = tick(f, "I am 18 or older"), here = tick(f, "I live at " + i.address);
     f.appendChild(button("Continue", "jz-go")); view.appendChild(f);
     view.appendChild(button("I already have an account", "jz-alt", signIn));
-    f.onsubmit = e => { e.preventDefault(); if (here.checked) account({ invite: code, noticeVersion: i.notice.version, agree: a.checked, adult: adult.checked }); };
+    f.onsubmit = e => { e.preventDefault(); if (here.checked) account({ invite: code, at: i.address, noticeVersion: i.notice.version, agree: a.checked, adult: adult.checked }); };
   }
   (async () => {
     try {

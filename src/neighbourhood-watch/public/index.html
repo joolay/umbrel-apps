@@ -14,11 +14,13 @@
 <script src="jz.js"></script>
 <link rel="stylesheet" href="notice.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="address.css">
 </head>
 <body>
 <header class="topbar">
   <button class="tb-btn" data-home hidden aria-label="Home" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/></svg></button>
   <div class="brand"><span>Neighbourhood Watch</span></div><span class="tb-gap"></span>
+  <button class="tb-btn demo-btn" id="demobtn" type="button" hidden aria-haspopup="dialog" title="Demo"><i class="demo-dot"></i>Demo</button>
   <button class="tb-btn" data-settings aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2 2M16.4 16.4l2 2M5.6 18.4l2-2M16.4 7.6l2-2"/></svg></button>
   <button class="tb-btn" data-theme-toggle><svg class="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg></button>
   <button class="tb-btn" data-pwa-install hidden aria-label="Install"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
@@ -34,15 +36,25 @@
     <p class="err" id="cerr" role="alert"></p>
     <div class="row"><button class="btn primary" id="cgo">Agree</button><button class="btn" id="cexport">Download my data</button><button class="btn danger" data-delete>Delete my account</button></div>
   </section>
-  <div class="card demobar" id="demobar" hidden><span id="demotext"></span><span class="row" id="demobtns"></span></div>
   <div class="card banner" id="banner" hidden><span id="bannertext"></span> <button class="btn small primary" id="godetails" type="button" hidden>Open My details</button> <button class="btn small danger" id="appeal" type="button" hidden>Report abuse to the master</button></div>
+  <section id="v-home" hidden>
+    <form class="card" id="homeform">
+      <h2>Where do you live?</h2><p class="muted">Register your home to use the app.</p>
+      <div id="haddr"></div>
+      <label>Dwelling type<select id="hkind" required><option value="">Choose</option><option value="house">House</option><option value="business">Business</option><option value="apartment">Apartment</option><option value="outhouse">Outhouse</option></select></label>
+      <label>Resident type<select id="htenure" required><option value="">Choose</option><option value="owner">Owner</option><option value="tenant">Tenant</option></select></label>
+      <label>Resident since<input type="date" id="hsince" required></label>
+      <p class="err" id="herr" role="alert"></p>
+      <div class="row"><button class="btn primary">Save</button><button class="btn danger" type="button" data-delete>Delete my account</button></div>
+    </form>
+  </section>
   <section id="v-map" hidden>
     <div class="card previewbar" id="previewbar" hidden><span id="previewtext"></span><span class="row"><button class="btn small" id="streetcancel">Cancel</button><button class="btn small primary" id="streetadd">Add to map</button></span></div>
     <div class="mapbox card">
       <svg id="map" aria-label="Property map" role="img"></svg>
-      <div class="tools"><button class="btn small" id="satbtn" aria-pressed="true">Satellite</button><button class="btn small" id="nbtn" aria-label="North up" title="North up"><span id="north">⬆</span> N</button><button class="btn small" id="rl" aria-label="Rotate left" title="Rotate left">⟲</button><button class="btn small" id="rr" aria-label="Rotate right" title="Rotate right">⟳</button></div>
+      <div class="tools"><button class="btn small" id="satbtn" aria-pressed="false">Satellite</button><button class="btn small" id="nbtn" aria-label="North up" title="North up"><span id="north">⬆</span> N</button><button class="btn small" id="rl" aria-label="Rotate left" title="Rotate left">⟲</button><button class="btn small" id="rr" aria-label="Rotate right" title="Rotate right">⟳</button></div>
       <label class="reach card" id="reach"><span>Neighbours within <b id="rval">80</b> m can see me</span><input type="range" id="radius" min="10" max="500" step="10" value="80"></label>
-      <small id="credit">Aerial photos: eThekwini Municipality, 2026</small>
+      <small id="credit"></small>
       <div class="zoom"><button class="btn small" id="zin" aria-label="Zoom in" title="Zoom in">+</button><button class="btn small" id="zout" aria-label="Zoom out" title="Zoom out">−</button><button class="btn small" id="zfit" title="Show the whole map">Fit</button></div>
     </div>
   </section>
@@ -69,9 +81,9 @@
     <form class="card" id="profile">
       <h2>My details</h2>
       <label>Full name<input id="mname" required autocomplete="name"></label>
-      <label>My property<select id="mpid" required></select></label>
-      <label>It is a<select id="mkind" required><option value="">Choose</option><option value="house">House</option><option value="business">Business</option><option value="apartment">Apartment</option><option value="outhouse">Outhouse</option></select></label>
-      <label>I am<select id="mtenure" required><option value="">Choose</option><option value="owner">The owner</option><option value="tenant">A tenant</option></select></label>
+      <div id="maddr"></div>
+      <label>Dwelling type<select id="mkind" required><option value="">Choose</option><option value="house">House</option><option value="business">Business</option><option value="apartment">Apartment</option><option value="outhouse">Outhouse</option></select></label>
+      <label>Resident type<select id="mtenure" required><option value="">Choose</option><option value="owner">Owner</option><option value="tenant">Tenant</option></select></label>
       <label>Resident since<input type="date" id="msince" required></label>
       <label>Until<select id="mnow"><option value="">I still live here</option><option value="date">A date I left</option></select></label>
       <input type="date" id="muntil" aria-label="Date I left" hidden>
@@ -93,6 +105,7 @@
 <div class="toast" id="toast" hidden></div>
 <script src="quick-ui.js"></script>
 <script src="geo.js"></script>
+<script src="address.js"></script>
 <script src="app.js"></script>
 <script src="theme-global.js"></script>
 </body>
