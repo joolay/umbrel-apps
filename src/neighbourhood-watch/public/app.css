@@ -4,6 +4,9 @@
 *{box-sizing:border-box}[hidden]{display:none!important}
 .wrap{max-width:1200px;margin:0 auto;padding:12px}
 .mapbox{position:relative;padding:0;overflow:hidden;height:calc(100dvh - var(--dock-h,110px) - 40px);min-height:320px;background:var(--paper)}
+#areabox{position:absolute;inset:60px 7% 56px;border:2px dashed var(--accent);border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.22);pointer-events:none}
+@media (max-height:500px){#areabox{inset:10px 24px 52px}}
+.picking #reach,.picking #rl,.picking #rr,.picking #nbtn{display:none!important}
 #map{width:100%;height:100%;touch-action:none;display:block;cursor:grab}
 .parcel{fill:#cfe8c4;stroke:#4d7c3a;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
 .parcel.has{fill:#fbbf24}

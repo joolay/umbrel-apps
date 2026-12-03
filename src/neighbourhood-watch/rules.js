@@ -7,6 +7,8 @@ const email = s => { const e = str(s, 200).toLowerCase(); return /^[^\s@]+@[^\s@
 // For matching a person against the blocklist: word order, punctuation and the dialling code do not matter.
 const sameNameKey = s => String(s || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(Boolean).sort().join(" ");
 const phoneKey = s => { const d = String(s || "").replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : ""; };
+// A phone number is compulsory: nine digits or more.
+const phone = s => { const p = str(s, 30).replace(/[^+\d ()-]/g, "").trim(); return phoneKey(p) ? p : ""; };
 const KINDS = ["house", "business", "apartment", "outhouse"], TENURES = ["owner", "tenant"];
 const today = () => new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10);   // South African date
 
@@ -85,4 +87,4 @@ function mayInvite(u, pid, ctx) {
 }
 // Reports go to the master and to whoever the reporter chose, never to the person they are about.
 const readsReport = (viewer, r) => !!viewer.master || (!!viewer.admin && r.target !== viewer.id && (r.to === "all" || r.to === viewer.id));
-module.exports = { sameNameKey, phoneKey, KINDS, TENURES, mayInvite, streetName, sameStreet, mayManage, str, date, email, today, gap, lineGap, lives, agreed, active, sees, adminReads, mayVerify, readsReport, radiusOf, DEFAULT_RADIUS, MIN_RADIUS, MAX_RADIUS };
+module.exports = { sameNameKey, phoneKey, phone, KINDS, TENURES, mayInvite, streetName, sameStreet, mayManage, str, date, email, today, gap, lineGap, lives, agreed, active, sees, adminReads, mayVerify, readsReport, radiusOf, DEFAULT_RADIUS, MIN_RADIUS, MAX_RADIUS };

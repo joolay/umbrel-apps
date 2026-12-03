@@ -27,14 +27,15 @@ const myAddress = AddressBox("Address", api);
 $("#maddr").appendChild(myAddress.node);
 const homeAddress = AddressBox("Address", api);
 $("#haddr").appendChild(homeAddress.node);
-// No home registered yet: nothing else opens until there is one.
-const needsHome = () => S.me.agreed && !S.me.pid && S.me.status !== "suspended";
+// No home or phone number registered yet: nothing else opens until there is one.
+const needsHome = () => S.me.agreed && !(S.me.pid && S.me.phone) && S.me.status !== "suspended";
 const addressName = id => { const p = S.map && S.map.parcels.find(x => x.id === id); return p && p.address || "Property without a number"; };
 
 /* ---------- tabs: opening one always closes the pane and dialogs that were open ---------- */
 function show(name) {
   if ($("#dlg").open) $("#dlg").close();
   if (street && name !== "map") endStreet();
+  if (area && name !== "map") areaMode(false);
   const locked = !S.me.agreed || needsHome();
   tab = !S.me.agreed ? "consent" : needsHome() ? "home" : name === "home" || name === "consent" ? "map" : name;
   for (const v of ["consent", "home", "map", "list", "admin", "set"]) $("#v-" + v).hidden = v !== tab;
@@ -55,29 +56,51 @@ const setBox = () => $("#map").setAttribute("viewBox", `${view.x} ${view.y} ${vi
 const AERIAL = "https://gis.durban.gov.za/server/rest/services/AerialPhotography/AerialPhotography2026/ImageServer/exportImage";
 const el = (name, attrs) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const local = pt => { const q = xy(pt); return [q[0] - view.ox, q[1] - view.oy]; };
-function aerial(m) {   // the municipality's 2026 aerial photos, loaded by the browser in square tiles
-  const pts = m.parcels.flatMap(p => p.ring), pad = 0.0006;
+function aerial(b, to) {   // the municipality's 2026 aerial photos, loaded by the browser in square tiles
   let T = 0.002;
-  const lo = i => Math.floor((Math.min(...pts.map(p => p[i])) - pad) / T), hi = i => Math.floor((Math.max(...pts.map(p => p[i])) + pad) / T);
-  while ((hi(0) - lo(0) + 1) * (hi(1) - lo(1) + 1) > 80) T *= 2;   // bigger tiles as the map grows
-  for (let i = lo(0); i <= hi(0); i++) for (let j = lo(1); j <= hi(1); j++) {
-    const a = local([i * T, (j + 1) * T]), b = local([(i + 1) * T, j * T]);
+  const lo = v => Math.floor(v / T), hi = v => Math.floor(v / T);
+  while ((hi(b.east) - lo(b.west) + 1) * (hi(b.north) - lo(b.south) + 1) > 80) T *= 2;   // bigger tiles as the map grows
+  for (let i = lo(b.west); i <= hi(b.east); i++) for (let j = lo(b.south); j <= hi(b.north); j++) {
+    const a = local([i * T, (j + 1) * T]), c = local([(i + 1) * T, j * T]);
     const bbox = [i * T, j * T, (i + 1) * T, (j + 1) * T].map(n => n.toFixed(6)).join(",");
-    world.appendChild(el("image", { href: `${AERIAL}?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=768,768&format=jpg&f=image`, x: a[0], y: a[1], width: b[0] - a[0] + .3, height: b[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+    to.appendChild(el("image", { href: `${AERIAL}?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=768,768&format=jpg&f=image`, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
   }
 }
-// OpenStreetMap's standard tiles, loaded by the browser for the area of the map only (their usage policy forbids bulk loading).
+// OpenStreetMap's standard tiles, loaded by the browser for what is being looked at only (their usage policy forbids bulk loading).
 const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-function streetMap(m) {
-  const pts = m.parcels.flatMap(p => p.ring), pad = 0.0006, rad = Math.PI / 180;
-  const west = Math.min(...pts.map(p => p[0])) - pad, east = Math.max(...pts.map(p => p[0])) + pad, south = Math.min(...pts.map(p => p[1])) - pad, north = Math.max(...pts.map(p => p[1])) + pad;
+function streetMap(b, to) {
+  const rad = Math.PI / 180;
   let z = 18, x0, x1, y0, y1;
   const tx = lon => Math.floor((lon + 180) / 360 * 2 ** z), ty = lat => Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * 2 ** z);
-  do { x0 = tx(west); x1 = tx(east); y0 = ty(north); y1 = ty(south); } while ((x1 - x0 + 1) * (y1 - y0 + 1) > 60 && --z > 12);
+  do { x0 = tx(b.west); x1 = tx(b.east); y0 = ty(b.north); y1 = ty(b.south); } while ((x1 - x0 + 1) * (y1 - y0 + 1) > 60 && --z > 12);
   const lon = x => x / 2 ** z * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) / rad;
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-    const a = local([lon(x), lat(y)]), b = local([lon(x + 1), lat(y + 1)]);
-    world.appendChild(el("image", { href: OSM_TILES.replace("{z}", z).replace("{x}", x).replace("{y}", y), x: a[0], y: a[1], width: b[0] - a[0] + .3, height: b[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+    const a = local([lon(x), lat(y)]), c = local([lon(x + 1), lat(y + 1)]);
+    to.appendChild(el("image", { href: OSM_TILES.replace("{z}", z).replace("{x}", x).replace("{y}", y), x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+  }
+}
+const bounds = (points, pad) => ({ west: Math.min(...points.map(p => p[0])) - pad, east: Math.max(...points.map(p => p[0])) + pad, south: Math.min(...points.map(p => p[1])) - pad, north: Math.max(...points.map(p => p[1])) + pad });
+const tiles = (b, to) => { to.textContent = ""; (sat ? aerial : streetMap)(b, to); };
+// Where a point on the screen is, as [longitude, latitude].
+function geoAt(cx, cy) { const p = M.inverse().transformPoint(toMap(cx, cy)); return [(p.x + view.ox) / K, -(p.y + view.oy) / 110850]; }
+
+/* ---------- choosing an area to add ---------- */
+let area = false, base = null, areaTimer = 0;
+const areaBox = () => { const r = $("#areabox").getBoundingClientRect(); return bounds([geoAt(r.left, r.top), geoAt(r.right, r.bottom)], 0); };
+function areaMoved() {
+  if (!area) return;
+  const b = areaBox(), w = Math.round((b.east - b.west) * K / 10) * 10, h = Math.round((b.north - b.south) * 110850 / 10) * 10, big = w > 1000 || h > 1000;
+  $("#areatext").textContent = "Frame the area: " + w + " m × " + h + " m" + (big ? ". Zoom in (1 km at most)." : "");
+  $("#areafind").disabled = big;
+  clearTimeout(areaTimer);
+  areaTimer = setTimeout(() => { if (!area || !base) return; const r = $("#map").getBoundingClientRect(); tiles(bounds([geoAt(r.left, r.top), geoAt(r.right, r.bottom)], 0), base); }, 350);
+}
+function areaMode(on) {
+  area = on; clearTimeout(areaTimer);
+  $("#areabar").hidden = !on; $("#areabox").hidden = !on; $(".mapbox").classList.toggle("picking", on);
+  if (on) {   // start with a patch about 700 m across
+    draw(true);
+    const b = areaBox(); zoom(700 / Math.max((b.east - b.west) * K, (b.north - b.south) * 110850));
   }
 }
 function credit() {
@@ -100,12 +123,12 @@ function turn() {   // apply the rotation; names stay the right way up
   $("#north").style.transform = `rotate(${angle}deg)`;
 }
 function rotate(deg, cx, cy) {
-  if (!view) return;
+  if (!view || area) return;
   const r = $("#map").getBoundingClientRect(), p = toMap(cx ?? r.left + r.width / 2, cy ?? r.top + r.height / 2);
   M = new DOMMatrix().translate(p.x, p.y).rotate(deg).translate(-p.x, -p.y).multiply(M); angle += deg; turn();
 }
 function draw(refit) {
-  const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat({ name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
+  const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat(street.roads || { name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
   svg.textContent = ""; world = null; svg.parentNode.classList.toggle("sat", sat); svg.parentNode.classList.toggle("osm", !sat);
   credit();
   if (!m || !m.parcels.length) return;
@@ -115,9 +138,9 @@ function draw(refit) {
     view = { ox: a, oy: b, x: -10, y: -10, w: c - a + 20, h: d - b + 20 }; full = { ...view }; M = new DOMMatrix(); angle = 0;
   }
   world = svg.appendChild(el("g", {}));
+  base = world.appendChild(el("g", {}));
   const reach = el("g", { class: "reachshape" });
-  if (sat) aerial(m);
-  else streetMap(m);
+  tiles(bounds(m.parcels.flatMap(p => p.ring), 0.0006), base);
   const lived = new Set(S.neighbours.filter(n => !n.until).map(n => n.pid)), fresh = new Set(street ? street.parcels.map(p => p.id) : []), noted = new Set((S.prefills || []).map(n => n.pid));
   for (const p of m.parcels) {
     const e = poly(p.ring, "parcel" + (fresh.has(p.id) ? " picked" : p.id === S.me.pid ? " mine" : lived.has(p.id) ? " has" : noted.has(p.id) ? " noted" : ""));
@@ -139,13 +162,13 @@ function draw(refit) {
     for (const line of road.lines) for (let i = 1; i < line.length; i++) { const a = local(line[i - 1]), b = local(line[i]), len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || len > best.len) best = { a, b, len }; }
     if (best) label(road.name, (best.a[0] + best.b[0]) / 2, (best.a[1] + best.b[1]) / 2, "street", Math.atan2(best.b[1] - best.a[1], best.b[0] - best.a[0]) * 180 / Math.PI);
   }
-  turn(); setBox();
+  turn(); setBox(); areaMoved();
 }
 function zoom(f, cx, cy) {
   if (!view) return;
   const r = $("#map").getBoundingClientRect(), pt = toMap(cx ?? r.left + r.width / 2, cy ?? r.top + r.height / 2);
-  const w = Math.max(30, Math.min(full.w * 3, view.w * f)), k = w / view.w;
-  view.x = pt.x - (pt.x - view.x) * k; view.y = pt.y - (pt.y - view.y) * k; view.w = w; view.h *= k; setBox();
+  const w = Math.max(30, Math.min(full.w * (area ? 5 : 3), view.w * f)), k = w / view.w;
+  view.x = pt.x - (pt.x - view.x) * k; view.y = pt.y - (pt.y - view.y) * k; view.w = w; view.h *= k; setBox(); areaMoved();
 }
 function toMap(cx, cy) { const s = $("#map"), p = s.createSVGPoint(); p.x = cx; p.y = cy; return p.matrixTransform(s.getScreenCTM().inverse()); }
 const pointers = new Map(); let moved = 0, downOn = null;
@@ -157,7 +180,7 @@ $("#map").addEventListener("pointermove", e => {
   if (other) { const d0 = Math.hypot(old[0] - other[1][0], old[1] - other[1][1]), d1 = Math.hypot(e.clientX - other[1][0], e.clientY - other[1][1]); if (d0 && d1) { const mx = (e.clientX + other[1][0]) / 2, my = (e.clientY + other[1][1]) / 2; zoom(d0 / d1, mx, my);
     let da = (Math.atan2(e.clientY - other[1][1], e.clientX - other[1][0]) - Math.atan2(old[1] - other[1][1], old[0] - other[1][0])) * 180 / Math.PI;
     da = ((da + 540) % 360) - 180; rotate(da, mx, my); } }
-  else { view.x -= b.x - a.x; view.y -= b.y - a.y; setBox(); }
+  else { view.x -= b.x - a.x; view.y -= b.y - a.y; setBox(); areaMoved(); }
   moved += Math.hypot(e.clientX - old[0], e.clientY - old[1]); pointers.set(e.pointerId, [e.clientX, e.clientY]);
 });
 $("#map").addEventListener("pointerup", e => { pointers.delete(e.pointerId); if (!pointers.size && downOn && moved < 8) tap(downOn); });
@@ -171,7 +194,7 @@ $("#radius").oninput = () => { $("#rval").textContent = $("#radius").value; cons
 $("#radius").onchange = () => act("PUT", "api/sharing", { radius: +$("#radius").value }, "Distance saved.");
 $("#shareadmin").onchange = () => act("PUT", "api/sharing", { shareAdmin: $("#shareadmin").checked }, "Saved.");
 $("#satbtn").onclick = () => { sat = !sat; $("#satbtn").setAttribute("aria-pressed", sat); draw(); api("PUT", "api/prefs", { satellite: sat }).catch(() => {}); };
-function tap(id) { if (!street) property(id); }
+function tap(id) { if (!street && !area) property(id); }
 
 /* ---------- dialogs ---------- */
 function dialog(title) {
@@ -389,22 +412,48 @@ function admin() {
   const sb = $("#streets"); sb.textContent = "";
   a.settings.streets.forEach((s, index) => { const d = make("div", "row"); d.append(make("span", "", s.name + " (" + s.count + " properties)"), sure(btn("Remove", "danger"), "remove street", () => act("POST", "api/admin/street/remove", { index, name: s.name }))); sb.appendChild(d); });
   $("#party").hidden = !a.settings.party;
-  if (a.settings.party) { $("#pname").value = a.settings.party.name; $("#pcontact").value = a.settings.party.contact; $("#paddress").value = a.settings.party.address; }
+  if (a.settings.party) { $("#pname").value = a.settings.party.name; $("#pcontact").value = a.settings.party.contact; }
 }
 function endStreet() { street = null; $("#previewbar").hidden = true; draw(true); }
+// The server asks for what it could not reach; only the municipality's map service is ever fetched.
+async function findOnMap(what, ask) {
+  const got = {}, path = "api/admin/" + what + "/find";
+  let j = await api("POST", path, ask);
+  for (let round = 0; j.need && round < 4; round++) {
+    for (const url of j.need) {
+      if (!url.startsWith("https://gis.durban.gov.za/server/rest/services/")) throw new Error("Unexpected map address.");
+      try { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(); got[url] = await r.json(); }
+      catch { throw new Error("Neither the server nor this device could reach the municipal map service. Try again later."); }
+    }
+    j = await api("POST", path, { ...ask, got });
+  }
+  if (!j.street) throw new Error("The map data could not be fetched. Try again later.");
+  return j.street;
+}
 $("#streetform").onsubmit = async e => {
   e.preventDefault(); $("#serr").textContent = ""; $("#streetfind").disabled = true;
   try {
-    const s = (await api("POST", "api/admin/street/find", { name: $("#streetname").value })).street;
-    show("map"); street = s; $("#previewtext").textContent = s.name + ": " + s.parcels.length + " new properties (blue)"; $("#previewbar").hidden = false; draw(true);
+    preview(await findOnMap("street", { name: $("#streetname").value }));
   } catch (x) { $("#serr").textContent = x.message; }
   $("#streetfind").disabled = false;
 };
+function preview(s) {
+  show("map"); areaMode(false); street = s;
+  $("#previewtext").textContent = (s.parts ? s.parts.length + (s.parts.length === 1 ? " street" : " streets") : s.name) + ": " + s.parcels.length + " new properties (blue)";
+  $("#previewbar").hidden = false; draw(true);
+}
+$("#areapick").onclick = () => { $("#serr").textContent = ""; show("map"); areaMode(true); };
+$("#areacancel").onclick = () => { areaMode(false); draw(true); show("admin"); };
+$("#areafind").onclick = async () => {
+  $("#areafind").disabled = true; $("#areatext").textContent = "Fetching the properties…";
+  try { const s = await findOnMap("area", { bbox: (b => [b.west, b.south, b.east, b.north])(areaBox()) }); if (area) preview(s); }
+  catch (x) { toast(x.message); areaMoved(); }
+};
 $("#streetcancel").onclick = () => { endStreet(); show("admin"); };
-$("#streetadd").onclick = async () => { const name = street.name; try { const next = await api("POST", "api/admin/street/add", { name }); street = null; $("#previewbar").hidden = true; apply(next, true); toast(name + " added."); } catch (e) { toast(e.message); } };
+$("#streetadd").onclick = async () => { const name = street.name; try { const next = await api("POST", "api/admin/street/add", { name }); street = null; $("#previewbar").hidden = true; apply(next, true); toast(name === "this area" ? "Area added." : name + " added."); } catch (e) { toast(e.message); } };
 $("#party").onsubmit = async e => {
   e.preventDefault(); $("#perr").textContent = "";
-  try { apply(await api("PUT", "api/admin/settings", { name: $("#pname").value, contact: $("#pcontact").value, address: $("#paddress").value })); show("admin"); toast("Saved."); } catch (x) { $("#perr").textContent = x.message; }
+  try { apply(await api("PUT", "api/admin/settings", { name: $("#pname").value, contact: $("#pcontact").value })); show("admin"); toast("Saved."); } catch (x) { $("#perr").textContent = x.message; }
 };
 
 /* ---------- state, settings and start ---------- */
@@ -419,7 +468,7 @@ function apply(next, refit) {
   $("#banner").hidden = !b.textContent || !m.agreed; $("#appeal").hidden = !blocked;
   $("#godetails").hidden = blocked || !(!m.pid || m.status === "verified" && !m.since && !m.master);
   admin(); mine(); list(); extras(); demo();
-  if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#htenure").value ||= S.me.tenure; $("#hsince").value ||= S.me.since; $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
+  if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#htenure").value ||= S.me.tenure; $("#hsince").value ||= S.me.since; $("#hphone").value ||= S.me.phone; if (S.me.pid && !homeAddress.pid) homeAddress.set(S.me.pid, addressName(S.me.pid)); $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
   show(tab); if (S.map) draw(refit);
 }
 async function act(method, url, body, done) {
@@ -443,7 +492,7 @@ $("#profile").onsubmit = async e => {
 };
 $("#homeform").onsubmit = async e => {
   e.preventDefault(); $("#herr").textContent = "";
-  try { const next = await api("PUT", "api/profile", { name: S.me.name, pid: homeAddress.pid, kind: $("#hkind").value, tenure: $("#htenure").value, since: $("#hsince").value, until: S.me.until, phone: S.me.phone }); tab = "map"; apply(next, true); toast("Saved."); }
+  try { const next = await api("PUT", "api/profile", { name: S.me.name, pid: homeAddress.pid, kind: $("#hkind").value, tenure: $("#htenure").value, since: $("#hsince").value, until: S.me.until, phone: $("#hphone").value }); tab = "map"; apply(next, true); toast("Saved."); }
   catch (x) { $("#herr").textContent = x.message; }
 };
 $("#cgo").onclick = async () => {

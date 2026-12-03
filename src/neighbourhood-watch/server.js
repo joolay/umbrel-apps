@@ -21,6 +21,12 @@ function setupCode() {   // never empty: without one from Umbrel, write one into
   return SETUP_CODE;
 }
 if (!db.users.length) setupCode();
+// The notice gives the responsible party's name and an email address only: drop a street address or phone saved earlier.
+{
+  const party = db.settings.party, master = db.users.find(x => x.master);
+  const mail = (String(party.contact || "").match(/[^\s@,;:<>()]+@[^\s@,;:<>()]+\.[^\s@,;:<>()]+/) || [])[0] || (master ? unseal(master.sealed).email : "");
+  if (master && ("address" in party || party.contact !== mail)) { db.settings.party = { name: party.name, contact: mail }; save(); }
+}
 
 /* ---------- two worlds: the real one (db), and a demo copy that real neighbours never see ---------- */
 const demoOn = () => db.settings.demo !== false;   // on until the master switches it off
@@ -201,7 +207,7 @@ function removeUser(t, own, w, everything) {
   w.invites = w.invites.filter(i => i.by !== t.id);
   for (const x of w.users) if (x.verifiedBy === t.id) x.verifiedBy = "";
   found.delete(t.id);
-  if (!db.users.length) { db.reports = []; db.invites = []; db.prefills = []; db.blocklist = []; db.demo = emptyDemo(); delete db.settings.demo; db.settings.party = { name: "", contact: "", address: "" }; }
+  if (!db.users.length) { db.reports = []; db.invites = []; db.prefills = []; db.blocklist = []; db.demo = emptyDemo(); delete db.settings.demo; db.settings.party = { name: "", contact: "" }; }
 }
 const found = new Map();   // street searches waiting for the Street Admin to confirm
 
@@ -265,8 +271,8 @@ async function register(req, body) {
   const first = !db.users.length;
   if (first) {
     if (!same(String(body.setupCode || "").trim(), setupCode())) throw fail(400, "That setup code is not right.", "bad_code");
-    const party = { name: R.str(body.party && body.party.name, 80), contact: R.str(body.party && body.party.contact, 120), address: R.str(body.party && body.party.address, 160) };
-    if (!party.name || !party.contact || !party.address) throw fail(400, "Give the Street Admin's name, contact and address for the POPIA notice.", "missing");
+    const party = { name: R.str(body.party && body.party.name, 80), contact: R.email(body.party && body.party.contact) };
+    if (!party.name || !party.contact) throw fail(400, "Give the Street Admin's name and a contact email address for the POPIA notice.", "missing");
     db.settings.party = party;
     if (!body.noticeVersion) return { review: noticeFor(db.settings) };   // show the admin their own notice before creating the account
   }
@@ -278,6 +284,8 @@ async function register(req, body) {
   const kind = R.KINDS.includes(body.kind) ? body.kind : "", tenure = R.TENURES.includes(body.tenure) ? body.tenure : "", since = R.date(body.since);
   if (!kind || !tenure || !since) throw fail(400, "Give your dwelling type, resident type and the date you moved in.", "missing");
   if (since > R.today()) throw fail(400, "The date you moved in can't be in the future.", "bad_date");
+  const phone = R.phone(body.phone);
+  if (!phone) throw fail(400, "Give your phone number.", "missing");
   const pass = await hashed(password), key = mac("email:" + email);
   // Looked up after the slow hash, so one invitation cannot be used twice at the same moment.
   const inv = !first && body.invite ? findInvite(body.invite) : null, w = inv ? inv.w : db;
@@ -289,12 +297,12 @@ async function register(req, body) {
   if (!pid) throw fail(400, "Choose the address where you live.", "missing");
   const now = new Date().toISOString();
   const u = { id: crypto.randomBytes(9).toString("base64url"), key, pass, tv: 1, admin: first, master: first, radius: R.DEFAULT_RADIUS, shareAdmin: false, status: first ? "verified" : "pending", pid, createdAt: now,
-    consent: { version: body.noticeVersion, at: now }, sealed: seal({ name, email, phone: "", kind, tenure, since, until: "" }), devices: [], prefs: {} };
+    consent: { version: body.noticeVersion, at: now }, sealed: seal({ name, email, phone, kind, tenure, since, until: "" }), devices: [], prefs: {} };
   if (inv) {
     Object.assign(u, { status: "verified", verifiedBy: inv.by.id, verifiedAt: now, invited: true });
     w.invites.splice(w.invites.indexOf(inv.invite), 1);
   }
-  holdIfListed(u, w, { name });
+  holdIfListed(u, w, { name, phone });
   w.users.push(u); if (inv) syncMasterNotes(u, w, context(w)); save();
   if (first) { try { fs.unlinkSync(path.join(DATA_DIR, "setup-code.txt")); } catch { /* none */ } }
   return { token: mint(u) };
@@ -462,16 +470,20 @@ async function api(req, p, body, session) {
   }
   if (route === "PUT /api/profile") {
     const old = ctx.open(u);
-    const next = { name: R.str(body.name, 80), email: old.email, kind: R.KINDS.includes(body.kind) ? body.kind : "", tenure: R.TENURES.includes(body.tenure) ? body.tenure : "", phone: R.str(body.phone, 30).replace(/[^+\d ()-]/g, ""), since: R.date(body.since), until: R.date(body.until) };
+    const next = { name: R.str(body.name, 80), email: old.email, kind: R.KINDS.includes(body.kind) ? body.kind : "", tenure: R.TENURES.includes(body.tenure) ? body.tenure : "", phone: R.phone(body.phone), since: R.date(body.since), until: R.date(body.until) };
     const pid = ctx.parcels.has(body.pid) ? body.pid : "";
-    if (!next.name || !pid || !next.since || !next.kind || !next.tenure) throw fail(400, "Give your name, address, dwelling type, resident type and the date you moved in.", "missing");
+    if (!next.name || !next.phone || !pid || !next.since || !next.kind || !next.tenure) throw fail(400, "Give your name, phone number, address, dwelling type, resident type and the date you moved in.", "missing");
     if (next.since > R.today() || next.until && (next.until < next.since || next.until > R.today())) throw fail(400, "Check the dates: they can't be in the future, and you can't leave before you arrived.", "bad_date");
     // A new property or name has to be confirmed again, so nobody can move their account next to someone to look.
     if (!u.master && u.status === "verified" && (pid !== u.pid || next.name !== old.name || old.until && !next.until)) { u.status = "pending"; u.verifiedBy = ""; }
     if (u.admin && !u.master && u.pid && ctx.street(pid) !== ctx.street(u.pid)) u.admin = false;   // Street Admin of the street they live on
     u.pid = pid; u.sealed = seal(next);
-    // The master's first address counts for the real account even when it is given in Demo.
-    if (u.shadow && !account.pid && context(db).parcels.has(pid)) { account.pid = pid; account.sealed = u.sealed; }
+    // The master's first address and phone number count for the real account even when given in Demo.
+    if (u.shadow) {
+      const real = unseal(account.sealed);
+      if (!account.pid && context(db).parcels.has(pid)) { account.pid = pid; account.sealed = u.sealed; }
+      else if (!real.phone) account.sealed = seal({ ...real, phone: next.phone });
+    }
     holdIfListed(u, w, next);
     if (u.bot) u.auto = false;
     else if (u.shadow) follow(u, ctx);
@@ -539,21 +551,41 @@ async function api(req, p, body, session) {
   if (route === "PUT /api/admin/settings") {
     if (!u.master) throw fail(403, "Only the master administrator can do that.");
     if (w !== db) throw fail(400, "Switch Demo off to change these: it asks every real neighbour to agree again.", "demo_on");
-    const party = { name: R.str(body.name, 80), contact: R.str(body.contact, 120), address: R.str(body.address, 160) };
-    if (!party.name || !party.contact || !party.address) throw fail(400, "Fill in every field.", "missing");
+    const party = { name: R.str(body.name, 80), contact: R.email(body.contact) };
+    if (!party.name || !party.contact) throw fail(400, "Give your name and a contact email address.", "missing");
     db.settings.party = party; save(); return state(u, w);
   }
-  if (route === "POST /api/admin/street/find") {
+  if (route === "POST /api/admin/street/find" || route === "POST /api/admin/area/find") {
+    const byArea = route === "POST /api/admin/area/find";
     throttle("street:" + u.id, 20, 600e3);
-    const s = await streets.findStreet(body.name, mapData(w));
-    if (!s.parcels.length) throw fail(400, "Every property on " + s.name + " is already on the map.", "nothing");
+    // When this server cannot reach the municipality, the master's browser fetches what is asked for and sends it back.
+    const got = u.master && body.got && typeof body.got === "object" ? body.got : null, need = [];
+    const get = async (url, opts) => {
+      if (got) {
+        if (Object.prototype.hasOwnProperty.call(got, url)) return { ok: true, json: async () => got[url] };
+        need.push(url); throw new Error("not fetched yet");
+      }
+      try { return await fetch(url, opts); }
+      catch (e) { need.push(url); const why = e.cause && (e.cause.code || e.cause.message); console.error("Municipal map service: " + e.message + (why ? " (" + why + ")" : "")); throw new Error(why || e.message); }
+    };
+    let s;
+    try { s = byArea ? await streets.findArea(body.bbox, mapData(w), get) : await streets.findStreet(body.name, mapData(w), get); }
+    catch (e) { if (u.master && need.length) return { need }; throw e; }
+    if (!s.parcels.length) throw fail(400, "Every property " + (byArea ? "in this area" : "on " + s.name) + " is already on the map.", "nothing");
     found.clear(); found.set(u.id, s); return { street: s };
   }
   if (route === "POST /api/admin/street/add") {
     const s = found.get(u.id); if (!s || s.name !== body.name) throw fail(400, "Search for the street again.", "stale");
-    if (streetsOf(w).length >= 40 || mapData(w).parcels.length + s.parcels.length > 3000) throw fail(400, "The map is full.", "full");
-    const have = ctx.parcels; s.parcels = s.parcels.filter(x => !have.has(x.id));
-    streetsOf(w).push(s); found.delete(u.id); save(); return state(u, w);
+    const list = streetsOf(w), have = new Set(ctx.parcels.keys()), parts = s.parts || [s];
+    const added = parts.map(x => ({ name: x.name, lines: x.lines, buildings: x.buildings, parcels: x.parcels.filter(y => !have.has(y.id)) })).filter(x => x.parcels.length);
+    const fresh = added.filter(x => !list.some(y => y.name === x.name)).length;
+    if (list.length + fresh > 150 || mapData(w).parcels.length + added.reduce((t, x) => t + x.parcels.length, 0) > 3000) throw fail(400, "The map is full.", "full");
+    for (const x of added) {   // a street already added before grows
+      const old = list.find(y => y.name === x.name);
+      if (old) { old.parcels.push(...x.parcels); old.buildings.push(...x.buildings); old.lines.push(...x.lines); }
+      else list.push(x);
+    }
+    found.delete(u.id); save(); return state(u, w);
   }
   if (route === "POST /api/admin/street/remove") {
     const s = streetsOf(w)[body.index];
@@ -567,10 +599,10 @@ async function api(req, p, body, session) {
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 const send = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
-function readBody(req) {
+function readBody(req, max) {
   return new Promise((ok, bad) => {
     const chunks = []; let size = 0;
-    req.on("data", c => { size += c.length; if (size > 20000) { bad(fail(413, "Too large.", "too_large")); req.destroy(); } else chunks.push(c); });
+    req.on("data", c => { size += c.length; if (size > (max || 20000)) { bad(fail(413, "Too large.", "too_large")); req.destroy(); } else chunks.push(c); });
     req.on("end", () => { try { ok(JSON.parse(Buffer.concat(chunks).toString() || "{}") || {}); } catch { bad(fail(400, "Bad request.", "bad_json")); } });
     req.on("error", bad);
   });
@@ -580,8 +612,10 @@ const server = http.createServer(async (req, res) => {
     const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (p === "/api/app-config") return send(res, 200, { accounts: true });
     if (p.startsWith("/api/")) {
-      const body = req.method === "GET" ? {} : await readBody(req);
-      return send(res, 200, await api(req, p, body, userOf(req)));
+      const session = userOf(req);
+      // Only the master may send the larger map data a street search needs.
+      const body = req.method === "GET" ? {} : await readBody(req, (p === "/api/admin/street/find" || p === "/api/admin/area/find") && session && session.u.master ? 6e6 : 0);
+      return send(res, 200, await api(req, p, body, session));
     }
     const f = path.normalize(path.join(PUBLIC_DIR, p === "/" ? "/index.html" : p));
     if (!f.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end("Not found"); }

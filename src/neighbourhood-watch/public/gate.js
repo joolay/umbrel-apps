@@ -48,11 +48,14 @@
   }
   function account(extra, kept) {
     page(extra.invite ? "Create your account" : "Step 1 of 2: create your account");
-    const f = el("form", "jz-form"), name = field(f, "Full name", "text", "name"), email = field(f, "Email", "email", "username"), pass = field(f, "Password (8 or more characters)", "password", "new-password"), err = el("p", "jz-err");
+    const f = el("form", "jz-form"), name = field(f, "Full name", "text", "name"), email = field(f, "Email", "email", "username"), phone = field(f, "Phone", "tel", "tel"), pass = field(f, "Password (8 or more characters)", "password", "new-password"), err = el("p", "jz-err");
     pass.minLength = 8;
-    if (kept) { name.value = kept.name; email.value = kept.email; pass.value = kept.password; }
+    if (kept) { name.value = kept.name; email.value = kept.email; phone.value = kept.phone; pass.value = kept.password; }
     f.append(err, button("Next", "jz-go")); view.appendChild(f);
-    submit(f, err, async () => home(extra, { name: name.value, email: email.value, password: pass.value }));
+    submit(f, err, async () => {
+      if (phone.value.replace(/\D/g, "").length < 9) throw new Error("Give your full phone number.");
+      home(extra, { name: name.value, email: email.value, phone: phone.value, password: pass.value });
+    });
   }
   function choice(form, text, options) {
     const l = el("label", "", text), s = el("select"); s.required = true; s.add(new Option("Choose", ""));
@@ -80,10 +83,10 @@
   function setup() {
     page("Set up your master account");
     const f = el("form", "jz-form"), code = field(f, "Setup code (the app's password shown in umbrelOS)", "password", "off");
-    const name = field(f, "Your full name (responsible party)", "text", "name"), contact = field(f, "Contact email or phone", "text", "off"), address = field(f, "Address for POPIA requests", "text", "street-address"), err = el("p", "jz-err");
+    const name = field(f, "Your full name (responsible party)", "text", "name"), contact = field(f, "Contact email (shown in the privacy notice)", "email", "email"), err = el("p", "jz-err");
     f.append(err, button("Show the privacy notice", "jz-go")); view.appendChild(f);
     submit(f, err, async () => {
-      const base = { setupCode: code.value, party: { name: name.value, contact: contact.value, address: address.value } };
+      const base = { setupCode: code.value, party: { name: name.value, contact: contact.value } };
       const n = (await api("POST", "api/register", base)).review;
       page("This is the notice everyone will accept");
       view.appendChild(noticeBox(n));

@@ -16,10 +16,10 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   const at = SEED.parcels[0], close = SEED.parcels.find(p => p !== at && R.gap(p.ring, at.ring) < 5), far = SEED.parcels.find(p => R.gap(p.ring, at.ring) > 200);
   assert(close && far);
 
-  const party = { name: "Admin Person", contact: "admin@example.test", address: "1 Example Road" };
+  const party = { name: "Admin Person", contact: "admin@example.test" };
   assert.equal((await call("", "POST", "/api/register", { setupCode: "wrong", party })).status, 400);
   const notice = (await call("", "POST", "/api/register", { setupCode: "open-sesame", party })).j.review;
-  const person = n => ({ name: n, email: n.toLowerCase() + "@example.test", password: "password-" + n, noticeVersion: notice.version, agree: true, adult: true, kind: "house", tenure: "owner", since: "2020-01-15", pid: at.id });
+  const person = n => ({ name: n, email: n.toLowerCase() + "@example.test", password: "password-" + n, noticeVersion: notice.version, agree: true, adult: true, kind: "house", tenure: "owner", since: "2020-01-15", pid: at.id, phone: "083 " + String([...n].reduce((t, c) => (t * 131 + c.charCodeAt(0)) % 10000000, 7)).padStart(7, "0") });
   assert.equal((await call("", "POST", "/api/register", { ...person("Adam"), setupCode: "open-sesame", party, agree: false })).status, 400);
   const admin = (await call("", "POST", "/api/register", { ...person("Adam"), setupCode: "open-sesame", party })).j.token;
   // demo mode is on at first; the older checks below run against the real neighbourhood
@@ -32,7 +32,7 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   assert((await call("", "POST", "/api/address/search", { q: at.address }, "z3")).j.results.some(r => r.pid === at.id));
   const tokens = {};
   for (const n of ["Ben", "Cara", "Dan"]) tokens[n] = (await call("", "POST", "/api/register", person(n), n)).j.token;
-  const profile = (t, name, pid, extra) => call(t, "PUT", "/api/profile", { name, pid, kind: "house", tenure: "owner", since: "2020-01-15", phone: "082 000 " + name.length, ...extra });
+  const profile = (t, name, pid, extra) => call(t, "PUT", "/api/profile", { name, pid, kind: "house", tenure: "owner", since: "2020-01-15", phone: "082 000 000" + name.length, ...extra });
   await profile(admin, "Adam", at.id); await profile(tokens.Ben, "Ben", close.id); await profile(tokens.Cara, "Cara", at.id); await profile(tokens.Dan, "Dan", far.id);
   const state = async t => (await call(t, "GET", "/api/state")).j;
   const id = async t => (await state(t)).me.id;
@@ -43,6 +43,53 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   assert.equal((await call(tokens.Ben, "POST", "/api/report", { pid: at.id, text: "x" })).status, 403);
   assert.equal((await call(tokens.Ben, "POST", "/api/admin/street/find", { name: "Vernon" })).status, 403);
   assert.equal((await call(tokens.Ben, "POST", "/api/verify", { id: await id(tokens.Ben) })).status, 403);
+
+  {
+  // phone numbers are compulsory; the notice carries no street address or phone
+  assert.equal((await call("", "POST", "/api/register", { ...person("Nophone"), phone: "123" }, "z4")).status, 400);
+  assert(!/Address:/.test(JSON.stringify(notice)));
+  // the server cannot reach the municipality: the master's browser fetches what is asked for
+  const real = global.fetch;
+  global.fetch = (u, o) => String(u).startsWith("https://gis.durban.gov.za/") ? Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" } })) : real(u, o);
+  const quiet = console.error; console.error = (...a) => { if (!String(a[0]).startsWith("Municipal")) quiet(...a); };
+  const find = got => call(admin, "POST", "/api/admin/street/find", { name: "Testing", got });
+  const line = at.ring.map(p => [p[0] + 0.0004, p[1]]), lot = at.ring.map(p => [p[0] + 0.0005, p[1]]);
+  let step = (await find()).j;
+  assert.equal(step.need.length, 1);
+  assert(step.need[0].startsWith("https://gis.durban.gov.za/server/rest/services/"));
+  const got = { [step.need[0]]: { features: [{ attributes: { ROAD_NAME: "TESTING", ROAD_TYPE: "RD" }, geometry: { paths: [line] } }] } };
+  step = (await find(got)).j;
+  assert.equal(step.need.length, 2);
+  got[step.need[0]] = { features: [{ attributes: { STRNUM: "5", STRNAME: "TESTING" }, geometry: { rings: [lot] } }] };
+  got[step.need[1]] = { features: [] };
+  step = (await find(got)).j;
+  assert.equal(step.street.name, "Testing Road");
+  assert.equal(step.street.parcels.length, 1);
+  // a whole area picked on the map: every street in it
+  const midOf = ring => [ring.reduce((t, p) => t + p[0], 0) / ring.length, ring.reduce((t, p) => t + p[1], 0) / ring.length];
+  const c = midOf(at.ring), bbox = [c[0] - 0.002, c[1] - 0.002, c[0] + 0.002, c[1] + 0.002];
+  const area = (box, got) => call(admin, "POST", "/api/admin/area/find", { bbox: box, got });
+  assert.equal((await area([c[0] - 0.02, c[1] - 0.02, c[0] + 0.02, c[1] + 0.02])).status, 400);   // too big
+  assert.equal((await area([c[0] + 1, c[1], c[0] + 1.002, c[1] + 0.002])).status, 400);   // too far away
+  assert.equal((await call(tokens.Ben, "POST", "/api/admin/area/find", { bbox })).status, 403);
+  const asked = (await area(bbox)).j.need;
+  assert.equal(asked.length, 3);
+  const lots = [0.0007, 0.0012].map(d => at.ring.map(p => [p[0] + d, p[1]]));
+  const inArea = (await area(bbox, {
+    [asked[0]]: { features: ["ALPHA", "BETA"].map((n, i) => ({ attributes: { ROAD_NAME: n, ROAD_TYPE: "ST" }, geometry: { paths: [lots[i]] } })) },
+    [asked[1]]: { features: lots.map((ring, i) => ({ attributes: { STRNUM: "9", STRNAME: i ? "BETA" : "ALPHA" }, geometry: { rings: [ring] } })) },
+    [asked[2]]: { features: [] }
+  })).j.street;
+  assert.deepEqual(inArea.parts.map(x => x.name), ["Alpha Street", "Beta Street"]);
+  assert.equal(inArea.parcels.length, 2);
+  const after = (await call(admin, "POST", "/api/admin/street/add", { name: inArea.name })).j;
+  assert(["Alpha Street", "Beta Street"].every(n => after.admin.settings.streets.some(x => x.name === n && x.count === 1)));
+  for (const n of ["Beta Street", "Alpha Street"]) {
+    const list = (await state(admin)).admin.settings.streets;
+    assert.equal((await call(admin, "POST", "/api/admin/street/remove", { name: n, index: list.findIndex(x => x.name === n) })).status, 200);
+  }
+  global.fetch = real; console.error = quiet;
+  }
 
   // the admin verifies Ben; Ben (nearby) verifies Cara but not Dan (far away)
   await call(admin, "POST", "/api/verify", { id: await id(tokens.Ben) });
@@ -261,10 +308,11 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
     await call(admin, "POST", "/api/verify", { id: await id(wendy) });
     // kept after joining; only what she filled in replaces what was typed
     let n = (await state(admin)).prefills[0];
-    assert(n.updated && n.note === "has a big dog" && n.phone === "082 000 5" && n.email === "wendy@example.test" && n.tenure === "owner");
-    await profile(wendy, "Wendy", nextTo.id, { phone: "", tenure: "tenant" });
+    assert(n.updated && n.note === "has a big dog" && n.phone === "082 000 0005" && n.email === "wendy@example.test" && n.tenure === "owner");
+    assert.equal((await profile(wendy, "Wendy", nextTo.id, { phone: "" })).status, 400);   // a phone number is compulsory
+    await profile(wendy, "Wendy", nextTo.id, { tenure: "tenant" });
     n = (await state(admin)).prefills[0];
-    assert(n.phone === "082 111 2222" && n.tenure === "tenant");
+    assert(n.phone === "082 000 0005" && n.tenure === "tenant");
 
     // invitations: only for a property close by, once only, verified straight away
     const away = SEED.parcels.find(p => p.address && R.gap(p.ring, nextTo.ring) > 300);

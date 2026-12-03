@@ -45,16 +45,62 @@ async function findStreet(input, have, get = fetch) {
     const at = f.attributes || {}, mine = String(at.STRNAME || "").toUpperCase() === name;
     if (!mine && !lines.some(l => l.length > 1 && R.lineGap(ring, l) <= 12)) continue;
     const id = ringId(ring); if (known.has(id)) continue;
-    if (have.parcels.some(p => Math.abs(p.ring[0][0] - ring[0][0]) < 0.00002 && Math.abs(p.ring[0][1] - ring[0][1]) < 0.00002 && ringId(p.ring).slice(0, 5) === id.slice(0, 5))) continue;
+    if (isOnMap(ring, id, have)) continue;
     const num = String(at.STRNUM || "").trim();
     known.add(id); parcels.push({ id, ring, address: num && at.STRNAME ? num + " " + (mine ? road : (have.roads.find(r => r.name.startsWith(title(at.STRNAME) + " ")) || { name: title(at.STRNAME) }).name) : "" });
   }
   for (const f of houses.features || []) {
     const ring = f.geometry && f.geometry.rings && f.geometry.rings[0]; if (!ring || ring.length < 3) continue;
-    const c = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
+    const c = centre(ring);
     if (parcels.some(p => inside(c, p.ring))) buildings.push(ring);
   }
   return { name: road, parcels, buildings, lines };
 }
+// "Add an area": every street's properties inside a box [west, south, east, north] chosen on the map.
+const MAX_SIDE = 1000, M_LON = Math.cos(29.85 * Math.PI / 180) * 111320, M_LAT = 110850;
+async function findArea(input, have, get = fetch) {
+  const [w, s, e, n] = Array.isArray(input) ? input.map(Number) : [];
+  if (![w, s, e, n].every(Number.isFinite) || e <= w || n <= s) throw fail("Choose an area on the map.");
+  if ((e - w) * M_LON > MAX_SIDE || (n - s) * M_LAT > MAX_SIDE) throw fail("That area is too big. Zoom in until it is at most 1 km across.");
+  const pts = have.parcels.flatMap(p => p.ring), lon = pts.map(p => p[0]), lat = pts.map(p => p[1]), reach = 3000;
+  if (w * M_LON > Math.max(...lon) * M_LON + reach || e * M_LON < Math.min(...lon) * M_LON - reach || s * M_LAT > Math.max(...lat) * M_LAT + reach || n * M_LAT < Math.min(...lat) * M_LAT - reach) throw fail("Choose an area within 3 km of the current map.");
+  const geometry = [w, s, e, n].map(x => x.toFixed(6)).join(",");
+  const [roads, lots, houses] = await Promise.all([
+    query(get, CADASTRE + "3", { where: "1=1", geometry, outFields: "ROAD_NAME,ROAD_TYPE" }),
+    query(get, CADASTRE + "17", { where: "1=1", geometry, outFields: "STRNUM,STRNAME" }),
+    query(get, BUILDINGS, { where: "1=1", geometry, outFields: "OBJECTID" })
+  ]);
+  if (roads.exceededTransferLimit || lots.exceededTransferLimit || houses.exceededTransferLimit) throw fail("That area is too big to add in one go. Zoom in a little.");
+  const streets = new Map();   // road name as written by the municipality -> its entry
+  for (const f of roads.features || []) {
+    const a = f.attributes || {}, key = String(a.ROAD_NAME || "").toUpperCase().trim(); if (!key) continue;
+    if (!streets.has(key)) streets.set(key, { name: (title(key) + " " + (TYPES[a.ROAD_TYPE] || title(a.ROAD_TYPE))).trim(), parcels: [], buildings: [], lines: [] });
+    for (const l of (f.geometry && f.geometry.paths) || []) streets.get(key).lines.push(l.map(p => [p[0], p[1]]));
+  }
+  if (!streets.size) throw fail("No streets were found in that area.", 404);
+  const known = new Set(have.parcels.map(p => p.id));
+  for (const f of lots.features || []) {
+    const ring = f.geometry && f.geometry.rings && f.geometry.rings[0]; if (!ring || ring.length < 3) continue;
+    const c = centre(ring); if (c[0] < w || c[0] > e || c[1] < s || c[1] > n) continue;
+    const id = ringId(ring); if (known.has(id) || isOnMap(ring, id, have)) continue;
+    const at = f.attributes || {};
+    let street = streets.get(String(at.STRNAME || "").toUpperCase().trim()), near = Infinity;
+    const named = !!street;
+    if (!named) for (const x of streets.values()) for (const l of x.lines) { const g = l.length > 1 ? R.lineGap(ring, l) : Infinity; if (g < near) { near = g; street = x; } }
+    if (!street) continue;
+    const num = String(at.STRNUM || "").trim(), own = named || !at.STRNAME ? street.name : (have.roads.find(r => r.name.startsWith(title(at.STRNAME) + " ")) || { name: title(at.STRNAME) }).name;
+    known.add(id); street.parcels.push({ id, ring, address: num && at.STRNAME ? num + " " + own : "" });
+  }
+  for (const f of houses.features || []) {
+    const ring = f.geometry && f.geometry.rings && f.geometry.rings[0]; if (!ring || ring.length < 3) continue;
+    const c = centre(ring), street = [...streets.values()].find(x => x.parcels.some(p => inside(c, p.ring)));
+    if (street) street.buildings.push(ring);
+  }
+  const parts = [...streets.values()].filter(x => x.parcels.length);
+  return { name: "this area", parts, parcels: parts.flatMap(x => x.parcels), buildings: parts.flatMap(x => x.buildings), roads: parts.map(x => ({ name: x.name, lines: x.lines })) };
+}
+const centre = r => [r.reduce((t, p) => t + p[0], 0) / r.length, r.reduce((t, p) => t + p[1], 0) / r.length];
+// The same property drawn slightly differently by the municipality.
+const isOnMap = (ring, id, have) => have.parcels.some(p => Math.abs(p.ring[0][0] - ring[0][0]) < 0.00002 && Math.abs(p.ring[0][1] - ring[0][1]) < 0.00002 && ringId(p.ring).slice(0, 5) === id.slice(0, 5));
 const inside = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
-module.exports = { findStreet, baseName };
+module.exports = { findStreet, findArea, baseName };

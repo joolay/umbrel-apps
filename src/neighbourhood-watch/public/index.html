@@ -39,7 +39,8 @@
   <div class="card banner" id="banner" hidden><span id="bannertext"></span> <button class="btn small primary" id="godetails" type="button" hidden>Open My details</button> <button class="btn small danger" id="appeal" type="button" hidden>Report abuse to the master</button></div>
   <section id="v-home" hidden>
     <form class="card" id="homeform">
-      <h2>Where do you live?</h2><p class="muted">Register your home to use the app.</p>
+      <h2>Where do you live?</h2><p class="muted">Register your home and phone number to use the app.</p>
+      <label>Phone<input id="hphone" type="tel" autocomplete="tel" required></label>
       <div id="haddr"></div>
       <label>Dwelling type<select id="hkind" required><option value="">Choose</option><option value="house">House</option><option value="business">Business</option><option value="apartment">Apartment</option><option value="outhouse">Outhouse</option></select></label>
       <label>Resident type<select id="htenure" required><option value="">Choose</option><option value="owner">Owner</option><option value="tenant">Tenant</option></select></label>
@@ -50,8 +51,10 @@
   </section>
   <section id="v-map" hidden>
     <div class="card previewbar" id="previewbar" hidden><span id="previewtext"></span><span class="row"><button class="btn small" id="streetcancel">Cancel</button><button class="btn small primary" id="streetadd">Add to map</button></span></div>
+    <div class="card previewbar" id="areabar" hidden><span id="areatext"></span><span class="row"><button class="btn small" id="areacancel">Cancel</button><button class="btn small primary" id="areafind">Find properties</button></span></div>
     <div class="mapbox card">
       <svg id="map" aria-label="Property map" role="img"></svg>
+      <div id="areabox" hidden></div>
       <div class="tools"><button class="btn small" id="satbtn" aria-pressed="false">Satellite</button><button class="btn small" id="nbtn" aria-label="North up" title="North up"><span id="north">⬆</span> N</button><button class="btn small" id="rl" aria-label="Rotate left" title="Rotate left">⟲</button><button class="btn small" id="rr" aria-label="Rotate right" title="Rotate right">⟳</button></div>
       <label class="reach card" id="reach"><span>Neighbours within <b id="rval">80</b> m can see me</span><input type="range" id="radius" min="10" max="500" step="10" value="80"></label>
       <small id="credit"></small>
@@ -70,11 +73,13 @@
     <div class="card"><h2>Reports</h2><div id="reports"></div></div>
     <div class="card"><h2>Add a street</h2><p class="muted">Fetches properties from eThekwini Municipality. You see them on the map before adding.</p>
       <form class="row" id="streetform"><input id="streetname" placeholder="e.g. Vernon Road" required><button class="btn primary" id="streetfind">Find</button></form>
+      <p class="muted">Or take in every street at once:</p>
+      <button type="button" class="btn" id="areapick">Choose an area on the map</button>
       <p class="err" id="serr" role="alert"></p><div id="streets"></div></div>
     <div class="card"><h2>Accounts</h2><p class="muted" id="scope"></p><div id="users"></div></div>
     <div class="card" id="blockcard" hidden><h2>Blocklist</h2><p class="muted">These email addresses cannot register. They can still contact you to report abuse.</p><div id="blocklist"></div></div>
     <form class="card" id="party" hidden><h2>Privacy notice details</h2><p class="muted">Changing any of these asks everyone to agree again.</p>
-      <label>Your name<input id="pname" required></label><label>Contact<input id="pcontact" required></label><label>Address<input id="paddress" required></label>
+      <label>Your name<input id="pname" required></label><label>Contact email<input id="pcontact" type="email" required></label>
       <p class="err" id="perr" role="alert"></p><button class="btn primary">Save</button></form>
   </section>
   <section id="v-set" hidden>
@@ -87,7 +92,7 @@
       <label>Resident since<input type="date" id="msince" required></label>
       <label>Until<select id="mnow"><option value="">I still live here</option><option value="date">A date I left</option></select></label>
       <input type="date" id="muntil" aria-label="Date I left" hidden>
-      <label>Phone (optional)<input id="mphone" type="tel" autocomplete="tel"></label>
+      <label>Phone<input id="mphone" type="tel" autocomplete="tel" required></label>
       <p class="muted">Email: <span id="memail"></span></p>
       <p class="muted">Changing your name or property means a neighbour has to verify you again.</p>
       <p class="err" id="merr" role="alert"></p>

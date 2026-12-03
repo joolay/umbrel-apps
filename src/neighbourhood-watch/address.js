@@ -5,7 +5,7 @@
 const R = require("./rules");
 // NOMINATIM_URL="" switches the OpenStreetMap search off without a new release.
 const OSM = process.env.NOMINATIM_URL === undefined ? "https://nominatim.openstreetmap.org/search" : process.env.NOMINATIM_URL;
-const AGENT = "NeighbourhoodWatch/1.0 (+https://github.com/joolay/umbrel-apps)";
+const AGENT = "NeighbourhoodWatch/1.2 (+https://github.com/joolay/umbrel-apps)";
 const NEAR = 25;     // metres from a property that a found point may fall and still mean it
 const REACH = 60;    // a phone's position is rougher: offer what is this close
 const GAP = 1100;    // milliseconds between OpenStreetMap requests
