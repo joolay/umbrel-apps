@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.11.31"
+version: "0.11.32"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "The app now opens on the calendar: the week view on desktop and tablet, the day view on a phone. The back button shows on every tab, including Patients, and returns to the tab you came from. The WhatsApp online dot now matches the one on the eMD icon, in the top right corner. The Clear buttons (Recent Patients and the search dock) are removed. On a computer the dock icons now grow into a pill that shows their name when you point at them; the rest of the dock stays the same size. On desktop the calendar day view is now as narrow as the other tabs. Calendar appointment cells and their icons enlarge a bit more when you point at them. The account number no longer shows in patient lists or the Visit queue."
+releaseNotes: "Phone held upright: the calendar now starts clear of the side docks, and the day view uses larger text. The day still fits the screen; short bookings show only the lines that fit."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
