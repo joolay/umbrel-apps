@@ -174,3 +174,25 @@ html .cal-day-view .cal-time,html .cal-day-view .cal-time-label-column{font-size
 html .cal-day-view .cal-event{padding-top:calc(3px / var(--bdsz,1))!important;padding-bottom:0!important}
 html .cal-day-view .bds-phone,html .cal-day-view .bds-note,html .cal-day-view .bds-ma{margin-top:0!important}
 }
+
+/* Event detail and the other pop-ups: one frosted sheet (eMD's own white / grey blocks inside it are cleared), fields as glass wells */
+html .modal-content>*,html .modal-content .modal-body *:not(input):not(textarea):not(select):not(button):not(.btn):not(a):not(i):not(span):not(label):not(.dropdown-menu):not(.dropdown-menu *){background-color:transparent!important}
+html .modal-content .modal-body input:not([type=checkbox]):not([type=radio]),html .modal-content .modal-body textarea,html .modal-content .modal-body select{border-radius:var(--r-sm,12px)!important;color:var(--text,#1b2233)!important;box-shadow:inset 0 1px 2px rgba(31,42,68,.08)!important}
+/* phone: the pop-up is drawn at real screen size (the page zoom is undone), so text, tick boxes and spacing are all readable */
+@media (max-width:700px) and (orientation:portrait){
+html .modal-dialog{zoom:calc(1 / var(--bdsz,1));width:auto!important;max-width:none!important;margin:8px 6px!important}
+html .modal-content .modal-header{padding:12px 14px!important}
+html .modal-content .modal-title,html .modal-content .modal-header h4,html .modal-content .modal-header h5{font-size:19px!important}
+html .modal-content .close{font-size:28px!important;padding:4px 8px!important;margin:-4px -4px -4px auto!important}
+html .modal-content .modal-body{padding:12px!important;font-size:15px}
+html .modal-content .modal-body *{box-sizing:border-box;max-width:100%}
+html .modal-content .modal-body .row{margin-left:-4px!important;margin-right:-4px!important}
+html .modal-content .modal-body .row>[class*=col]{padding-left:4px!important;padding-right:4px!important;min-width:0}
+html .modal-content .modal-body input:not([type=checkbox]):not([type=radio]),html .modal-content .modal-body select{width:100%;min-height:44px;height:44px!important;margin:0 0 8px!important;padding:8px 12px!important;font-size:16px!important}
+html .modal-content .modal-body .row input:not([type=checkbox]):not([type=radio]){text-align:center;padding:8px 4px!important;font-size:15px!important}
+html .modal-content .modal-body textarea{width:100%;min-height:72px;margin:0 0 10px!important;padding:10px 12px!important;font-size:16px!important}
+html .modal-content .modal-body label{font-size:15px!important;line-height:1.5!important;color:var(--text,#1b2233)!important}
+html .modal-content .modal-body .form-check{margin:0 0 8px!important;min-height:28px}
+html .modal-content .modal-footer{padding:10px 12px!important;gap:8px}
+html .modal-content .modal-footer .btn,html .modal-content .modal-body .btn:not(.btn-floating){font-size:14px!important;padding:11px 18px!important;margin:4px 0!important}
+}
