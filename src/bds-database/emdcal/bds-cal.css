@@ -167,10 +167,10 @@ html[data-hk] .cal-week-view,html[data-hk] .cal-day-view,html[data-hk] .cal-week
 /* phone held upright, day view: readable text (real screen sizes, whatever the page zoom); the day still fits the screen */
 @media (max-width:700px) and (orientation:portrait){
 html body{padding-left:2px!important;padding-right:6px!important}
-html .cal-day-view .cal-event,html .cal-day-view .cal-event mwl-calendar-event-title,html .cal-day-view .cal-event mwl-calendar-event-title *{font-size:calc(15px / var(--bdsz,1))!important;line-height:1.2!important}
-html .cal-day-view .bds-phone,html .cal-day-view .bds-note{font-size:calc(13px / var(--bdsz,1))!important;line-height:1.2!important;opacity:.95}
-html .cal-day-view .bds-ma{font-size:calc(12px / var(--bdsz,1))!important;line-height:1.2!important}
-html .cal-day-view .cal-time,html .cal-day-view .cal-time-label-column{font-size:calc(13px / var(--bdsz,1))!important}
+html .cal-day-view .cal-event,html .cal-day-view .cal-event mwl-calendar-event-title,html .cal-day-view .cal-event mwl-calendar-event-title *{font-size:calc(13.5px / var(--bdsz,1))!important;line-height:1.2!important}
+html .cal-day-view .bds-phone,html .cal-day-view .bds-note{font-size:calc(12px / var(--bdsz,1))!important;line-height:1.2!important;opacity:.95}
+html .cal-day-view .bds-ma{font-size:calc(11px / var(--bdsz,1))!important;line-height:1.2!important}
+html .cal-day-view .cal-time,html .cal-day-view .cal-time-label-column{font-size:calc(11px / var(--bdsz,1))!important;white-space:nowrap!important}
 html .cal-day-view .cal-event{padding-top:calc(3px / var(--bdsz,1))!important;padding-bottom:0!important}
 html .cal-day-view .bds-phone,html .cal-day-view .bds-note,html .cal-day-view .bds-ma{margin-top:0!important}
 }

@@ -1108,14 +1108,14 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     /* docks locked to an edge that would have to shrink too far: the extra (third) dock moves to the opposite edge */
     var vd0 = document.getElementById("vdock"), td0 = document.getElementById("tdock"), pos0 = dockPos();
     if (!sc && td0 && !td0.hidden && !document.body.classList.contains("lp-tools")) {
-      var same = ds.filter(function (d) { return d.classList.contains("right") === (pos0 === "right"); }), top1 = vd0 && !vd0.hidden ? (parseFloat(getComputedStyle(vd0).top) || 64) : 64;
+      var same = ds.filter(function (d) { return d.classList.contains("right") === (pos0 === "right"); }), top1 = vd0 && !vd0.hidden ? (parseFloat(getComputedStyle(vd0).top) || dockTop()) : dockTop();
       var need = same.reduce(function (a, d) { return a + d.offsetHeight; }, 0) + 12 * (same.length - 1);
       if (same.length > 1 && (window.innerHeight - top1 - 8) / need < 0.8) { td0.classList.toggle("right", pos0 !== "right"); document.body.classList.add("dk-opp"); }
     }
     var plan = [];   /* first work out each edge's docks, then give every dock the SAME scale (the smallest that fits), so the left and right docks are one size */
     [false, true].forEach(function (rt) {
       var g = ds.filter(function (d) { return d.classList.contains("right") === rt; }); if (!g.length) return;
-      var vd = document.getElementById("vdock"), top0 = g.indexOf(vd) >= 0 ? (parseFloat(getComputedStyle(vd).top) || 64) : (g[0].id === "tdock" && document.body.classList.contains("lp-tools") ? 72 + satop() : 64);
+      var vd = document.getElementById("vdock"), top0 = g.indexOf(vd) >= 0 ? (parseFloat(getComputedStyle(vd).top) || dockTop()) : (g[0].id === "tdock" && document.body.classList.contains("lp-tools") ? 72 + satop() : dockTop());
       var hs = g.map(function (d) { return d.offsetHeight; }), tot = hs.reduce(function (a, b) { return a + b; }, 0) + 12 * (g.length - 1), s;
       if (sc) {   // no shrinking: a dock that does not fit keeps its button size and scrolls
         s = us; var availU = (window.innerHeight - top0 - 8) / s - 12 * (g.length - 1), sumH = hs.reduce(function (a, b) { return a + b; }, 0);
@@ -1203,8 +1203,9 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (lpt && pos !== "bottom") { var sa = satop(); td.style.top = (72 + sa) + "px"; td.style.maxHeight = Math.max(80, window.innerHeight - 80 - sa) + "px"; td.className = "vdock sdock tdock" + (pos === "left" ? " right" : ""); return; }
     if (pos === "bottom") return;
     var prev = !sd.hidden ? sd : (!vd.hidden ? vd : null);
-    var tp = prev ? Math.round(prev.getBoundingClientRect().bottom + 12) : 64; td.style.top = tp + "px"; td.style.maxHeight = Math.max(80, window.innerHeight - tp - 8) + "px";
+    var tp = prev ? Math.round(prev.getBoundingClientRect().bottom + 12) : dockTop(); td.style.top = tp + "px"; td.style.maxHeight = Math.max(80, window.innerHeight - tp - 8) + "px";
   }
+  function dockTop() { var h = document.querySelector("header"), b = h ? Math.round(h.getBoundingClientRect().bottom) : 0; return b > 0 ? b + 8 : 64 + satop(); }   // just under the top bar, which is taller where the phone has a status bar or notch
   function applySDock0() {
     var sd = $("#sdock"), vd = $("#vdock"), it = sdockItems(), pos = dockPos(), main = !vd.hidden;
     sd.hidden = !it.length; $("#docks").classList.toggle("bottom", pos === "bottom"); vd.style.maxHeight = sd.style.maxHeight = "";
@@ -1213,7 +1214,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     sd.innerHTML = it.map(function (x) { return '<button type="button" data-act="' + x.act + '" data-' + x.key + '="' + x.v + '" aria-label="' + x.label + '" title="' + x.label + '" aria-pressed="' + x.on + '">' + (x.act === "cmode" && x.v === "day" ? dayIcon() : x.act === "cmode" && x.v === "week" ? dayIcon("W") : x.act === "cmode" && x.v === "month" ? dayIcon("M") : ICONS[x.ic || x.v]) + "</button>"; }).join("");
     sd.style.top = sd.style.bottom = ""; vd.style.maxHeight = sd.style.maxHeight = "";
     if (pos === "bottom") return;
-    var nv = vd.querySelectorAll("button:not([hidden])").length, ns = it.length, B = window.innerWidth >= 1024 ? 54 : window.innerWidth > 600 ? 44 : 46, nat = function (n) { return n * B + (n - 1) * (B > 46 ? 8 : 6) + (B > 46 ? 20 : 16); }, top0 = 64, avail = window.innerHeight - top0 - 8 - (main ? 8 : 0);
+    var nv = vd.querySelectorAll("button:not([hidden])").length, ns = it.length, B = window.innerWidth >= 1024 ? 54 : window.innerWidth > 600 ? 44 : 46, nat = function (n) { return n * B + (n - 1) * (B > 46 ? 8 : 6) + (B > 46 ? 20 : 16); }, top0 = dockTop(), avail = window.innerHeight - top0 - 8 - (main ? 8 : 0);
     if (main && nat(nv) + nat(ns) > avail) { vd.style.maxHeight = Math.floor(avail * nv / (nv + ns)) + "px"; sd.style.maxHeight = Math.floor(avail * ns / (nv + ns)) + "px"; }
     else if (!main && nat(ns) > avail) sd.style.maxHeight = avail + "px";
     var r = main ? vd.getBoundingClientRect() : null;
