@@ -152,3 +152,13 @@ html[data-hk] .cal-week-view,html[data-hk] .cal-day-view,html[data-hk] .cal-week
 .cal-week-view .cal-day-headers .cal-header,.cal-week-view .cal-day-headers .cal-header b,.cal-week-view .cal-day-headers .cal-header span,.cal-day-view .cal-day-headers .cal-header{font-size:14px!important}
 .cal-week-view .cal-time-label-column,.cal-day-view .cal-time-label-column{font-size:13px!important}
 }
+/* mouse over an appointment: the cell grows and lifts, and its quick icons (Present, Cancelled, Not kept) get bigger and easier to hit */
+@media (hover:hover){
+.cal-week-view .cal-event,.cal-day-view .cal-event{transition:transform .15s ease,box-shadow .15s ease}
+.cal-week-view .cal-event:hover,.cal-day-view .cal-event:hover{z-index:30!important;transform:scale(1.08);transform-origin:50% 50%;clip-path:none!important;box-shadow:0 12px 30px rgba(31,42,68,.34)!important}
+.cal-week-view .cal-event:hover .bds-qa,.cal-day-view .cal-event:hover .bds-qa{bottom:-19px;gap:7px}
+.cal-week-view .cal-event:hover .bds-q,.cal-day-view .cal-event:hover .bds-q{width:38px;height:38px}
+.cal-week-view .cal-event:hover .bds-q svg,.cal-day-view .cal-event:hover .bds-q svg{width:23px;height:23px}
+.bds-q:hover{transform:scale(1.18)}
+}
+

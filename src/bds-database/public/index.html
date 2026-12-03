@@ -37,7 +37,7 @@ body.cal-combo .wrap{max-width:1640px}body.cal-emb .wrap{max-width:none;padding-
 .mm u{position:absolute;right:2px;bottom:0;font-size:.58rem;text-decoration:none;color:var(--accent);font-weight:700}.mm.sel u{color:var(--accent-t)}
 .rl{list-style:none;margin:0;padding:0;display:grid;gap:4px}.ev2,.wr{display:flex;gap:8px;align-items:center;width:100%;border:1px solid var(--glass-line);border-radius:10px;background:none;color:var(--text);font:inherit;font-size:.82rem;padding:5px 8px;cursor:pointer;text-align:left}.ev2 span{color:var(--muted);font-variant-numeric:tabular-nums}.ev2 b,.wr b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wr{justify-content:space-between}.wr b{color:var(--muted);font-weight:500}.wr.sel{border-color:var(--accent)}.wr.today span{color:var(--accent);font-weight:700}
 .qt{display:flex;align-items:center;gap:8px;padding:6px 8px;flex-wrap:wrap}.qopen{flex:1 1 240px;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:4px}.qopen .sp{flex:1;min-width:0;display:grid}.qopen small{color:var(--muted)}.qact{display:flex;gap:6px;flex-wrap:wrap}.vdock button.due{position:relative}.vdock button.due::before{content:"";position:absolute;top:5px;right:5px;width:11px;height:11px;border-radius:50%;background:#e5383b;border:2px solid var(--glass-strong,#fff);box-sizing:border-box;z-index:1}.qact .btn{padding:6px 12px;font-size:.82rem}
-.vh{list-style:none;margin:0;padding:0;display:grid;gap:4px}.vh li{display:flex;justify-content:space-between;gap:8px;border:1px solid var(--glass-line);border-radius:10px;padding:5px 10px;font-size:.85rem}.vh span{color:var(--muted)}
+.vh{list-style:none;margin:0;padding:0;display:grid;gap:4px}.vh li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;border:1px solid var(--glass-line);border-radius:10px;padding:5px 10px;font-size:.85rem}.vh span{color:var(--muted)}.vh .vn{flex-basis:100%;color:var(--text);opacity:.85;font-size:.8rem;line-height:1.4}
 .set{max-width:640px;margin:0 auto}
 .set h2{margin:0 0 4px;font-size:1.05rem}
 .set label{display:grid;gap:4px;font-size:.85rem;color:var(--muted);margin:10px 0}
@@ -116,6 +116,11 @@ body.lp-tools.dp-left .lpwrap{right:68px}body.lp-tools.dp-right .lpwrap{left:68p
 @media(max-width:600px){.vdock button{width:46px;height:46px;flex-basis:46px}.vdock:not(.bottom) button svg{height:min(28px,62%)}body.dp-left .wrap{padding-left:66px}body.dp-right .wrap{padding-right:66px}}
 @media(min-width:1024px){.vdock{gap:8px;padding:10px 8px}.vdock button{width:54px;height:54px;flex-basis:54px;border-radius:14px}.vdock:not(.bottom) button svg{height:min(30px,58%)}body.dp-left .wrap{padding-left:84px}body.dp-right .wrap{padding-right:84px}body.dp-bottom .wrap{padding-bottom:120px}#docks.bottom .vdock button{max-width:54px;flex-basis:54px}#docks.bottom .vdock button svg{max-width:30px}#docks.bottom{gap:16px}}
 /* Desktop with a mouse: hovering (or tabbing to) a dock icon reveals ITS name beside it; the dock itself never changes size */
+/* icon labels: a floating label opens beside the icon on hover (any screen width with a mouse), so it also works when a dock scrolls, is scaled, or sits on the right */
+.vdock button::after{display:none!important}
+.dklbl{position:fixed;z-index:80;display:flex;align-items:center;padding:0 18px;font-size:.95rem;font-weight:600;white-space:nowrap;color:var(--text);background:var(--solid,#fff);border:1px solid var(--glass-line);border-radius:14px;box-shadow:var(--shadow,0 6px 20px rgba(0,0,0,.18));opacity:0;transform:translateX(-6px);pointer-events:none;transition:opacity .15s ease,transform .15s ease}.dklbl.r{transform:translateX(6px)}.dklbl.on{opacity:1;transform:none}
+/* icons jiggle while the dock is in edit mode (the icon itself, so it also works while an icon is being dragged) */
+.vdock.edit button svg{animation:jigs .15s ease-in-out infinite alternate;transform-origin:50% 50%}.vdock.edit button:nth-child(2n) svg{animation-duration:.18s;animation-delay:-.06s}.vdock.edit button:nth-child(3n) svg{animation-duration:.13s;animation-delay:-.1s}.vdock.edit button.drag svg{animation:none}@keyframes jigs{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}@media(prefers-reduced-motion:reduce){.vdock.edit button svg{animation-duration:.5s}}
 @media(min-width:1024px) and (hover:hover){
 .vdock button{position:relative;overflow:visible;white-space:nowrap}
 .vdock button::after{content:attr(aria-label);position:absolute;left:100%;top:-1px;bottom:-1px;margin-left:-14px;padding:0 18px 0 24px;display:flex;align-items:center;font-size:.92rem;font-weight:600;color:var(--text);background:var(--solid);border:1px solid var(--glass-line);border-left:0;border-radius:0 14px 14px 0;box-shadow:var(--shadow);opacity:0;transform:translateX(-8px);pointer-events:none;transition:opacity .15s ease,transform .15s ease;z-index:-1}
@@ -371,17 +376,12 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   function qTick() { if (S.me && can("queue") && !document.hidden && S.view !== "queue") fetchQueue(); }
   setTimeout(qTick, 3000); setTimeout(function () { if (!(S.q2 && S.q2.rows)) qTick(); }, 12000); setInterval(qTick, 300000);
   var qKey = function (r) { return r.visit || (r.unid + r.date.replace(/-/g, "") + r.time.replace(":", "")); },
-    qMissed = function (r) {   // eMD word for it, or the appointment time has passed and the status still says nobody came
-      var st = String(r.status || "");
-      if (/not kept|miss|no.?show|dna|did not|cancel|absent|fail|declin/i.test(st)) return true;
-      var t = new Date(r.date + "T" + r.time + ":00");
-      return !!st && !isNaN(t) && t < new Date() && !/arriv|seat|chair|treat|done|complet|bill|claim|attend|check|paid|visit|progress|surg|wait|met|kept/i.test(st);
-    },
+    qMissed = function (r) { return /not kept|miss|no.?show|dna|did not|cancel|absent|declin/i.test(String(r.status || "")); },      // only what eMD says: its status (Not Kept sets it in eMD)
     qHide = function () { return !((S.me && S.me.prefs) && S.me.prefs.qMissed === "0"); },      // hiding missed appointments is on unless switched off in Settings
-    qDis = function () { return ((S.me && S.me.prefs && S.me.prefs.qDismiss) || "").split(",").filter(Boolean); };
+    qDis = function () { return []; };      // there is no separate Missed button any more: eMD's status decides
   function qSave(o) { S.me.prefs = Object.assign({}, S.me.prefs, o); renderQueue(); qDot(); api("api/prefs", "PUT", o).then(function (j) { S.me.prefs = j.prefs; qDot(); }).catch(fail); }
   function renderQueue() {
-    var q = S.q2 || { rows: null, err: "", at: 0 }, pf = (S.me && S.me.prefs) || {}, ign = qHide(), dis = qDis(), h = '<div class="row calbar"><b>Visit queue</b><span class="row">' + (dis.length ? '<button class="btn" data-act="qshowdis" aria-pressed="' + !!S.qShowDis + '">Marked missed ' + dis.length + "</button>" : "") + '</span></div>';
+    var q = S.q2 || { rows: null, err: "", at: 0 }, pf = (S.me && S.me.prefs) || {}, ign = qHide(), dis = qDis(), h = '<div class="row calbar"><b>Visit queue</b><span class="row">' + ("") + '</span></div>';
     if (q.err) h += '<p class="empty">' + esc(q.err) + "</p>"; else if (!q.rows) h += '<p class="empty">Loading the visit queue from eMD…</p>';
     else if (!q.rows.length) h += '<p class="empty">Nobody is in the visit queue.</p>';
     else {
@@ -389,8 +389,8 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
       var by = {}, order = []; rows.forEach(function (r) { var k = r.doctor || "Doctor"; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(r); });
       if (!rows.length) h += '<p class="empty">' + (S.qShowDis ? "Nothing marked missed." : "Nothing left in the queue.") + "</p>";
       order.forEach(function (k) { h += "<h3 style=\"margin:14px 0 6px\">" + esc(k) + ' <small class="hint">' + by[k].length + "</small></h3><ul class=\"list\">" + by[k].sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).map(function (r) { var key = qKey(r);
-        return '<li class="qt card"><button type="button" class="qopen" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + "</b><small>" + esc([dayLabel(r.date) + " " + r.time, r.plan, r.member && "No " + r.member, r.acc].filter(Boolean).join(" · ")) + "</small></span>" + (r.role && !/main/i.test(r.role) ? '<span class="chip">' + esc(r.role) + "</span>" : "") + (r.status ? '<span class="chip">' + esc(r.status) + "</span>" : "") + (qMissed(r) ? '<span class="chip warn">Missed</span>' : "") + '</button><span class="qact">' + ["Visit", "Claim", "Payment"].map(function (w) { return '<button type="button" class="btn" data-act="qsoon" data-w="' + w + '" data-k="' + key + '" title="Coming soon">' + w + "</button>"; }).join("") + "</span></li>"; }).join("") + "</ul>"; });
-      h += '<p class="hint">Updated ' + new Date(q.at).toTimeString().slice(0, 5) + ". The same list as eMD's Visit Queue." + (hidM ? " " + hidM + " missed hidden." : "") + (hidD ? " " + hidD + " marked missed hidden." : "") + " The buttons on each card are coming soon.</p>"; }
+        return '<li class="qt card"><button type="button" class="qopen" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + "</b><small>" + esc([dayLabel(r.date) + " " + r.time, r.plan, r.member && "No " + r.member, r.acc].filter(Boolean).join(" · ")) + "</small></span>" + (r.role && !/main/i.test(r.role) ? '<span class="chip">' + esc(r.role) + "</span>" : "") + (r.status ? '<span class="chip">' + esc(r.status) + "</span>" : "") + '</button><span class="qact">' + ["Visit", "Claim", "Payment"].map(function (w) { return '<button type="button" class="btn" data-act="qsoon" data-w="' + w + '" data-k="' + key + '" title="Coming soon">' + w + "</button>"; }).join("") + "</span></li>"; }).join("") + "</ul>"; });
+      h += '<p class="hint">Updated ' + new Date(q.at).toTimeString().slice(0, 5) + ". The same list as eMD's Visit Queue." + (hidM ? " " + hidM + " not kept hidden." : "") + " The buttons on each card are coming soon.</p>"; }
     $("#main").innerHTML = h;
   }
   /* ---------- eMD's own calendar inside the Calendar tab (served through BDS, see calproxy.js) ---------- */
@@ -990,8 +990,8 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     }
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Calendar</h2><p class="hint">Your own calendar settings. The calendar itself comes from eMD.</p><form id="calprefs"><label class="chk"><input type="checkbox" name="showSun"' + (pf.showSun === "1" ? " checked" : "") + '> Show Sundays in the week and month view</label><label class="chk"><input type="checkbox" name="calExtra"'+(pf.calExtra === "1" ? " checked" : "")+'> Show Walk-in list, Theatre list and Bulk reschedule in a dock beside the calendar (hidden normally)</label><p class="hint" style="margin:10px 0 2px">Appointment window: show these (hidden normally)</p><label class="chk"><input type="checkbox" name="cs_nkb"' + (calShowList().indexOf("nkb") >= 0 ? " checked" : "") + '> Not kept (Billed) button</label><label class="chk"><input type="checkbox" name="cs_complaint"' + (calShowList().indexOf("complaint") >= 0 ? " checked" : "") + '> Primary complaint</label><label class="chk"><input type="checkbox" name="cs_proc"' + (calShowList().indexOf("proc") >= 0 ? " checked" : "") + '> Procedure</label><label class="chk"><input type="checkbox" name="cs_auth"' + (calShowList().indexOf("auth") >= 0 ? " checked" : "") + '> Auth number</label><label class="chk"><input type="checkbox" name="cs_loc"' + (calShowList().indexOf("loc") >= 0 ? " checked" : "") + '> Location</label><label class="chk"><input type="checkbox" name="cs_emr"' + (calShowList().indexOf("emr") >= 0 ? " checked" : "") + '> eMR button</label><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="calprefsreset">Back to normal</button></div></form></div>';
     var da = dentAges(); h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Odontogram</h2><p class="hint">The chart picks the type of teeth from the patient\'s age. You can still switch it by hand on a patient.</p><form id="dentprefs"><div class="row"><label>Primary teeth up to age<input type="number" name="pri" min="1" max="20" step="1" value="' + da.pri + '"></label><label>Mixed teeth up to age<input type="number" name="mix" min="1" max="30" step="1" value="' + da.mix + '"></label></div><p class="hint">Older than that: permanent (adult) teeth. At the moment: primary up to ' + da.pri + ', mixed ' + (da.pri + 1) + ' to ' + da.mix + ', permanent from ' + (da.mix + 1) + '.</p><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="dentprefsreset">Back to normal</button></div></form></div>';
-    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Visit queue</h2><p class="hint">Your own Visit queue settings.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-act="qmissed"' + (qHide() ? " checked" : "") + ' style="width:auto;flex:none"> Hide appointments marked missed (eMD status or the Missed button)</label></div>';
-    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Menu dock</h2><p class="hint">The Patients, Visit queue and Calendar icons sit on the left. To change their order, hold an icon until it wiggles, then drag; tap anywhere else to finish. The views of the open patient or calendar (clinical notes, odontogram, Day, Week...) sit in a second dock under it. On a computer the quick marking buttons of the odontogram sit in a dock on the right.</p><div class="row"><label>Dock size<select data-dk="dockSize">' + [["80", "Small"], ["90", "Smaller"], ["100", "Normal"], ["115", "Larger"], ["130", "Large"], ["150", "Extra large"]].map(function (o) { return '<option value="' + o[0] + '"' + (String(Math.round(dkSize() * 100)) === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + '</select></label></div><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockScroll"' + (dkScroll() ? " checked" : "") + ' style="width:auto;flex:none"> Do not shrink the docks when the screen is short or narrow: keep the icons their size and scroll the dock instead</label><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockLocal"' + (dkLocal() ? " checked" : "") + ' style="width:auto;flex:none"> Keep dock size and scrolling on this device only (otherwise they follow your account on every device)</label><div class="row">' + '<button class="btn" data-act="dockreset">Reset order</button></div></div>';
+    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Visit queue</h2><p class="hint">Your own Visit queue settings.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-act="qmissed"' + (qHide() ? " checked" : "") + ' style="width:auto;flex:none"> Hide appointments marked Not Kept (or cancelled) in eMD</label></div>';
+    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Menu dock</h2><p class="hint">The Patients, Visit queue and Calendar icons sit on the left. To change their order, hold an icon until it wiggles, then drag; tap anywhere else to finish. The views of the open patient or calendar (clinical notes, odontogram, Day, Week...) sit in a second dock under it. On a computer the quick marking buttons of the odontogram sit in a dock on the right.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockScroll"' + (dkScroll() ? " checked" : "") + ' style="width:auto;flex:none"> Do not shrink the docks when the screen is short or narrow: keep the icons their size and scroll the dock instead</label><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockLocal"' + (dkLocal() ? " checked" : "") + ' style="width:auto;flex:none"> Keep the dock scrolling choice on this device only (otherwise it follows your account on every device)</label><div class="row">' + '<button class="btn" data-act="dockreset">Reset order</button></div></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Version history</h2><div id="verbox"><p class="hint">Loading…</p></div></div>';
     h += '<div class="card" style="padding:14px"><h2>Account</h2><p class="hint">Signed in as ' + esc(S.me.name || S.me.email) + " (" + esc(ROLE[S.me.role] || "") + ').</p><div class="row"><button class="btn" data-act="qa">Quick Access (PIN or pattern)</button><button class="btn" data-act="pwchange">Change password</button><button class="btn" data-act="out">Sign out</button></div></div></div>';
     $("#main").innerHTML = h;
@@ -1005,7 +1005,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     fetch("api/version", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       var d = function (ms) { var x = new Date(ms); return z2(x.getDate()) + "/" + z2(x.getMonth() + 1) + "/" + x.getFullYear(); }, h = '<p><b>v' + esc(j.version) + "</b> is running here, installed " + d(j.since) + ".</p>";
       h += j.latest && j.latest !== j.version ? '<p class="hint">v' + esc(j.latest) + " is available. Update it in umbrelOS or App Updater.</p>" : '<p class="hint">This is the newest version.</p>';
-      var hs = (j.history || []).slice().reverse(); if (hs.length > 1) h += '<h3 style="margin:12px 0 4px">Installed versions</h3><ul class="vh">' + hs.map(function (x) { return "<li><b>v" + esc(x.version) + "</b><span>" + d(x.since) + "</span></li>"; }).join("") + "</ul>";
+      var hs = (j.history || []).slice().reverse(); if (hs.length > 1) h += '<h3 style="margin:12px 0 4px">Last 10 versions</h3><ul class="vh">' + hs.slice(0, 10).map(function (x) { return "<li><b>v" + esc(x.version) + "</b><span>" + d(x.since) + "</span>" + (x.notes ? '<span class="vn">' + esc(x.notes) + "</span>" : "") + "</li>"; }).join("") + "</ul>";
       var ns = String(j.notes || "").split(/\s+Before:\s+/).filter(Boolean); if (ns.length) h += '<h3 style="margin:12px 0 4px">What changed' + (j.latest ? " (up to v" + esc(j.latest) + ")" : "") + "</h3>" + ns.map(function (n) { return '<p class="hint" style="margin:6px 0">' + esc(n) + "</p>"; }).join("");
       box.innerHTML = h;
     }).catch(function () { box.innerHTML = '<p class="hint">Could not read the version.</p>'; });
@@ -1074,7 +1074,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   /* dock size and scrolling: on the account by default (every device); "this device only" keeps them in this browser instead */
   function dkLocal() { try { return JSON.parse(localStorage.getItem("bdsDockLocal") || "null"); } catch (x) { return null; } }
   function dkVal(k) { var l = dkLocal(); return l ? l[k] : ((S.me && S.me.prefs) || {})[k]; }
-  function dkSize() { var v = +dkVal("dockSize"); return v >= 70 && v <= 150 ? v / 100 : 1; }
+  function dkSize() { return 1; }      // the dock size is no longer a setting: it is picked from the screen
   function dkScroll() { return dkVal("dockScroll") === "1"; }
   document.addEventListener("change", function (e) {
     var k = e.target && e.target.dataset && e.target.dataset.dk; if (!k || !S.me) return;
@@ -1128,6 +1128,23 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     });
   }
   function satop() { var q = document.createElement("div"); q.style.cssText = "position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none"; document.body.appendChild(q); var h = q.offsetHeight; q.remove(); return h; }   /* the notch / status bar height: the left dock already sits below it, the launchpad tools dock on the right did not */
+  /* hover label beside a dock icon */
+  (function () {
+    var lb = null, cur = null;
+    function hideL() { if (lb) lb.classList.remove("on"); cur = null; }
+    document.addEventListener("pointerover", function (e) {
+      if (e.pointerType !== "mouse") return; var b = e.target.closest && e.target.closest(".vdock button"); if (!b) return hideL();
+      var dk = b.closest(".vdock"); if (dk.classList.contains("edit") || b === cur) return; var t = b.getAttribute("aria-label"); if (!t) return; cur = b;
+      if (!lb) { lb = document.createElement("div"); lb.className = "dklbl"; lb.setAttribute("aria-hidden", "true"); document.body.appendChild(lb); }
+      lb.textContent = t; lb.classList.remove("on"); var r = b.getBoundingClientRect(), right = dk.classList.contains("right"), bottom = dk.classList.contains("bottom");
+      lb.style.top = lb.style.left = lb.style.right = lb.style.bottom = "auto"; lb.style.height = "";
+      if (bottom) { lb.style.bottom = (window.innerHeight - r.top + 10) + "px"; lb.style.height = "34px"; lb.style.left = Math.max(6, Math.min(window.innerWidth - 6 - 160, r.left + r.width / 2 - 60)) + "px"; }
+      else { lb.style.top = r.top + "px"; lb.style.height = r.height + "px"; if (right) { lb.style.right = (window.innerWidth - r.left + 8) + "px"; } else lb.style.left = (r.right + 8) + "px"; }
+      lb.classList.toggle("r", right); void lb.offsetWidth; lb.classList.add("on");
+    });
+    document.addEventListener("pointerout", function (e) { if (e.pointerType === "mouse" && cur && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".vdock button") === cur)) hideL(); });
+    document.addEventListener("pointerdown", hideL, true); document.addEventListener("scroll", hideL, true);
+  })();
   function applySDock() { applySDock0(); applyTDock(); dockScale(); }
   /* a popup from the third dock (doctor menu, Legend, Calendar settings) closes as soon as any other dock button is used */
   document.addEventListener("click", function (e) {
@@ -1240,17 +1257,6 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (a === "cnav") { try { document.getElementById("ecal").contentWindow.BDSCal.nav(t.dataset.n); } catch (e) {} return; }
     if (a === "cmode") { S.cal.mode = t.dataset.m; var ef = document.getElementById("ecal"); if (ef) { try { ef.contentWindow.BDSCal.view(S.cal.mode); } catch (e) {} return applySDock(); } return loadCal(); }
     if (a === "qmissed") return qSave({ qMissed: qHide() ? "0" : "1" });
-    if (a === "qmiss") {
-      var mr = (S.q2 && S.q2.rows || []).filter(function (x) { return qKey(x) === t.dataset.k; })[0]; if (!mr) return;
-      if (qMissed(mr)) return toast("Already marked missed in eMD.");
-      if (!can("calendar.edit")) return toast("You may not change appointments.");
-      open('<form method="dialog"><h2>Mark as missed in eMD?</h2><p>' + esc(mr.name) + " · " + esc(dayLabel(mr.date) + " " + mr.time) + '</p><p class="hint">This sets the appointment to Appointment Not Kept in eMD, the same as Missed in eMD\'s own calendar.</p><div class="dl-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Mark missed</button></div></form>', function () {
-        api("api/queue/missed", "POST", { unid: mr.unid, date: mr.date, time: mr.time }).then(function (j) { toast(j.already ? "Already marked missed in eMD." : "Marked missed in eMD."); return fetchQueue(); }).then(function () { renderQueue(); qDot(); }).catch(fail);
-      });
-      return;
-    }
-    if (a === "qshowdis") { S.qShowDis = !S.qShowDis; return renderQueue(); }
-    if (a === "qdismiss" || a === "qrestore") { var cur = qDis(), kk = t.dataset.k, live = (S.q2 && S.q2.rows || []).map(qKey); cur = cur.filter(function (x) { return x !== kk && live.indexOf(x) >= 0; }); if (a === "qdismiss") cur.push(kk); if (!cur.length) S.qShowDis = false; return qSave({ qDismiss: cur.join(",") }); }
     if (a === "qsoon") return toast(t.dataset.w + " is coming soon.");
     
     
