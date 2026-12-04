@@ -1,4 +1,4 @@
-// Neighbourhood Watch: a map of Windmill Road (Musgrave) and nearby streets, with neighbours who chose to share their details.
+// Neighbourly: a map of Windmill Road (Musgrave) and nearby streets, with neighbours who chose to share their details.
 // Accounts live only in this app. Neighbour details are decrypted for a viewer only when rules.js allows it.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
@@ -30,7 +30,7 @@ if (!db.users.length) setupCode();
 
 /* ---------- two worlds: the real one (db), and a demo copy that real neighbours never see ---------- */
 const demoOn = () => db.settings.demo !== false;   // on until the master switches it off
-const emptyDemo = () => ({ users: [], reports: [], invites: [], streets: [], blocklist: [], prefills: [] });
+const emptyDemo = () => ({ users: [], reports: [], invites: [], streets: [], blocklist: [], prefills: [], bars: [], outages: [] });
 const streetsOf = w => (w === db ? db.settings.streets : w.streets);
 const BOT = "demo.neighbour@watch.test", INVITE_TTL = 7 * 86400e3;
 
@@ -80,8 +80,8 @@ const addressOf = (pid, ctx) => (ctx.parcels.get(pid) || {}).address || (pid ? "
 
 function me(u, ctx) {
   const d = ctx.open(u);
-  return { id: u.id, name: d.name, email: d.email, phone: d.phone || "", pid: u.pid || "", kind: d.kind || "", tenure: d.tenure || "", since: d.since || "", until: d.until || "", status: u.status, admin: !!u.admin, master: !!u.master, street: ctx.street(u.pid), radius: R.radiusOf(u), shareAdmin: !!u.shareAdmin,
-    agreed: R.agreed(u, ctx.version), mustChange: !!u.mustChange, prefs: u.prefs || {} };
+  return { id: u.id, name: d.name, email: d.email, phone: d.phone || "", pid: u.pid || "", kind: d.kind || "", tenure: d.tenure || "", use: d.use || "", since: d.since || "", until: d.until || "", status: u.status, admin: !!u.admin, master: !!u.master, street: ctx.street(u.pid), radius: R.radiusOf(u), shareAdmin: !!u.shareAdmin,
+    agreed: R.agreed(u, ctx.version), mustChange: !!u.mustChange, movedOut: !!u.movedOut, prefs: u.prefs || {} };
 }
 // What the signed-in administrator may do to an account (the server checks the same list before acting).
 function powers(u, t, ctx) {
@@ -151,19 +151,47 @@ function holdIfListed(u, w, d) {
   u.hold = { ids: [...new Set([...(u.hold ? u.hold.ids : []), ...hits.ids])], fields: [...new Set([...(u.hold ? u.hold.fields : []), ...hits.fields])] };
   u.status = "pending"; u.verifiedBy = ""; u.admin = false;
 }
+/* ---------- owners and their household: remove from the house, or block from registering there again ---------- */
+const barsIn = w => (w === db ? db.bars || [] : (db.bars || []).concat(w.bars || []));
+const barred = (w, pid, key, phone, ctx) => barsIn(w).some(b => R.sameHouse(b.pid, pid, ctx) && (b.key === key || !!b.phoneKey && b.phoneKey === phoneMac(phone)));
+const NOT_HERE = () => fail(400, "You can't register at this address. For help contact " + db.settings.party.name + ": " + db.settings.party.contact + ".", "barred");
+// Off the address: the account stays, but needs a home (and a neighbour's confirmation) again.
+function moveOut(t, w) {
+  Object.assign(t, { pid: "", status: t.status === "suspended" ? "suspended" : "pending", verifiedBy: "", admin: false, armed: "", movedOut: true });
+  delete t.alert;
+  w.invites = w.invites.filter(i => i.by !== t.id);
+}
+function household(u, w, ctx, out) {
+  const owner = R.ownsHouse(u, u.pid, ctx);
+  if (owner) out.household = w.users.filter(t => R.mayEvict(u, t, ctx)).map(t => { const d = ctx.open(t); return { id: t.id, name: d.name, tenure: d.tenure, status: t.status }; });
+  const bars = (w.bars || []).filter(b => u.master || owner && R.sameHouse(b.pid, u.pid, ctx));
+  if (bars.length) out.houseBars = bars.map(b => ({ id: b.id, at: b.at, name: unseal(b.sealed).name, address: addressOf(b.pid, ctx) }));
+}
+
 /* ---------- armed response: a private number, released only on a report, which is logged and raises an alert ---------- */
 const ALERT_MS = 3600e3, LOG_MS = 90 * 86400e3;
 // A number counts while its owner still lives there, verified and having agreed to the current notice.
 const hasNumber = (t, ctx) => !!t.armed && R.active(t, ctx.version) && !ctx.open(t).until;
 const recentLog = t => (t.armedLog || []).filter(x => Date.parse(x.at) > Date.now() - LOG_MS).slice(-50);
+// Who raised each live alert, once per report however many residents hold a number there.
+function alertReports(live) {
+  const seen = new Map();
+  for (const t of live) for (const x of t.alert.by || []) seen.set(t.pid + x.at + x.sealed, { pid: t.pid, at: x.at, ...unseal(x.sealed) });
+  return [...seen.values()];
+}
 function alertState(u, w, ctx) {
   const sees = u.master || R.active(u, ctx.version), live = w.users.filter(t => t.alert && t.alert.until > Date.now() && t.alert.pid === t.pid && t.armed);
   return {
+    outages: sees ? liveOutages(w).map(o => ({ pid: o.pid, type: o.type, since: o.at, until: o.until, ...(o.sealed ? unseal(o.sealed) : {}) })) : [],
     alerts: sees ? [...new Set(live.map(t => t.pid))] : [],
+    alertBy: sees ? alertReports(live) : [],
     armedAt: sees ? [...new Set(w.users.filter(t => t.id !== u.id && t.pid !== u.pid && hasNumber(t, ctx)).map(t => t.pid))] : [],
     mine: { armed: u.armed ? unseal(u.armed) : "", alertUntil: live.includes(u) ? u.alert.until : 0, armedLog: recentLog(u).map(x => ({ at: x.at, ...unseal(x.sealed) })).reverse() }
   };
 }
+/* ---------- water and power outages: marked on a property by someone there, gone after 6 hours or when reset ---------- */
+const OUTAGE_MS = 6 * 3600e3, OUTAGES = ["water", "power"];
+const liveOutages = w => (w.outages || []).filter(o => o.until > Date.now());
 function demoPanel(ctx) {
   const bot = db.demo.users.find(x => x.bot), open = db.reports.filter(r => r.state === "open").length;
   return { on: demoOn(), waiting: db.users.filter(x => x.status === "pending").length, reports: open,
@@ -176,8 +204,9 @@ function state(u, w) {
   else if (w !== db) out.demoUser = true;
   if (!mine.agreed) return out;   // nothing else until the current notice is accepted
   out.map = mapData(w);
-  { const a = alertState(u, w, ctx); out.alerts = a.alerts; out.armedAt = a.armedAt; Object.assign(mine, a.mine); }
+  { const a = alertState(u, w, ctx); out.outages = a.outages; out.alertBy = a.alertBy; out.alerts = a.alerts; out.armedAt = a.armedAt; Object.assign(mine, a.mine); }
   out.invitable = invitable(u, ctx);
+  household(u, w, ctx, out);
   out.invites = w.invites.filter(i => i.by === u.id && i.expires > Date.now()).map(i => ({ id: i.id, address: addressOf(i.pid, ctx), expires: new Date(i.expires + 2 * 3600e3).toISOString().slice(0, 10) }));
   if (R.active(u, ctx.version) || u.master) out.prefills = noteStore(u, w).filter(f => f.by === u.id).map(f => noteView(f, u, w, ctx));
   out.neighbours = [];
@@ -185,10 +214,10 @@ function state(u, w) {
     const level = t.id === u.id ? "" : R.sees(u, t, ctx);
     if (!level) continue;
     const d = ctx.open(t);
-    out.neighbours.push({ id: t.id, pid: t.pid, address: addressOf(t.pid, ctx), name: d.name, kind: d.kind || "", tenure: d.tenure || "", since: d.since, until: d.until || "", ...(level === "full" ? { phone: d.phone || "", email: d.email } : {}) });
+    out.neighbours.push({ id: t.id, pid: t.pid, address: addressOf(t.pid, ctx), name: d.name, kind: d.kind || "", tenure: d.tenure || "", use: d.use || "", since: d.since, until: d.until || "", ...(level === "full" ? { phone: d.phone || "", email: d.email } : {}) });
   }
   out.admins = w.users.filter(t => t.admin).map(t => ({ id: t.id, name: ctx.open(t).name, master: !!t.master }));
-  out.pending = w.users.filter(t => R.mayVerify(u, t, ctx)).map(t => { const d = ctx.open(t); return { id: t.id, name: d.name, address: addressOf(t.pid, ctx), since: d.since, kind: d.kind || "", tenure: d.tenure || "", ...(u.master && t.hold ? { hold: t.hold.fields } : {}) }; });
+  out.pending = w.users.filter(t => R.mayVerify(u, t, ctx)).map(t => { const d = ctx.open(t); return { id: t.id, name: d.name, address: addressOf(t.pid, ctx), since: d.since, kind: d.kind || "", tenure: d.tenure || "", use: d.use || "", ...(u.master && t.hold ? { hold: t.hold.fields } : {}) }; });
   if (u.master) out.blocklist = w.blocklist.map(b => ({ id: b.id, at: b.at, ...unseal(b.sealed) }));
   if (u.status === "suspended") out.contact = db.settings.party.contact;
   if (u.admin) {
@@ -199,7 +228,7 @@ function state(u, w) {
         const d = ctx.open(t), full = R.adminReads(u, t, ctx);
         return { id: t.id, name: d.name, address: addressOf(t.pid, ctx), status: t.status, admin: !!t.admin, master: !!t.master, can: powers(u, t, ctx), agreed: R.agreed(t, ctx.version), verifiedBy: t.verifiedBy ? nameOf(t.verifiedBy) : "",
           held: !!t.hold, ...(u.master ? { matches: blockHits(w, d, t).fields } : {}),
-          ...(full ? { email: d.email, kind: d.kind || "", tenure: d.tenure || "", phone: d.phone || "", since: d.since || "", until: d.until || "" } : {}), ...(u.master ? { radius: R.radiusOf(t), shareAdmin: !!t.shareAdmin } : {}) };
+          ...(full ? { email: d.email, kind: d.kind || "", tenure: d.tenure || "", use: d.use || "", phone: d.phone || "", since: d.since || "", until: d.until || "" } : {}), ...(u.master ? { radius: R.radiusOf(t), shareAdmin: !!t.shareAdmin } : {}) };
       }),
       reports: w.reports.filter(r => R.readsReport(u, r)).map(r => { const x = unseal(r.sealed); return { id: r.id, at: r.at, state: r.state, kind: r.kind, from: nameOf(r.by), about: x.about, address: addressOf(r.pid, ctx), text: x.text }; })
     };
@@ -217,11 +246,12 @@ function removeUser(t, own, w, everything) {
   if (w === db && t.master && db.users.length > 1) throw fail(400, "Remove the other accounts first, then you can delete yours.", "master");
   forgetInNotes(t, w, everything);
   w.users.splice(w.users.indexOf(t), 1);
+  if (w.outages) w.outages = w.outages.filter(o => o.by !== t.id);
   w.reports = w.reports.filter(r => own ? r.by !== t.id && r.target !== t.id : r.kind === "abuse" || r.target !== t.id);
   w.invites = w.invites.filter(i => i.by !== t.id);
   for (const x of w.users) if (x.verifiedBy === t.id) x.verifiedBy = "";
   found.delete(t.id);
-  if (!db.users.length) { db.reports = []; db.invites = []; db.prefills = []; db.blocklist = []; db.demo = emptyDemo(); delete db.settings.demo; db.settings.party = { name: "", contact: "" }; }
+  if (!db.users.length) { db.reports = []; db.invites = []; db.prefills = []; db.blocklist = []; db.bars = []; db.outages = []; db.demo = emptyDemo(); delete db.settings.demo; db.settings.party = { name: "", contact: "" }; }
 }
 const found = new Map();   // street searches waiting for the Street Admin to confirm
 
@@ -310,9 +340,10 @@ async function register(req, body) {
   // Everyone registers the property where they live: named by the invitation, or chosen at sign-up.
   const pid = inv ? inv.invite.pid : context(w).parcels.has(body.pid) ? body.pid : "";
   if (!pid) throw fail(400, "Choose the address where you live.", "missing");
+  if (barred(w, pid, key, phone, context(w))) throw NOT_HERE();
   const now = new Date().toISOString();
   const u = { id: crypto.randomBytes(9).toString("base64url"), key, pass, tv: 1, admin: first, master: first, radius: R.DEFAULT_RADIUS, shareAdmin: false, status: first ? "verified" : "pending", pid, createdAt: now,
-    consent: { version: body.noticeVersion, at: now }, sealed: seal({ name, email, phone, kind, tenure, since, until: "" }), devices: [], prefs: {} };
+    consent: { version: body.noticeVersion, at: now }, sealed: seal({ name, email, phone, kind, tenure, use: R.useOf(tenure, body.use), since, until: "" }), devices: [], prefs: {} };
   if (inv) {
     Object.assign(u, { status: "verified", verifiedBy: inv.by.id, verifiedAt: now, invited: true });
     w.invites.splice(w.invites.indexOf(inv.invite), 1);
@@ -379,7 +410,7 @@ async function api(req, p, body, session) {
   }
   // Rights that never depend on having agreed to the current notice. They act on the account itself, never on a demo stand-in.
   const own = session.w, mineCtx = context(own);
-  if (route === "GET /api/export") return { account: me(account, mineCtx), address: addressOf(account.pid, mineCtx), consent: account.consent, createdAt: account.createdAt, privateNotes: noteStore(account, own).filter(f => f.by === account.id).map(f => noteView(f, account, own, mineCtx)), armedResponseNumber: account.armed ? unseal(account.armed) : "", askedForIt: recentLog(account).map(x => ({ at: x.at, ...unseal(x.sealed) })), reportsSent: own.reports.filter(r => r.by === account.id).map(r => ({ at: r.at, kind: r.kind, ...unseal(r.sealed) })) };
+  if (route === "GET /api/export") return { account: me(account, mineCtx), address: addressOf(account.pid, mineCtx), consent: account.consent, createdAt: account.createdAt, privateNotes: noteStore(account, own).filter(f => f.by === account.id).map(f => noteView(f, account, own, mineCtx)), armedResponseNumber: account.armed ? unseal(account.armed) : "", blockedFromAddresses: (own.bars || []).filter(b => b.key === account.key).map(b => ({ address: addressOf(b.pid, mineCtx), at: b.at })), askedForIt: recentLog(account).map(x => ({ at: x.at, ...unseal(x.sealed) })), reportsSent: own.reports.filter(r => r.by === account.id).map(r => ({ at: r.at, kind: r.kind, ...unseal(r.sealed) })) };
   if (route === "DELETE /api/account") {
     if (!(await matches(body.password, account.pass))) throw fail(400, "That password is not right.", "bad_login");
     removeUser(account, true, own, body.eraseNotes === true); save(); return { ok: true };
@@ -401,7 +432,8 @@ async function api(req, p, body, session) {
   if (dev && method === "DELETE") { account.devices = account.devices.filter(d => d.id !== dev[1]); save(); return { ok: true }; }
   if (route === "PUT /api/prefs") {
     if (["light", "dark", ""].includes(body.theme)) account.prefs.theme = body.theme;
-    if (typeof body.satellite === "boolean") account.prefs.satellite = body.satellite;
+    if (["council", "osm", "satellite"].includes(body.map)) account.prefs.map = body.map;
+    if (Array.isArray(body.hide)) account.prefs.hide = ["parcels", "houses", "around", "labels", "people", "reach", "outages", "scale"].filter(k => body.hide.includes(k));
     save(); return { ok: true };
   }
 
@@ -489,7 +521,7 @@ async function api(req, p, body, session) {
     if (!owners.length) throw fail(404, "There is no armed response number for that property.", "none");
     throttle("alert:" + u.id, 5, 3600e3);
     const at = new Date().toISOString(), who = seal({ name: ctx.open(u).name, address: addressOf(u.pid, ctx) });
-    for (const t of owners) { t.alert = { pid, until: Date.now() + ALERT_MS }; t.armedLog = [...recentLog(t), { at, sealed: who }].slice(-50); }
+    for (const t of owners) { const earlier = t.alert && t.alert.pid === pid && t.alert.until > Date.now() ? t.alert.by || [] : []; t.alert = { pid, until: Date.now() + ALERT_MS, by: [...earlier, { at, sealed: who }].slice(-10) }; t.armedLog = [...recentLog(t), { at, sealed: who }].slice(-50); }
     save();   // recorded before the number is given out
     return { ...state(u, w), numbers: [...new Set(owners.map(t => unseal(t.armed)))] };
   }
@@ -497,6 +529,33 @@ async function api(req, p, body, session) {
     if (!u.armed || !u.pid) throw fail(403, "Only the person whose number it is can clear this alert.");
     for (const t of w.users) if (t.pid === u.pid) delete t.alert;
     save(); return state(u, w);
+  }
+  if (route === "POST /api/outage") {
+    if (!u.master && !R.active(u, ctx.version)) throw fail(403, "You can mark an outage once you have been verified.");
+    if (!u.pid || ctx.open(u).until) throw fail(403, "Only someone at a property can mark an outage there.");
+    const type = String(body.type);
+    if (!OUTAGES.includes(type)) throw fail(400, "Choose water or power.", "missing");
+    throttle("outage:" + u.id, 30, 3600e3);
+    // Everyone who sees a mark sees who made it: that is what keeps it honest.
+    w.outages = liveOutages(w).filter(o => !(o.type === type && R.sameHouse(o.pid, u.pid, ctx)));
+    if (body.on) w.outages.push({ pid: u.pid, type, at: new Date().toISOString(), until: Date.now() + OUTAGE_MS, by: u.id, sealed: seal({ name: ctx.open(u).name, address: addressOf(u.pid, ctx) }) });
+    save(); return state(u, w);
+  }
+  if (route === "POST /api/household") {
+    const t = w.users.find(x => x.id === body.id), action = String(body.action);
+    if (!t || !R.mayEvict(u, t, ctx)) throw fail(403, "Only a verified owner can do that, for a tenant or employee of their own house.");
+    if (action !== "remove" && action !== "block") throw fail(400, "Choose remove or block.", "missing");
+    if (action === "block") {
+      const d = ctx.open(t);
+      w.bars = (w.bars || []).filter(b => !(b.key === t.key && R.sameHouse(b.pid, t.pid, ctx)));
+      w.bars.push({ id: crypto.randomBytes(9).toString("base64url"), pid: t.pid, key: t.key, phoneKey: phoneMac(d.phone), at: new Date().toISOString(), by: u.id, sealed: seal({ name: d.name }) });
+    }
+    moveOut(t, w); save(); return state(u, w);
+  }
+  if (route === "POST /api/household/unblock") {
+    const b = (w.bars || []).find(x => x.id === body.id);
+    if (!b || !(u.master || R.ownsHouse(u, b.pid, ctx))) throw fail(403, "Only an owner of that house can unblock.");
+    w.bars.splice(w.bars.indexOf(b), 1); save(); return state(u, w);
   }
   if (route === "PUT /api/sharing") {
     if (body.radius !== undefined) {
@@ -510,13 +569,16 @@ async function api(req, p, body, session) {
   if (route === "PUT /api/profile") {
     const old = ctx.open(u);
     const next = { name: R.str(body.name, 80), email: old.email, kind: R.KINDS.includes(body.kind) ? body.kind : "", tenure: R.TENURES.includes(body.tenure) ? body.tenure : "", phone: R.phone(body.phone), since: R.date(body.since), until: R.date(body.until) };
+    next.use = R.useOf(next.tenure, body.use === undefined ? old.use : body.use);
     const pid = ctx.parcels.has(body.pid) ? body.pid : "";
     if (!next.name || !next.phone || !pid || !next.since || !next.kind || !next.tenure) throw fail(400, "Give your name, phone number, address, dwelling type, resident type and the date you moved in.", "missing");
     if (next.since > R.today() || next.until && (next.until < next.since || next.until > R.today())) throw fail(400, "Check the dates: they can't be in the future, and you can't leave before you arrived.", "bad_date");
     // A new property or name has to be confirmed again, so nobody can move their account next to someone to look.
-    if (!u.master && u.status === "verified" && (pid !== u.pid || next.name !== old.name || old.until && !next.until)) { u.status = "pending"; u.verifiedBy = ""; }
+    if (!u.master && pid !== u.pid && barred(w, pid, u.key, next.phone, ctx)) throw NOT_HERE();
+    // Becoming an owner is confirmed again too: an owner can remove others from the house.
+    if (!u.master && u.status === "verified" && (pid !== u.pid || next.name !== old.name || old.until && !next.until || next.tenure === "owner" && old.tenure !== "owner")) { u.status = "pending"; u.verifiedBy = ""; }
     if (u.admin && !u.master && u.pid && ctx.street(pid) !== ctx.street(u.pid)) u.admin = false;   // Street Admin of the street they live on
-    u.pid = pid; u.sealed = seal(next);
+    u.pid = pid; u.sealed = seal(next); delete u.movedOut;
     // The master's first address and phone number count for the real account even when given in Demo.
     if (u.shadow) {
       const real = unseal(account.sealed);
@@ -665,5 +727,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { code: e.code || "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
   }
 });
-if (require.main === module) server.listen(PORT, () => console.log(`Neighbourhood Watch running on http://0.0.0.0:${PORT}`));
+if (require.main === module) server.listen(PORT, () => console.log(`Neighbourly running on http://0.0.0.0:${PORT}`));
 module.exports = { server, store };
