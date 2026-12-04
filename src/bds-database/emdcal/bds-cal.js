@@ -326,6 +326,24 @@
     }
     line([].filter.call(body.querySelectorAll("button"), function (b) { return QA.some(function (q) { return q[2].test(b.textContent.trim()); }); }), "bds-third");
     line([].slice.call(body.querySelectorAll("input[type=checkbox]")), "bds-half");
+    /* Delete, Save, Patient, Claim: one even row, however eMD has wrapped them */
+    var sheetBox = dlg.querySelector(".modal-content") || dlg;
+    var fb = [].filter.call(sheetBox.querySelectorAll("button, a.btn"), function (b) { return /^(delete|save|patient|claim)$/i.test(b.textContent.trim()); });
+    if (fb.length > 1) {
+      var f = fb[0].parentElement; while (f !== sheetBox && !fb.every(function (b) { return f.contains(b); })) f = f.parentElement;
+      fb.forEach(function (b) { b.classList.add("bds-fb"); for (var e = b.parentElement; e !== f; e = e.parentElement) if (!e.querySelector("input,textarea,select")) e.classList.add("bds-flat"); });
+      if (!f.querySelector("input,textarea,select")) f.classList.add("bds-foot");
+    }
+    /* one height for every field, set on the element itself so eMD's own sizes cannot win; wrappers that only hold the field follow it */
+    [].forEach.call(body.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select"), function (i) {
+      if (!i.offsetParent) return;
+      i.style.setProperty("height", "40px", "important"); i.style.setProperty("min-height", "0", "important");
+      for (var e = i.parentElement; e && e !== body && e.children.length === 1 && !/(^|\s)(row|modal)/.test(e.className); e = e.parentElement) e.classList.add("bds-hug");
+    });
+    /* the patient's name and the round buttons beside it: one centred line */
+    var rb = body.querySelector(".btn-floating");
+    if (rb) { var pr = rb.parentElement; while (pr !== body && !pr.querySelector("input:not([type=checkbox])")) pr = pr.parentElement; if (pr !== body && pr.querySelectorAll("input:not([type=checkbox]),textarea,select").length === 1) { pr.classList.add("bds-prow"); [].forEach.call(pr.children, function (c) { if (c.querySelector("input") || c.tagName === "INPUT") c.classList.add("bds-grow"); }); } }
+    [].forEach.call(body.querySelectorAll(".bds-half"), function (h) { if (h.textContent.trim().length > 24) h.classList.add("bds-wide"); });
     dlg.style.removeProperty("zoom");
     var have = mod.clientHeight, need = mod.scrollHeight;
     if (have > 0 && need > have + 1) dlg.style.setProperty("zoom", "calc(" + Math.max(0.65, Math.floor((have - 4) / need * 100) / 100) + " / var(--bdsz,1))", "important");

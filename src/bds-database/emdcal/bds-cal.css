@@ -211,4 +211,25 @@ html .modal-content .modal-body .bds-half{display:inline-block!important;vertica
 html .modal-content .modal-body .bds-half label{font-size:13px!important;margin:0!important}
 html .modal-content .modal-footer{padding:8px 12px!important}
 html .modal-content .modal-footer .btn{margin:0!important;padding:9px 16px!important}
+html .modal-content .bds-flat{display:contents!important}
+html .modal-content .bds-foot{display:grid!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;align-items:stretch;padding:8px 12px 12px!important}
+html .modal-content .bds-foot>:empty{display:none!important}
+html .modal-content .btn.bds-fb,html .modal-content .bds-fb{display:flex!important;align-items:center;justify-content:center;gap:4px;margin:0!important;min-width:0!important;width:auto;height:40px!important;padding:0 2px!important;font-size:13px!important;white-space:nowrap;float:none!important;position:static!important}
+html .modal-content .btn.bds-fb:not(.btn-danger):not(.red):not(.btn-success):not(.green){border:1px solid var(--line,#e1e5ee)!important}
+html .modal-content .modal-body .btn.bds-third:not(.btn-floating){margin:0 4px 8px 0!important}
+/* even spacing down the window */
+html .modal-content .modal-body .bds-hug{height:auto!important;min-height:0!important;padding-top:0!important;padding-bottom:0!important;margin-top:0!important;margin-bottom:0!important;overflow:visible!important}
+html .modal-content .modal-body input:not([type=checkbox]):not([type=radio]),html .modal-content .modal-body select,html .modal-content .modal-body textarea{margin:0 0 8px!important}
+html .modal-content .modal-body .row{margin-top:0!important;margin-bottom:0!important}
+html .modal-content .modal-body p{margin:0 0 8px!important}
+html .modal-content .modal-body .bds-prow{display:flex!important;flex-wrap:nowrap;align-items:center;gap:8px;margin:0 0 8px!important}
+html .modal-content .modal-body .bds-prow>.bds-grow{flex:1 1 auto;min-width:0;width:auto!important;margin:0!important;padding-left:0!important;padding-right:0!important}
+html .modal-content .modal-body .bds-prow input{margin:0!important}
+html .modal-content .modal-body .bds-prow .btn-floating{flex:0 0 40px;width:40px!important;height:40px!important;margin:0!important;padding:0!important}
+html .modal-content .modal-body .bds-prow .btn-floating i{line-height:40px!important;font-size:16px!important}
+html .modal-content .modal-body .btn.bds-third:not(.btn-floating){margin:0 4px 8px 0!important}
+html .modal-content .modal-body .bds-half{min-height:32px;margin:0 0 4px!important;padding-top:0!important;padding-bottom:0!important}
+html .modal-content .modal-body .bds-half label{font-size:12.5px!important;line-height:1.35!important}
+html .modal-content .modal-body .bds-half input[type=checkbox]+label{padding-left:26px!important}
+html .modal-content .modal-body .bds-half.bds-wide{width:100%!important}
 }
