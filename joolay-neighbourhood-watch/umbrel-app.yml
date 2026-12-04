@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-neighbourhood-watch
 category: files
 name: Neighbourly
-version: "1.4.0"
+version: "1.4.1"
 tagline: Residents of Windmill Road
 description: >-
   A satellite and street map of the properties on Windmill Road, Musgrave, and nearby streets. Neighbours create their own account, accept a POPIA privacy
@@ -19,13 +19,9 @@ defaultUsername: ""
 defaultPassword: ""
 deterministicPassword: true
 releaseNotes: >-
-  The version now shows next to the app name, with a notice when the app has been updated or an update is waiting.
-  Apartments and sectional units: a unit number, and each unit is its own household.
-  Owners can link a spouse as joint owner or transfer ownership.
-  An Emergency button: your armed response, police and municipal numbers, and your own numbers.
-  Quick incident reports, seen by verified neighbours with the reporter's name.
-  Load shedding and outage reports from EskomSePush (with your own token), and internet outage marks.
-  Municipal overlays you can switch on, each with a short description.
+  Boundary measurements are now a switch under Layers, off unless ticked.
+
+  The map no longer spins while you pan: it turns only on a deliberate two-finger twist, and two fingers can drag it.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-neighbourhood-watch/icon.svg
