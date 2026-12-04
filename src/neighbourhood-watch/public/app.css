@@ -90,3 +90,8 @@ html.mapmode .wrap{position:fixed;left:0;right:0;top:var(--dock-h,102px);bottom:
 html.mapmode #v-map{flex:1;min-height:0;display:flex;flex-direction:column}
 html.mapmode .mapbox{flex:1;height:auto;min-height:0;touch-action:none;user-select:none;-webkit-user-select:none}
 #homeform select,#homeform input{font-size:16px;width:100%;margin:4px 0 8px}
+.halo{fill:#f59e0b;fill-opacity:.25;stroke:#f59e0b;stroke-width:12;stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none;filter:drop-shadow(0 0 6px #f59e0b);animation:halo .8s ease-in-out infinite alternate}
+@keyframes halo{from{opacity:1}to{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.halo{animation:none}}
+.alertbar{border:2px solid #f59e0b}
+.call{display:block;text-align:center;text-decoration:none;margin:8px 0}
