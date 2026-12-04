@@ -21,7 +21,7 @@ const btn = (text, cls, fn) => { const b = make("button", "btn small " + (cls ||
 const za = d => (d ? d.split("-").reverse().join("/") : "");
 const KIND_NAMES = { house: "House", business: "Business", apartment: "Apartment", outhouse: "Outhouse" }, TENURE_NAMES = { owner: "Owner", tenant: "Tenant", employee: "Employee" };
 const USE_NAMES = { rented: "Rented out", nonres: "Not residential" };
-const dwelling = p => [TENURE_NAMES[p.tenure], KIND_NAMES[p.kind], USE_NAMES[p.use]].filter(Boolean).join(" · ");
+const dwelling = p => [p.unit ? "Unit " + p.unit : "", TENURE_NAMES[p.tenure], KIND_NAMES[p.kind], USE_NAMES[p.use]].filter(Boolean).join(" · ");
 const lived = p => !p.since ? "" : p.until ? (p.use ? "Owned it " : "Lived here ") + za(p.since) + " to " + za(p.until) : (p.use ? "Owner since " : "Resident since ") + za(p.since);
 
 const myAddress = AddressBox("Address", api);
@@ -83,9 +83,10 @@ function streetMap(b, to) {
   }
 }
 // eThekwini's own street map: roads, parcels and street numbers, drawn by the municipality's server for the tiles in view.
-const COUNCIL = "https://gis.durban.gov.za/server/rest/services/WebViewers/EXT_Cadastral_Services/MapServer/export";
+const COUNCIL = "https://gis.durban.gov.za/server/rest/services/WebViewers/";
 const pixelsPerMetre = () => { const c = $("#map").getScreenCTM(); return c ? Math.hypot(c.a, c.b) : 0; };
-function councilMap(b, to) {
+const councilMap = (b, to) => municipal(b, to, "EXT_Cadastral_Services", "1,3,18", "aerial");
+function municipal(b, to, service, layers, cls) {   // square-ish pictures drawn by the municipality's server for what is in view
   const ppm = pixelsPerMetre(); if (!ppm) return;
   let T = 0.0005;
   while (T < 0.008 && T * K * ppm < 256) T *= 2;   // wider tiles than this and the server leaves the roads off   // about 256 to 512 screen pixels a tile, so its lettering stays readable
@@ -94,7 +95,7 @@ function councilMap(b, to) {
   for (let i = lo(b.west); i <= lo(b.east); i++) for (let j = lo(b.south); j <= lo(b.north); j++) {
     const a = local([i * T, (j + 1) * T]), c = local([(i + 1) * T, j * T]);
     const bbox = [i * T, j * T, (i + 1) * T, (j + 1) * T].map(n => n.toFixed(6)).join(",");
-    to.appendChild(el("image", { href: `${COUNCIL}?bbox=${bbox}&bboxSR=4326&imageSR=3857&size=768,885&dpi=192&layers=show:1,3,18&format=png32&transparent=true&f=image`, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+    to.appendChild(el("image", { href: `${COUNCIL}${service}/MapServer/export?bbox=${bbox}&bboxSR=4326&imageSR=3857&size=768,885&dpi=192&layers=show:${layers}&format=png32&transparent=true&f=image`, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: cls }));
   }
 }
 const BASES = { council: councilMap, osm: streetMap, satellite: aerial };
@@ -106,9 +107,51 @@ function scaleKey() {
   const m = [1000, 500, 200, 100, 50, 20, 10, 5].find(n => n * ppm <= 110) || 5;
   key.style.width = Math.round(m * ppm) + "px"; key.textContent = m < 1000 ? m + " m" : m / 1000 + " km";
 }
+// Municipal overlays: all off until ticked. key: name, what it shows, map service, its layers.
+const CAD = "EXT_Cadastral_Services", MOB = "Mobile_Services", OPEN = "Open_Spaces", ELEC = "Electrical_Services";
+const OVERLAYS = {
+  zoning: ["Zoning", "What each property may be used for under the town planning scheme.", CAD, "28"],
+  landuse: ["Land use plan", "The 2021 long-term plan for how areas should be used.", CAD, "29"],
+  planning: ["Town planning", "Town planning scheme areas and controls.", CAD, "22"],
+  erf: ["Erf numbers", "Registered property (erf and portion) numbers. Zoom in.", CAD, "17"],
+  wards: ["Wards", "2026 municipal ward boundaries and numbers.", CAD, "36"],
+  suburbs: ["Suburbs", "Suburb boundaries and names.", CAD, "19"],
+  servitudes: ["Servitudes", "Strips where others have a right of use, such as for pipes or access.", CAD, "14"],
+  leases: ["Leases", "Municipal land that is leased out.", CAD, "16"],
+  proposed: ["Proposed changes", "Proposed property and road changes.", CAD, "15"],
+  muni: ["Municipal land", "Land the municipality owns.", OPEN, "2"],
+  open: ["Open spaces", "Parks and public open space.", OPEN, "5"],
+  moss: ["Nature areas", "The Metropolitan Open Space System: protected natural land.", MOB, "40"],
+  contours: ["Contours", "Height lines every 2 m, to show slopes.", CAD, "6"],
+  flood: ["Flood plain", "Land within the 1 in 100 year flood line.", MOB, "39"],
+  catch: ["Water catchments", "Which stream or river system rain drains into.", MOB, "37,38"],
+  water: ["Water mains", "Municipal water pipes. Zoom in.", MOB, "44"],
+  sewer: ["Sewers", "Sewer pipes and manholes. Zoom in.", MOB, "45,46"],
+  storm: ["Stormwater", "Stormwater pipes, manholes and culverts. Zoom in.", MOB, "41,42,43"],
+  lines: ["Power lines", "Overhead lines and underground cables.", ELEC, "3,4,5,6,7,8"],
+  lights: ["Streetlights", "Streetlight positions. Zoom right in.", ELEC, "0"],
+  subs: ["Substations", "Substations and switch pillars. Zoom right in.", ELEC, "11,12"],
+  roadclass: ["Road classes", "Whether a road is a local street or a larger route.", CAD, "2"],
+  roadowner: ["Road ownership", "Who is responsible for each road.", CAD, "4"],
+  survey: ["Survey marks", "Surveyors' benchmarks and reference points.", CAD, "7,8,9,10,11,12"],
+  beacons: ["Boundary beacons", "Surveyed corner pegs of properties. Zoom right in.", CAD, "13"],
+  student: ["Student accommodation", "Areas recorded for student housing.", CAD, "23"],
+  billboards: ["Billboards", "Approved advertising billboards.", CAD, "24"],
+  signage: ["Signage controls", "Which outdoor advertising rules apply where.", CAD, "30"],
+  udz: ["Development zone", "The Urban Development Zone, where building tax incentives apply.", CAD, "25"],
+  lap: ["Inner city plan", "The Inner City local area plan.", CAD, "26"],
+  cbd: ["CBD districts", "Districts of the central business area.", CAD, "27"]
+};
+let shown = new Set(), above = null;
+function overlayTiles(b) {   // one picture set per municipal service, whatever is ticked on it
+  if (!above) return;
+  const by = new Map();
+  for (const k of shown) { const o = OVERLAYS[k]; if (o) by.set(o[2], [...(by.get(o[2]) || []), o[3]]); }
+  tiles(b, above, (box, to) => { for (const [service, layers] of by) municipal(box, to, service, layers.join(","), "aerial"); });
+}
 const bounds = (points, pad) => ({ west: Math.min(...points.map(p => p[0])) - pad, east: Math.max(...points.map(p => p[0])) + pad, south: Math.min(...points.map(p => p[1])) - pad, north: Math.max(...points.map(p => p[1])) + pad });
-const tiles = (b, to) => {   // pictures already on the map stay put, so panning does not flash
-  const next = el("g", {}); BASES[mapMode](b, next);
+const tiles = (b, to, make_ = BASES[mapMode]) => {   // pictures already on the map stay put, so panning does not flash
+  const next = el("g", {}); make_(b, next);
   const want = new Map([...next.children].map(i => [i.getAttribute("href"), i]));
   // A picture that stays is never taken out and put back: the iPhone then stops drawing it.
   for (const old of [...to.children]) if (!want.delete(old.getAttribute("href"))) old.remove();
@@ -234,7 +277,7 @@ function sizeArea() {   // as large a circle as fits clear of the buttons
 function refreshTiles() {
   const r = $("#map").getBoundingClientRect(); if (!base || !r.width || !r.height) return;
   const seen = bounds([geoAt(r.left, r.top), geoAt(r.right, r.top), geoAt(r.left, r.bottom), geoAt(r.right, r.bottom)], 0);
-  scaleKey(); tiles(seen, base); if (tab === "map") outlines(seen);
+  scaleKey(); tiles(seen, base); overlayTiles(seen); if (tab === "map") outlines(seen);
 }
 function areaMoved() {   // after every pan, zoom or turn
   if (!areaTimer) areaTimer = setTimeout(() => { areaTimer = 0; refreshTiles(); }, 250);
@@ -289,6 +332,7 @@ function draw(refit) {
   }
   world = svg.appendChild(el("g", {}));
   base = world.appendChild(el("g", {}));
+  above = world.appendChild(el("g", { class: "overlays" }));
   extra = world.appendChild(el("g", { class: "extra" })); for (const v of cells.values()) paintCell(v);
   const reach = el("g", { class: "reachshape" });
   if (mapMode !== "council") tiles(bounds(m.parcels.flatMap(p => p.ring), 0.0006), base);   // the eThekwini tiles depend on the zoom: loaded for the view below
@@ -311,6 +355,13 @@ function draw(refit) {
     const n = (p.address || "").match(/^\d+[A-Za-z]?/); if (!n) continue;
     const c = local(Geo.centre(p.ring)); label(n[0], c[0], c[1], "num");
   }
+  for (const p of m.parcels) {   // how many units you can see are lived in, on a building that has them
+    const units = new Set(S.neighbours.filter(n => n.pid === p.id && n.unit && !n.until).map(n => n.unit.toUpperCase()));
+    if (p.id === S.me.pid && S.me.unit) units.add(S.me.unit.toUpperCase());
+    if (units.size) { const c = local(Geo.centre(p.ring)); label(units.size + (units.size === 1 ? " unit" : " units"), c[0], c[1] - 7, "units"); }
+  }
+  const recent = new Set((S.incidents || []).filter(i => Date.parse(i.at) > Date.now() - 86400e3).map(i => i.pid));
+  for (const p of m.parcels) if (recent.has(p.id)) { world.appendChild(poly(p.ring, "incident")); const c = local(Geo.centre(p.ring)); label("\u26A0", c[0], c[1] - 1, "incicon"); }
   for (const p of m.parcels) if (out.has(p.id)) { const c = local(Geo.centre(p.ring)); label(out.get(p.id).map(t => OUTAGE_ICON[t]).join(""), c[0], c[1] + 7, "outicon"); }
   for (const road of m.roads) {   // street name on the road's longest straight stretch
     let best = null;
@@ -352,7 +403,7 @@ $("#map").addEventListener("pointerup", e => { pointers.delete(e.pointerId); if 
 $("#map").addEventListener("pointercancel", e => pointers.delete(e.pointerId));
 addEventListener("resize", areaMoved);
 // Gestures on the map move only the map: never the page, never the browser's own zoom (iPhone ignores CSS for that).
-for (const type of ["gesturestart", "gesturechange", "touchmove", "wheel"]) $(".mapbox").addEventListener(type, e => { if (e.target.type !== "range") e.preventDefault(); }, { passive: false });
+for (const type of ["gesturestart", "gesturechange", "touchmove", "wheel"]) $(".mapbox").addEventListener(type, e => { if (e.target.type !== "range" && !e.target.closest("#layers")) e.preventDefault(); }, { passive: false });
 $("#map").addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
 $("#zfit").onclick = () => draw(true);
 /* ---------- my home and search: bring a property to the middle of the map ---------- */
@@ -385,7 +436,7 @@ $("#homebtn").onclick = () => S.me.pid ? goTo(S.me.pid) : toast("Add your addres
 $("#findbtn").onclick = search;
 $("#rl").onclick = () => rotate(-15); $("#rr").onclick = () => rotate(15); $("#nbtn").onclick = compassTap;
 // What is drawn on the map. Security alerts are not on the list: they always show.
-const LAYERS = { parcels: "Property outlines", houses: "Buildings", around: "Surrounding outlines", labels: "Street names and numbers", people: "Resident colours", reach: "Who can see me circle", outages: "Water and power outages", scale: "Distance key" };
+const LAYERS = { parcels: "Property outlines", houses: "Buildings", around: "Surrounding outlines", labels: "Street names and numbers", people: "Resident colours", reach: "Who can see me circle", outages: "Water, power and internet outages", incidents: "Incident reports", scale: "Distance key" };
 let hidden = new Set();
 function applyLayers() { for (const k in LAYERS) $(".mapbox").classList.toggle("hide-" + k, hidden.has(k)); }
 function showLayers(on) {
@@ -398,7 +449,14 @@ for (const [key, name] of Object.entries(LAYERS)) {
   row.append(box, " " + name); $("#layers").appendChild(row);
 }
 $("#layers").appendChild(make("small", "muted", "Security alerts always show."));
-$("#layerbtn").onclick = () => { for (const box of $("#layers").querySelectorAll("input")) box.checked = !hidden.has(box.dataset.layer); showLayers($("#layers").hidden); };
+$("#layers").appendChild(make("strong", "overhead", "Municipal overlays"));
+for (const [key, [name, about]] of Object.entries(OVERLAYS)) {
+  const row = make("label", "layer over"), box = make("input", ""), text = make("span", "", name); box.type = "checkbox"; box.dataset.over = key;
+  text.appendChild(make("small", "muted", about));
+  box.onchange = () => { box.checked ? shown.add(key) : shown.delete(key); refreshTiles(); api("PUT", "api/prefs", { over: [...shown] }).catch(() => {}); };
+  row.append(box, text); $("#layers").appendChild(row);
+}
+$("#layerbtn").onclick = () => { for (const box of $("#layers").querySelectorAll("input")) box.checked = box.dataset.over ? shown.has(box.dataset.over) : !hidden.has(box.dataset.layer); showLayers($("#layers").hidden); };
 function showReach(on) {
   if (on) showLayers(false);
   $("#reach").hidden = !on; $("#reachbtn").setAttribute("aria-expanded", on); $("#reachbtn").setAttribute("aria-pressed", on);
@@ -439,7 +497,8 @@ const ICONS = {
   home: '<path d="M3 11 12 3l9 8M5 9.5V21h14V9.5"/>',
   street: '<circle cx="12" cy="5" r="2.5"/><path d="M8 14v-3a4 4 0 0 1 8 0v3M10 14v7h4v-7M4 17c-1 .5-1.500 1-1.500 1.500C2.500 20 6.700 21 8 21M20 17c1 .5 1.500 1 1.500 1.500 0 1.500-4.200 2.500-5.500 2.500"/>',
   water: '<path d="M12 3s-6 7-6 11.5a6 6 0 0 0 12 0C18 10 12 3 12 3z"/>',
-  power: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'
+  power: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  internet: '<path d="M3 9a14 14 0 0 1 18 0M6.5 12.5a9 9 0 0 1 11 0M10 16a4 4 0 0 1 4 0M12 19.5v.1"/>'
 };
 function tile(icon, label, fn, cls) {
   const b = btn("", "tile-btn " + (cls || ""), fn);
@@ -468,8 +527,13 @@ function property(id) {
     b.appendChild(box);
   }
   for (const o of (S.outages || []).filter(o => o.pid === id)) b.appendChild(make("div", "pnote", outageText(o)));
+  for (const i of (S.incidents || []).filter(i => i.pid === id)) b.appendChild(incidentCard(i));
   if ((S.armedAt || []).includes(id) && !mine) b.appendChild(btn("Report suspicious activity", "primary wide", () => suspicious(id)));
-  for (const n of here) { const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d); }
+  let unit = null;
+  for (const n of [...here].sort((a, b) => (a.unit || "").localeCompare(b.unit || "", undefined, { numeric: true }))) {
+    if (n.unit && n.unit.toUpperCase() !== unit) { unit = n.unit.toUpperCase(); b.appendChild(make("h3", "unithead", "Unit " + n.unit)); }
+    const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d);
+  }
   if (!mine && !here.length && !(S.prefills || []).some(n => n.pid === id)) b.appendChild(make("p", "muted", "Nothing to show. Details appear only for nearby neighbours who have an account, agreed to the privacy notice and been verified."));
   for (const n of (S.prefills || []).filter(n => n.pid === id)) b.appendChild(noteCard(n));
   if (mine && (S.me.master || verified())) outageButtons(b);
@@ -478,6 +542,7 @@ function property(id) {
   if (S.prefills) more.push(tile("note", "Add a note", () => note({ pid: id })));
   if ((S.invitable || []).some(x => x.pid === id)) more.push(tile("invite", "Invite", () => invite(id)));
   more.push(tile("report", "Report a concern", () => report(id)));
+  if (S.me.master || verified()) more.push(tile("alarm", "Incident here", () => incident(id)));
   if (!mine) more.push(tile("home", "I live here", () => { $("#dlg").close(); openDetails(); myAddress.set(id, addressName(id)); }));
   more.push(tile("street", "Street View", () => window.open(streetView(Geo.centre(p.ring)), "_blank", "noopener,noreferrer")));
   const grid = tiles3(more); if (more.length === 4 || more.length === 2) grid.classList.add("two"); b.appendChild(grid);
@@ -518,7 +583,7 @@ function report(pid, about, kind) {
 function sure(button, label, fn) { button.onclick = () => { if (button.dataset.sure) return fn(); button.dataset.sure = "1"; button.textContent = "Tap again: " + label; }; return button; }
 
 /* ---------- water and power outages ---------- */
-const OUTAGE_ICON = { water: "\u{1F4A7}", power: "\u26A1" }, OUTAGE_NAME = { water: "Water", power: "Power" };
+const OUTAGE_ICON = { water: "\u{1F4A7}", power: "\u26A1", internet: "\u{1F310}" }, OUTAGE_NAME = { water: "Water", power: "Power", internet: "Internet" };
 const clock = at => new Date(at).toLocaleTimeString("en-GB", { timeZone: "Africa/Johannesburg", hour: "2-digit", minute: "2-digit" });
 function outagesBy() {
   const by = new Map();
@@ -529,8 +594,8 @@ const byWhom = x => x.name ? x.name + (x.address ? ", " + x.address : "") : "";
 const outageText = o => OUTAGE_ICON[o.type] + " " + OUTAGE_NAME[o.type] + " outage since " + clock(o.since) + (o.name ? ". Marked by " + byWhom(o) : "");
 // The buttons for my own property: mark, or say it is back.
 function outageButtons(box) {
-  const row = make("div", "tilegrid two");
-  for (const type of ["water", "power"]) {
+  const row = make("div", "tilegrid");
+  for (const type of ["water", "power", "internet"]) {
     const on = (S.outages || []).some(o => o.pid === S.me.pid && o.type === type);
     row.appendChild(tile(type, on ? OUTAGE_NAME[type] + " is back" : OUTAGE_NAME[type] + " outage", async () => {
       try { apply(await api("POST", "api/outage", { type, on: !on })); draw(); toast(on ? "Reset." : "Marked for 6 hours."); } catch (e) { toast(e.message); }
@@ -539,7 +604,7 @@ function outageButtons(box) {
   box.appendChild(row);
 }
 function outagePanel() {
-  const b = dialog("Water and power");
+  const b = dialog("Water, power and internet");
   if (S.me.pid && (S.me.master || verified())) {
     b.appendChild(make("p", "muted", "Mark " + addressName(S.me.pid) + ". It clears after 6 hours, or when you reset it. Everyone sees your name and address with it."));
     outageButtons(b);
@@ -550,6 +615,91 @@ function outagePanel() {
   b.appendChild(closeRow());
 }
 $("#outbtn").onclick = outagePanel;
+
+/* ---------- emergency panel: numbers, my armed response, quick incident reports, load shedding and outages ---------- */
+// National and eThekwini numbers; Berea SAPS from saps.gov.za. Checked 4/12/2026.
+const EMERGENCY = [
+  ["Police", "10111"], ["Berea police station", "031 277 1060"], ["Berea police station (second line)", "031 277 1063"],
+  ["Metro Police, fire and disaster", "031 361 0000"], ["Ambulance", "10177"], ["Any emergency from a cellphone", "112"],
+  ["Municipal electricity and water faults", "080 311 1111"], ["Crime Stop (tip-offs)", "08600 10111"]];
+const INCIDENT_NAMES = { breakin: "Break-in", theft: "Theft", suspicious: "Suspicious person or vehicle", fire: "Fire", medical: "Medical", crash: "Road crash", hazard: "Hazard", other: "Other" };
+const STATE_NAMES = { OK: "No problems reported" };
+const callRow = (name, number, cls) => { const a = make("a", "call " + (cls || "")); a.href = "tel:" + number.replace(/[^+\d]/g, ""); a.append(make("span", "", name), make("strong", "", number)); return a; };
+function incidentCard(i) {
+  const d = make("div", "pnote");
+  d.append(make("strong", "", INCIDENT_NAMES[i.type] + " · " + when(i.at)), make("div", "muted", (i.where || "A mapped property") + (i.note ? ". " + i.note : "")), make("div", "muted", "Reported by " + byWhom({ name: i.name, address: i.from })));
+  if (i.mine) d.appendChild(sure(btn("Remove", "small"), "remove", async () => { try { apply(await api("POST", "api/incident/remove", { id: i.id })); draw(); $("#dlg").close(); toast("Removed."); } catch (e) { toast(e.message); } }));
+  return d;
+}
+function incident(pid) {
+  const b = dialog("Report an incident"), err = make("p", "err"), type = make("select"), at = make("input"), what = make("textarea"), where = AddressBox("Where", api, true);
+  const field = (text, control) => { const l = make("label", "", text); l.appendChild(control); return l; };
+  type.add(new Option("Choose", "")); for (const k in INCIDENT_NAMES) type.add(new Option(INCIDENT_NAMES[k], k));
+  const place = pid || S.me.pid; if (place) where.set(place, addressName(place));
+  at.type = "datetime-local"; at.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  what.rows = 2; what.maxLength = 200;
+  b.append(make("p", "muted", "In danger? Call first. Every verified neighbour sees this with your name and address."), field("What happened", type), where.node, field("When", at), field("Short note (optional, no names)", what), err,
+    closeRow(btn("Post", "primary", async () => {
+      try { apply(await api("POST", "api/incident", { type: type.value, pid: where.pid, at: at.value ? new Date(at.value).toISOString() : "", note: what.value })); draw(); emergency(); toast("Posted."); } catch (e) { err.textContent = e.message; }
+    })));
+}
+function emergency() {
+  const b = dialog("Emergency"), m = S.me, list = make("div", "calls");
+  if (m.armed) list.appendChild(callRow("My armed response" + (company(m.armed) ? ": " + company(m.armed) : ""), m.armed, "mine"));
+  else list.appendChild(btn("Add my armed response", "wide", () => { $("#dlg").close(); openDetails(); $("#armed").scrollIntoView(); }));
+  for (const [name, n] of EMERGENCY) list.appendChild(callRow(name, n));
+  for (const c of S.contacts || []) list.appendChild(callRow(c.name, c.number));
+  b.appendChild(list);
+  if (m.master) b.appendChild(btn("Add our own numbers (CPF, watch)", "small", ownNumbers));
+  if (m.master || verified()) {
+    b.appendChild(btn("Report an incident", "primary wide", () => incident()));
+    b.appendChild(make("h2", "", (S.incidents || []).length ? "Incidents, last 7 days" : "No incidents in the last 7 days"));
+    for (const i of S.incidents || []) b.appendChild(incidentCard(i));
+    const feed = make("div", "feed"); b.appendChild(feed); services(feed);
+  }
+  b.appendChild(closeRow());
+  $("#dlg").focus();
+}
+async function services(box) {
+  const master = S.me.master;
+  const setup = () => { if (master) box.appendChild(btn("Set up load shedding (EskomSePush)", "small", espSetup)); };
+  let j;
+  try { j = await api("GET", "api/services"); } catch (e) { box.append(make("h2", "", "Load shedding and outages"), make("p", "muted", e.message)); return setup(); }
+  if (!j.configured) return setup();
+  box.append(make("h2", "", "Load shedding and outages"), make("p", "muted", j.place));
+  if (j.schedule) {
+    if (!j.schedule.length) box.appendChild(make("p", "", "No load shedding or load reduction scheduled."));
+    for (const e of j.schedule) box.appendChild(make("p", "", when(e.start) + " to " + clock(e.end) + (e.note ? " · " + e.note : "")));
+  }
+  for (const r of j.reports) box.appendChild(make("p", "", ({ electricity: "Electricity", water: "Water", internet: "Internet" })[r.category] + ": " + (STATE_NAMES[r.state] || r.state.toLowerCase().replace(/_/g, " ")) + (r.reports ? " (" + r.reports + " reports)" : "")));
+  if (j.error) box.appendChild(make("p", "err", j.error));
+  box.appendChild(make("small", "muted", "Source: EskomSePush" + (j.at ? ", fetched " + clock(j.at) : "")));
+  setup();
+}
+function ownNumbers() {
+  const b = dialog("Our own numbers"), rows = make("div"), err = make("p", "err");
+  const add = c => { const r = make("div", "row"), name = make("input"), number = make("input"); name.placeholder = "Name"; name.maxLength = 60; name.value = c.name || ""; number.type = "tel"; number.placeholder = "Number"; number.value = c.number || ""; r.append(name, number); rows.appendChild(r); };
+  (S.contacts || []).forEach(add); add({});
+  b.append(make("p", "muted", "Everyone sees these. Clear a row to remove it."), rows, btn("Another row", "small", () => add({})), err,
+    closeRow(btn("Save", "primary", async () => {
+      try { apply(await api("PUT", "api/contacts", { contacts: [...rows.children].map(r => ({ name: r.children[0].value, number: r.children[1].value })) })); emergency(); toast("Saved."); } catch (e) { err.textContent = e.message; }
+    })));
+}
+function espSetup() {
+  const b = dialog("EskomSePush"), err = make("p", "err"), token = make("input"), words = make("input"), found = make("div"), e = S.esp || {};
+  const field = (text, control) => { const l = make("label", "", text); l.appendChild(control); return l; };
+  token.type = "password"; token.autocomplete = "off"; token.placeholder = e.token ? "Saved. Type to replace." : "Paste your API token";
+  words.placeholder = "Your suburb, e.g. Musgrave";
+  const save = async (body, done) => { try { apply(await api("PUT", "api/services", body)); toast(done); espSetup(); } catch (x) { err.textContent = x.message; } };
+  const pick = (text, key, list) => { if (!list.length) return; const s = make("select"); s.add(new Option("Choose", "")); for (const a of list) s.add(new Option(a.name, a.id)); s.onchange = () => { const a = list.find(x => x.id === s.value); if (a) save({ [key]: a }, "Area saved."); }; found.appendChild(field(text, s)); };
+  b.append(make("p", "muted", "Get a token from EskomSePush. The free one is for personal, non-commercial use and has a small daily allowance."), field("API token", token), btn("Save token", "small", () => token.value.trim() ? save({ token: token.value }, "Token saved.") : (err.textContent = "Paste the token first.")),
+    make("p", "muted", "Load shedding area: " + (e.schedule ? e.schedule.name : "not chosen") + ". Outage reports area: " + (e.area ? e.area.name : "not chosen") + "."),
+    field("Find your area", words), btn("Find", "small", async () => {
+      err.textContent = ""; found.textContent = "";
+      try { const j = await api("GET", "api/services/find?text=" + encodeURIComponent(words.value)); pick("Load shedding area", "schedule", j.schedule); pick("Outage reports area", "area", j.area); if (!j.schedule.length && !j.area.length) err.textContent = "No area found."; } catch (x) { err.textContent = x.message; }
+    }), found, err, closeRow(btn("Back", "", emergency)));
+}
+$("#sosbtn").onclick = emergency;
 
 /* ---------- armed response and alerts ---------- */
 const when = at => new Date(at).toLocaleString("en-GB", { timeZone: "Africa/Johannesburg", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -589,10 +739,10 @@ function suspicious(pid) {
 async function pollAlerts() {
   if (!ready || document.hidden || !S.me || !S.me.agreed) return;
   try {
-    const a = await api("GET", "api/alerts"), now = JSON.stringify([a.alerts, a.armedAt, a.mine, a.outages, a.alertBy]);
-    if (now === JSON.stringify([S.alerts, S.armedAt, { armed: S.me.armed, alertUntil: S.me.alertUntil, armedLog: S.me.armedLog }, S.outages, S.alertBy])) return;
-    const redraw = String(S.alerts) !== String(a.alerts) || JSON.stringify(S.outages) !== JSON.stringify(a.outages);
-    S.outages = a.outages; S.alertBy = a.alertBy; S.alerts = a.alerts; S.armedAt = a.armedAt; Object.assign(S.me, a.mine); alertsView();
+    const a = await api("GET", "api/alerts"), now = JSON.stringify([a.alerts, a.armedAt, a.mine, a.outages, a.alertBy, a.incidents]);
+    if (now === JSON.stringify([S.alerts, S.armedAt, { armed: S.me.armed, alertUntil: S.me.alertUntil, armedLog: S.me.armedLog }, S.outages, S.alertBy, S.incidents])) return;
+    const redraw = String(S.alerts) !== String(a.alerts) || JSON.stringify(S.outages) !== JSON.stringify(a.outages) || JSON.stringify(S.incidents) !== JSON.stringify(a.incidents);
+    S.incidents = a.incidents; S.outages = a.outages; S.alertBy = a.alertBy; S.alerts = a.alerts; S.armedAt = a.armedAt; Object.assign(S.me, a.mine); alertsView();
     if (redraw && S.map) draw();
   } catch { /* the next round tries again */ }
 }
@@ -704,7 +854,7 @@ function list() {
   box.textContent = ""; pend.textContent = "";
   for (const p of S.pending || []) {
     const c = make("div", "card"); c.appendChild(make("strong", "", p.name));
-    c.appendChild(make("div", "muted", "Says they " + (p.use ? "own " : "live at ") + p.address + " since " + za(p.since) + (dwelling(p) ? " (" + dwelling(p) + ")" : "")));
+    c.appendChild(make("div", "muted", "Says they " + (p.use ? "own " : "live at ") + (p.unit ? "unit " + p.unit + ", " : "") + p.address + " since " + za(p.since) + (dwelling(p) ? " (" + dwelling(p) + ")" : "")));
     if (p.hold) c.appendChild(make("div", "err", "Matches a blocked person by " + p.hold.join(" and ") + ". Only you can verify them."));
     c.appendChild(sure(btn("Verify", "primary"), "I know this is true", () => act("POST", "api/verify", { id: p.id }, "Verified.")));
     pend.appendChild(c);
@@ -723,7 +873,7 @@ function list() {
 function mine() {
   const m = S.me;
   myAddress.set(m.pid, addressName(m.pid));
-  $("#mname").value = m.name; $("#mphone").value = m.phone; $("#msince").value = m.since; $("#muntil").value = m.until; $("#mkind").value = m.kind; $("#mtenure").value = m.tenure; $("#muse").value = m.use || "live"; useFields("m");
+  $("#mname").value = m.name; $("#mphone").value = m.phone; $("#msince").value = m.since; $("#muntil").value = m.until; $("#mkind").value = m.kind; $("#munit").value = m.unit || ""; $("#mtenure").value = m.tenure; $("#muse").value = m.use || "live"; useFields("m");
   $("#askcard").hidden = !(verified() && m.since);
   $("#mnow").value = m.until ? "date" : ""; $("#muntil").hidden = !m.until; $("#memail").textContent = m.email;
   $("#msince").max = $("#muntil").max = new Date().toLocaleDateString("en-CA");
@@ -757,6 +907,7 @@ function admin() {
     if (can.block) row.appendChild(sure(btn("Block"), "block", () => go("block")));
     if (can.unblock) row.appendChild(btn("Unblock", "", () => go("unblock")));
     if (can["reset-password"]) row.appendChild(sure(btn("Temporary password"), "reset password", () => go("reset-password")));
+    if (can["confirm-unit"]) row.appendChild(sure(btn("Confirm unit " + u.unit, "primary"), "they own this unit", () => go("confirm-unit")));
     if (can.remove) row.appendChild(sure(btn("Remove", "danger"), "remove account", () => go("remove")));
     d.appendChild(row); ub.appendChild(d);
   }
@@ -811,8 +962,9 @@ $("#party").onsubmit = async e => {
 async function houseAct(url, body, done) { try { apply(await api("POST", url, body)); draw(); toast(done); } catch (e) { toast(e.message); } }
 function houseView() {
   const list = S.household, bars = S.houseBars || [], members = $("#members"), held = $("#bars");
-  $("#house").hidden = !list && !bars.length; members.textContent = ""; held.textContent = "";
-  if (list && !list.length) members.append(make("p", "muted", "No tenants or employees are registered at your address."));
+  const own = S.ownership;
+  $("#house").hidden = !list && !bars.length && !own; $("#househelp").hidden = !list; ownerView(own); members.textContent = ""; held.textContent = "";
+  if (list && !list.length) members.append(make("p", "muted", "No tenants or employees are registered at your address or unit."));
   for (const m of list || []) {
     const row = make("div", "person"), acts = make("div", "row");
     row.append(make("strong", "", m.name), make("div", "muted", TENURE_NAMES[m.tenure] + (m.status === "verified" ? "" : " · not verified yet")));
@@ -829,6 +981,36 @@ function houseView() {
   $("#movedout").hidden = !S.me.movedOut;
 }
 
+/* ---------- ownership: a spouse as joint owner, or handing it over ---------- */
+const OFFER_TEXT = { spouse: "a spouse link as joint owner", transfer: "the ownership" };
+function ownerView(own) {
+  const box = $("#owner"); box.textContent = ""; if (!own) return;
+  const act = (body, done) => houseAct("api/ownership", body, done);
+  const line = (title, text, ...buttons) => { const d = make("div", "person"), r = make("div", "row"); d.append(make("strong", "", title), make("div", "muted", text)); r.append(...buttons); d.append(r); box.append(d); };
+  if (own.needsUnit) line("Unit not confirmed yet", "The master administrator must confirm your unit before you get an owner's powers.");
+  for (const o of own.received) line(o.name + " offers you " + OFFER_TEXT[o.type], "For " + (o.address || "your address") + ".",
+    sure(btn("Accept", "primary"), "accept", () => act({ action: "accept", id: o.id }, "Accepted.")), btn("Decline", "", () => act({ action: "decline", id: o.id }, "Declined.")));
+  for (const o of own.sent) line("Waiting for " + o.name, "You offered " + OFFER_TEXT[o.type] + ". It lapses after 14 days.", btn("Cancel offer", "", () => act({ action: "cancel", id: o.id }, "Cancelled.")));
+  if (own.spouse) line("Spouse: " + own.spouse.name, "Linked as joint owner. Unlinking undoes the ownership that came with the link.", sure(btn("Unlink", ""), "unlink", () => act({ action: "unlink" }, "Unlinked.")));
+  if (!own.owner) return;
+  if (!own.candidates.length) { if (!own.spouse) box.append(make("p", "muted", "To link a spouse or transfer ownership, the other person first creates an account at your address or unit.")); return; }
+  const pick = (text, people, extra, label, body) => {
+    if (!people.length) return;
+    const f = make("div", "person"), who = make("select"), l = make("label", "", text), r = make("div", "row");
+    who.add(new Option("Choose a person", "")); for (const c of people) who.add(new Option(c.name, c.id)); l.appendChild(who); f.append(l, ...extra);
+    r.append(sure(btn(label, ""), label.toLowerCase(), () => who.value ? act({ ...body(), action: "offer", to: who.value }, "Offer sent.") : toast("Choose a person.")));
+    f.append(r); box.append(f);
+  };
+  pick("Link a spouse as joint owner", own.candidates.filter(c => c.spouse), [], "Send link", () => ({ type: "spouse" }));
+  const after = make("select"), al = make("label", "", "After the transfer I am");
+  after.add(new Option("Choose", "")); after.add(new Option("Moving out", "leave")); after.add(new Option("Staying as a tenant", "tenant")); al.appendChild(after);
+  pick("Transfer ownership to", own.candidates, [al], "Offer ownership", () => ({ type: "transfer", after: after.value }));
+}
+function offerBanner() {
+  const o = S.ownership && S.ownership.received[0]; if (!o) return;
+  $("#bannertext").textContent = o.name + " offers you " + OFFER_TEXT[o.type] + ". Answer under Settings."; $("#banner").hidden = false; $("#godetails").hidden = false;
+}
+
 /* ---------- state, settings and start ---------- */
 function noticeInto(box) { box.textContent = ""; for (const [h, t] of S.notice.sections) box.append(make("h3", "", h), make("p", "", t)); }
 function apply(next, refit) {
@@ -840,8 +1022,8 @@ function apply(next, refit) {
   b.textContent = m.mustChange ? "You signed in with a temporary password. Change it in Settings." : blocked ? "Your account is blocked. You can report abuse to the master administrator" + (S.contact ? " (" + S.contact + ")" : "") + " or delete your account." : m.status === "verified" ? (m.pid && !m.since && !m.master ? "You are verified. Add the date you moved in to see your neighbours." : "") : !m.pid ? "Start by filling in My details. A neighbour then verifies you." : "Waiting for a nearby neighbour or the Street Admin to verify you.";
   $("#banner").hidden = !b.textContent || !m.agreed; $("#appeal").hidden = !blocked;
   $("#godetails").hidden = blocked || !(!m.pid || m.status === "verified" && !m.since && !m.master);
-  admin(); mine(); list(); extras(); demo(); alertsView(); houseView(); $("#anum").value = S.me.armed || ""; $("#anum").oninput();
-  if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#htenure").value ||= S.me.tenure; if (S.me.tenure === "owner") $("#huse").value ||= S.me.use || "live"; useFields("h"); $("#hsince").value ||= S.me.since; $("#hphone").value ||= S.me.phone; if (S.me.pid && !homeAddress.pid) homeAddress.set(S.me.pid, addressName(S.me.pid)); $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
+  admin(); mine(); list(); extras(); demo(); alertsView(); houseView(); offerBanner(); $("#sosbtn").hidden = !S.me.agreed; $("#anum").value = S.me.armed || ""; $("#anum").oninput();
+  if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#hunit").value ||= S.me.unit || ""; $("#htenure").value ||= S.me.tenure; if (S.me.tenure === "owner") $("#huse").value ||= S.me.use || "live"; useFields("h"); $("#hsince").value ||= S.me.since; $("#hphone").value ||= S.me.phone; if (S.me.pid && !homeAddress.pid) homeAddress.set(S.me.pid, addressName(S.me.pid)); $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
   show(tab); if (S.map) draw(refit);
 }
 async function act(method, url, body, done) {
@@ -860,20 +1042,22 @@ $("#reportbtn").onclick = () => report("", null, "suspicious");
 // Only an owner is asked whether they live there; the wording of the dates follows the answer.
 function useFields(x) {
   const owner = $("#" + x + "tenure").value === "owner", away = owner && ["rented", "nonres"].includes($("#" + x + "use").value);
+  const flat = $("#" + x + "kind").value === "apartment";
+  $("#" + x + "unitbox").hidden = !flat; $("#" + x + "unit").required = flat;
   $("#" + x + "usebox").hidden = !owner; $("#" + x + "use").required = owner;
   $("#" + x + "sincetext").textContent = away ? "Owner since" : "Resident since";
   if (x === "m") { $("#mnow").options[0].textContent = away ? "I still own it" : "I still live here"; $("#mnow").options[1].textContent = away ? "A date I stopped owning it" : "A date I left"; }
 }
-for (const x of ["m", "h"]) for (const f of ["tenure", "use"]) $("#" + x + f).addEventListener("change", () => useFields(x));
+for (const x of ["m", "h"]) for (const f of ["kind", "tenure", "use"]) $("#" + x + f).addEventListener("change", () => useFields(x));
 $("#mnow").onchange = () => { $("#muntil").hidden = !$("#mnow").value; $("#muntil").required = !!$("#mnow").value; };
 $("#profile").onsubmit = async e => {
   e.preventDefault(); $("#merr").textContent = "";
-  try { apply(await api("PUT", "api/profile", { name: $("#mname").value, pid: myAddress.pid, kind: $("#mkind").value, tenure: $("#mtenure").value, use: $("#muse").value, since: $("#msince").value, until: $("#mnow").value ? $("#muntil").value : "", phone: $("#mphone").value })); toast("Saved."); }
+  try { apply(await api("PUT", "api/profile", { name: $("#mname").value, pid: myAddress.pid, kind: $("#mkind").value, unit: $("#munit").value, tenure: $("#mtenure").value, use: $("#muse").value, since: $("#msince").value, until: $("#mnow").value ? $("#muntil").value : "", phone: $("#mphone").value })); toast("Saved."); }
   catch (x) { $("#merr").textContent = x.message; }
 };
 $("#homeform").onsubmit = async e => {
   e.preventDefault(); $("#herr").textContent = "";
-  try { const next = await api("PUT", "api/profile", { name: S.me.name, pid: homeAddress.pid, kind: $("#hkind").value, tenure: $("#htenure").value, use: $("#huse").value, since: $("#hsince").value, until: S.me.until, phone: $("#hphone").value }); tab = "map"; apply(next, true); toast("Saved."); }
+  try { const next = await api("PUT", "api/profile", { name: S.me.name, pid: homeAddress.pid, kind: $("#hkind").value, unit: $("#hunit").value, tenure: $("#htenure").value, use: $("#huse").value, since: $("#hsince").value, until: S.me.until, phone: $("#hphone").value }); tab = "map"; apply(next, true); toast("Saved."); }
   catch (x) { $("#herr").textContent = x.message; }
 };
 $("#cgo").onclick = async () => {
@@ -902,6 +1086,7 @@ $("[data-settings]").onclick = () => show(tab === "set" ? "map" : "set");
 const QA = window.JZQuick ? JZQuick({ app: "neighbourhood-watch", name: "Neighbourly", request: (m, p, b) => api(m, p, b) }) : null;
 $("#quick").onclick = () => QA && QA.manage();
 $("#signout").onclick = $("[data-logout]").onclick = toGate;
+fetch("api/version", { cache: "no-store" }).then(r => r.json()).then(j => { if (j && j.version) $("#appv").textContent = "v" + j.version; }).catch(() => {});   // the version, next to the title
 let ready = false;
 addEventListener("jz-theme", () => { if (ready) setTimeout(() => api("PUT", "api/prefs", { theme: document.documentElement.dataset.theme || "" }).catch(() => {}), 0); });
 (async () => {
@@ -909,7 +1094,7 @@ addEventListener("jz-theme", () => { if (ready) setTimeout(() => api("PUT", "api
   try {
     const first = await api("GET", "api/state"), prefs = first.me.prefs || {};
     mapMode = BASES[prefs.map] ? prefs.map : "council";
-    hidden = new Set((prefs.hide || []).filter(k => LAYERS[k])); applyLayers();
+    hidden = new Set((prefs.hide || []).filter(k => LAYERS[k])); applyLayers(); shown = new Set((prefs.over || []).filter(k => OVERLAYS[k]));
     if (window.JZBar) JZBar.setUser({ name: first.me.name });
     if (prefs.theme && window.JZTheme) JZTheme.set(prefs.theme, true);
     store("nw.known", "1");

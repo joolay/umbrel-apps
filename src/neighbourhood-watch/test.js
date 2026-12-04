@@ -376,6 +376,58 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
     assert.equal((await act(owner, await id(back.j.token), "remove")).status, 200);   // same powers while living elsewhere
     assert.equal((await profile(back.j.token, "Elsie", home.id, { tenure: "employee", use: "rented" })).j.me.use, "");
     for (const t of [owner, ten, back.j.token]) await call(admin, "POST", "/api/admin/user", { id: await id(t), action: "remove" });
+    // apartments: each unit is its own household, and a unit owner has no powers until the master confirms the unit
+    const flat = async (n, unit, tenure) => { const r = await join(n, { kind: "apartment", unit, tenure }); assert.equal(r.status, 200, n + " " + JSON.stringify(r.j)); return r; };
+    assert.equal((await join("Nounit", { kind: "apartment" })).status, 400);
+    const ann = (await flat("Aunita", "5", "owner")).j.token, tia = (await flat("Tiasha", "5", "tenant")).j.token, rex = (await flat("Rexford", "6", "tenant")).j.token;
+    for (const t of [tia, rex]) await call(admin, "POST", "/api/verify", { id: await id(t) });
+    await call(admin, "POST", "/api/verify", { id: await id(ann) });
+    assert.deepEqual((await state(ann)).household.map(m => m.name), ["Tiasha"]);
+    assert.equal((await act(ann, await id(rex), "remove")).status, 403);
+    // spouse: only to someone in the same unit, only once accepted
+    const sam = (await flat("Samira", "5", "tenant")).j.token, offer = (t, o) => call(t, "POST", "/api/ownership", o);
+    assert.equal((await offer(ann, { action: "offer", type: "spouse", to: await id(rex) })).status, 403);
+    assert.equal((await offer(tia, { action: "offer", type: "spouse", to: await id(sam) })).status, 403);
+    await offer(ann, { action: "offer", type: "spouse", to: await id(sam) });
+    assert.equal((await state(sam)).me.tenure, "tenant");
+    const asked = (await state(sam)).ownership.received[0];
+    assert.equal((await offer(tia, { action: "accept", id: asked.id })).status, 404);
+    assert.equal((await offer(sam, { action: "accept", id: asked.id })).status, 200);
+    let s5 = await state(sam);
+    assert(s5.me.tenure === "owner" && s5.me.status === "verified" && s5.ownership.spouse.name === "Aunita" && s5.household.some(m => m.name === "Tiasha"));
+    assert.equal((await act(ann, await id(sam), "block")).status, 403);
+    // unlinking puts them back, and still does not let either remove the other
+    await offer(ann, { action: "unlink" });
+    assert.equal((await state(sam)).me.tenure, "tenant");
+    assert.equal((await act(ann, await id(sam), "block")).status, 403);
+    // transfer: takes effect only when accepted; the old owner stays as a tenant
+    assert.equal((await offer(ann, { action: "offer", type: "transfer", to: await id(tia) })).status, 400);
+    await offer(ann, { action: "offer", type: "transfer", to: await id(tia), after: "tenant" });
+    await offer(tia, { action: "accept", id: (await state(tia)).ownership.received[0].id });
+    assert.equal((await state(tia)).me.tenure, "owner");
+    assert.equal((await state(ann)).me.tenure, "tenant");
+    assert((await state(tia)).household.some(m => m.name === "Aunita"));
+    // incidents: verified people only, reporter named, removable by the reporter or the master; only the master adds numbers
+    const place = (await state(ann)).me.pid, post = (t, o) => call(t, "POST", "/api/incident", { type: "theft", pid: place, note: "Bin taken", ...o });
+    const unverified = (await join("Newbie", {})).j.token;
+    assert.equal((await post(unverified)).status, 403);
+    assert.equal((await post(ann, { type: "nope" })).status, 400);
+    assert.equal((await post(ann, { at: "2020-01-01T00:00:00Z" })).status, 400);
+    assert.equal((await post(ann)).status, 200);
+    const seen = (await state(tia)).incidents[0];
+    assert(seen.name && seen.note === "Bin taken" && !seen.mine);
+    assert.deepEqual((await state(unverified)).incidents || [], []);
+    assert.equal((await call(tia, "POST", "/api/incident/remove", { id: seen.id })).status, 404);
+    assert.equal((await call(admin, "POST", "/api/incident/remove", { id: seen.id })).status, 200);
+    assert.equal((await call(ann, "PUT", "/api/contacts", { contacts: [] })).status, 403);
+    assert.equal((await call(ann, "PUT", "/api/services", { token: "x" })).status, 403);
+    const set = await call(admin, "PUT", "/api/contacts", { contacts: [{ name: "CPF", number: "031 000 0000" }, { name: "", number: "" }] });
+    assert.equal(set.j.contacts.length, 1);
+    assert.equal((await call(ann, "GET", "/api/services")).j.configured, false);
+    const keyed = await call(admin, "PUT", "/api/services", { token: "secret-token" });
+    assert(keyed.j.esp.token === true && !JSON.stringify(keyed.j).includes("secret-token"));
+    await call(admin, "POST", "/api/admin/user", { id: await id(unverified), action: "remove" });
+    for (const t of [ann, tia, rex, sam]) await call(admin, "POST", "/api/admin/user", { id: await id(t), action: "remove" });
   }
 
   // demo, notes and invitations
@@ -484,6 +536,19 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   assert.equal(found.name, "Test Road"); assert.equal(found.parcels[0].address, "7 Test Road");
   await assert.rejects(streets.findStreet("ab", SEED, fake));
 
+  // EskomSePush: one call per answer until it goes stale; a refusal keeps the last good answer and says why
+  const services = require("./services"), realFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async (url, o) => {
+    calls++; assert.equal(o.headers.token, "t0ken");
+    return { ok: true, json: async () => url.includes("/schedule") ? { events: [{ start: "2026-12-04T18:00:00+02:00", end: "2026-12-04T20:00:00+02:00", note: "Stage 2" }] } : { health: { state: "OK" }, reports: [1, 2] } };
+  };
+  const first = await services.status("t0ken", "sched", "area_1");
+  assert(first.schedule.length === 1 && first.reports.map(r => r.category).join() === "electricity,water,internet" && first.reports[2].reports === 2);
+  await services.status("t0ken", "sched", "area_1"); assert.equal(calls, 4);
+  services.forget(); global.fetch = async () => ({ ok: false, status: 429 });
+  assert.match((await services.status("t0ken", "sched", "")).error, /allowance/);
+  global.fetch = realFetch;
   console.log("ok");
   // address search: the map's own addresses while typing; OpenStreetMap only on request, matched to a property
   const address = require("./address"), parcels = new Map(SEED.parcels.map(p => [p.id, p])), home = SEED.parcels.find(p => p.address);

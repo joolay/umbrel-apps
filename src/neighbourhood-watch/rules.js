@@ -83,17 +83,30 @@ function mayVerify(viewer, target, ctx) {
 }
 // One house: the same plot, or plots the municipality gives the same address.
 const sameHouse = (a, b, ctx) => !!a && !!b && (a === b || !!(ctx.parcels.get(a) || {}).address && (ctx.parcels.get(a) || {}).address === (ctx.parcels.get(b) || {}).address);
-// A verified owner living there. Apartments are left out: their owners share one address.
-function ownsHouse(u, pid, ctx) {
+// Apartments and sectional units share one outline, so each unit is its own household.
+const unitKey = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const homeUnit = d => (d && d.kind === "apartment" ? unitKey(d.unit) : "");
+// A verified owner of that house, or of that unit. A unit counts only once the master administrator has confirmed it,
+// so nobody can claim someone else's flat.
+function ownsHouse(u, pid, ctx, unit) {
   if (!active(u, ctx.version) || !sameHouse(u.pid, pid, ctx)) return false;
-  const d = ctx.open(u);
-  return d.tenure === "owner" && d.kind !== "apartment" && lives(u, d);
+  const d = ctx.open(u), mine = homeUnit(d);
+  if (d.kind === "apartment" && (!mine || !(u.master || u.unitOk === mine))) return false;
+  return d.tenure === "owner" && lives(u, d) && mine === (unit || "");
 }
 // May this owner remove or block that person from the house? Tenants and employees only, never an administrator.
 function mayEvict(actor, target, ctx) {
-  if (actor.id === target.id || target.master || target.admin || !agreed(target, ctx.version) || !ownsHouse(actor, target.pid, ctx)) return false;
-  const t = ctx.open(target);
-  return (t.tenure === "tenant" || t.tenure === "employee") && t.kind !== "apartment" && !t.until;
+  if (actor.id === target.id || target.master || target.admin || target.noEvict || !agreed(target, ctx.version)) return false;
+  const t = ctx.open(target), unit = homeUnit(t);
+  if (t.kind === "apartment" && !unit) return false;
+  return ownsHouse(actor, target.pid, ctx, unit) && (t.tenure === "tenant" || t.tenure === "employee") && !t.until;
+}
+// May this owner offer that person a spouse link or the ownership? Only someone registered at the same house or unit.
+function mayOffer(owner, target, ctx) {
+  if (owner.id === target.id || owner.coOwnerOf || owner.spouse === target.id || target.status === "suspended" || target.hold || !agreed(target, ctx.version)) return false;
+  const t = ctx.open(target), unit = homeUnit(t);
+  if (!target.pid || !t.since || t.until || (t.kind === "apartment" && !unit)) return false;
+  return ownsHouse(owner, target.pid, ctx, unit);
 }
 // Who may invite someone to a property: the master anywhere; a verified resident only close to home.
 function mayInvite(u, pid, ctx) {
@@ -103,4 +116,4 @@ function mayInvite(u, pid, ctx) {
 }
 // Reports go to the master and to whoever the reporter chose, never to the person they are about.
 const readsReport = (viewer, r) => !!viewer.master || (!!viewer.admin && r.target !== viewer.id && (r.to === "all" || r.to === viewer.id));
-module.exports = { useOf, sameHouse, ownsHouse, mayEvict, sameNameKey, phoneKey, phone, KINDS, TENURES, mayInvite, streetName, sameStreet, mayManage, str, date, email, today, gap, lineGap, lives, agreed, active, sees, adminReads, mayVerify, readsReport, radiusOf, DEFAULT_RADIUS, MIN_RADIUS, MAX_RADIUS };
+module.exports = { unitKey, homeUnit, mayOffer, useOf, sameHouse, ownsHouse, mayEvict, sameNameKey, phoneKey, phone, KINDS, TENURES, mayInvite, streetName, sameStreet, mayManage, str, date, email, today, gap, lineGap, lives, agreed, active, sees, adminReads, mayVerify, readsReport, radiusOf, DEFAULT_RADIUS, MIN_RADIUS, MAX_RADIUS };
