@@ -98,7 +98,6 @@ html.mapmode .mapbox{flex:1;height:auto;min-height:0;touch-action:none;user-sele
 .call{display:block;text-align:center;text-decoration:none;margin:8px 0}
 #reachbtn svg,#satbtn svg{display:block}
 /* Phones and tablets turn the map with two fingers. */
-@media (pointer:coarse){#rl,#rr{display:none}}
 .reach[hidden]{display:none}
 /* The map runs from under the top bar and tabs to the edges of the screen. Banners sit above it with their own margin. */
 html.mapmode .wrap{padding:0!important;max-width:none!important}
@@ -121,7 +120,7 @@ html.mapmode .tools{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 #map polygon.found{stroke:var(--accent);stroke-width:5;fill:#facc15;fill-opacity:.55;vector-effect:non-scaling-stroke}
 
 .tools>.btn svg{width:28px;height:28px}
-@media (max-height:500px){.reach,html.mapmode .reach{left:calc(188px + env(safe-area-inset-left,0px))}}
+@media (max-height:500px){.reach,html.mapmode .reach{left:calc(130px + env(safe-area-inset-left,0px))}}
 #dlg .addr-list{display:grid;gap:6px;margin:8px 0}#dlg .addr-list .addr-item{justify-content:flex-start;width:100%}
 /* windows: the map stays visible behind them; no ring round the window itself */
 #dlg::backdrop{background:rgba(5,8,16,.25);-webkit-backdrop-filter:none;backdrop-filter:none}
@@ -138,3 +137,21 @@ html.mapmode .tools{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 .tilegrid .tile-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:76px;padding:10px 6px;white-space:normal;text-align:center;line-height:1.2;border-radius:var(--r-sm)}
 .tile-btn svg{width:26px;height:26px;flex:none}
 #dlg,#dlg.card{background:var(--solid)}
+@media (pointer:coarse){#rl,#rr{display:none}}
+/* the eThekwini map carries its own street names and numbers */
+.council .num,.council .street{display:none}
+.council .parcel{fill:rgba(255,255,255,.04)}.council .parcel.has{fill:rgba(251,191,36,.5)}.council .parcel.picked{fill:rgba(59,130,246,.45)}.council .parcel.mine{fill:rgba(167,139,250,.55)}.council .parcel.noted{fill:rgba(236,72,153,.35)}
+.council .house{fill:rgba(217,130,91,.28)}
+#scalekey{position:absolute;left:max(10px,env(safe-area-inset-left,0px));bottom:calc(8px + env(safe-area-inset-bottom,0px));box-sizing:border-box;height:18px;font:600 11px/14px system-ui,sans-serif;text-align:center;white-space:nowrap;color:#111;text-shadow:0 0 3px #fff,0 0 3px #fff;border:2px solid #111;border-top:0;box-shadow:0 1px 0 #fff;pointer-events:none}
+.sat #scalekey{color:#fff;border-color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;box-shadow:none}
+.tools,html.mapmode .tools{bottom:calc(32px + env(safe-area-inset-bottom,0px))}
+#credit,html.mapmode #credit{max-width:calc(100% - 150px)}
+/* what shows on the map */
+.layers{position:absolute;left:calc(72px + env(safe-area-inset-left,0px));top:10px;max-width:calc(100% - 84px);max-height:calc(100% - 44px);overflow:auto;margin:0;padding:8px 14px;z-index:3}
+@media (max-height:500px){.layers{left:calc(130px + env(safe-area-inset-left,0px));max-width:calc(100% - 140px)}}
+.layers[hidden]{display:none}
+#layers label.layer{display:flex;flex-direction:row;justify-content:flex-start;color:inherit;font-weight:500;align-items:center;gap:10px;margin:0;min-height:36px;font-size:14px;white-space:nowrap;cursor:pointer}
+#layers label.layer input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--accent)}
+.mapbox.hide-parcels .parcel{stroke:transparent}.mapbox.hide-people .parcel.has,.mapbox.hide-people .parcel.mine,.mapbox.hide-people .parcel.noted{fill:transparent;stroke-dasharray:none;stroke-width:1.2}
+.mapbox.hide-parcels.hide-people .parcel{stroke:transparent;fill:transparent}.mapbox.hide-parcels .parcel:not(.has):not(.mine):not(.noted):not(.picked){fill:transparent}
+.mapbox.hide-houses .house,.mapbox.hide-houses .extra .roof,.mapbox.hide-around .extra,.mapbox.hide-labels .num,.mapbox.hide-labels .street,.mapbox.hide-reach .reachshape,.mapbox.hide-outages .outage,.mapbox.hide-outages .outicon,.mapbox.hide-scale #scalekey{display:none}

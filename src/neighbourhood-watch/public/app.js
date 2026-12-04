@@ -1,6 +1,6 @@
 "use strict";
 const $ = s => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
-let sat = false, M = new DOMMatrix(), angle = 0, world;
+let mapMode = "council", M = new DOMMatrix(), angle = 0, world;
 let S = { me: null, map: null, neighbours: [], pending: [] }, view = null, full = null, tab = "map", street = null;
 
 const token = () => { try { return localStorage.getItem("gd.token") || ""; } catch { return ""; } };
@@ -34,7 +34,7 @@ const addressName = id => { const p = S.map && S.map.parcels.find(x => x.id === 
 
 /* ---------- tabs: opening one always closes the pane and dialogs that were open ---------- */
 function show(name) {
-  showReach(false);
+  showReach(false); showLayers(false);
   if (name !== "map") stopMe();
   if ($("#dlg").open) $("#dlg").close();
   if (street && name !== "map") endStreet();
@@ -55,7 +55,7 @@ function openDetails() { show("set"); scrollTo(0, 0); }
 /* ---------- map ---------- */
 const K = Math.cos(29.85 * Math.PI / 180) * 111320, xy = p => [p[0] * K, -p[1] * 110850];
 const poly = (ring, cls) => { const e = document.createElementNS(NS, "polygon"); e.setAttribute("points", ring.map(p => { const q = xy(p); return (q[0] - view.ox).toFixed(1) + "," + (q[1] - view.oy).toFixed(1); }).join(" ")); e.setAttribute("class", cls); return e; };
-const setBox = () => $("#map").setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+const setBox = () => { $("#map").setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`); scaleKey(); };
 const AERIAL = "https://gis.durban.gov.za/server/rest/services/AerialPhotography/AerialPhotography2026/ImageServer/exportImage";
 const el = (name, attrs) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const local = pt => { const q = xy(pt); return [q[0] - view.ox, q[1] - view.oy]; };
@@ -82,9 +82,33 @@ function streetMap(b, to) {
     to.appendChild(el("image", { href: OSM_TILES.replace("{z}", z).replace("{x}", x).replace("{y}", y), x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
   }
 }
+// eThekwini's own street map: roads, parcels and street numbers, drawn by the municipality's server for the tiles in view.
+const COUNCIL = "https://gis.durban.gov.za/server/rest/services/WebViewers/EXT_Cadastral_Services/MapServer/export";
+const pixelsPerMetre = () => { const c = $("#map").getScreenCTM(); return c ? Math.hypot(c.a, c.b) : 0; };
+function councilMap(b, to) {
+  const ppm = pixelsPerMetre(); if (!ppm) return;
+  let T = 0.0005;
+  while (T < 0.008 && T * K * ppm < 256) T *= 2;   // wider tiles than this and the server leaves the roads off   // about 256 to 512 screen pixels a tile, so its lettering stays readable
+  const lo = v => Math.floor(v / T);
+  while ((lo(b.east) - lo(b.west) + 1) * (lo(b.north) - lo(b.south) + 1) > 48) T *= 2;
+  for (let i = lo(b.west); i <= lo(b.east); i++) for (let j = lo(b.south); j <= lo(b.north); j++) {
+    const a = local([i * T, (j + 1) * T]), c = local([(i + 1) * T, j * T]);
+    const bbox = [i * T, j * T, (i + 1) * T, (j + 1) * T].map(n => n.toFixed(6)).join(",");
+    to.appendChild(el("image", { href: `${COUNCIL}?bbox=${bbox}&bboxSR=4326&imageSR=3857&size=768,885&dpi=192&layers=show:1,3,18&format=png32&transparent=true&f=image`, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+  }
+}
+const BASES = { council: councilMap, osm: streetMap, satellite: aerial };
+const MAP_NAMES = { council: "eThekwini map", osm: "OpenStreetMap", satellite: "Satellite" };
+// The distance key: the longest round length that fits in about a hundred pixels.
+function scaleKey() {
+  const ppm = pixelsPerMetre(), key = $("#scalekey");
+  key.hidden = !ppm; if (!ppm) return;
+  const m = [1000, 500, 200, 100, 50, 20, 10, 5].find(n => n * ppm <= 110) || 5;
+  key.style.width = Math.round(m * ppm) + "px"; key.textContent = m < 1000 ? m + " m" : m / 1000 + " km";
+}
 const bounds = (points, pad) => ({ west: Math.min(...points.map(p => p[0])) - pad, east: Math.max(...points.map(p => p[0])) + pad, south: Math.min(...points.map(p => p[1])) - pad, north: Math.max(...points.map(p => p[1])) + pad });
 const tiles = (b, to) => {   // pictures already on the map stay put, so panning does not flash
-  const next = el("g", {}); (sat ? aerial : streetMap)(b, next);
+  const next = el("g", {}); BASES[mapMode](b, next);
   const want = new Map([...next.children].map(i => [i.getAttribute("href"), i]));
   // A picture that stays is never taken out and put back: the iPhone then stops drawing it.
   for (const old of [...to.children]) if (!want.delete(old.getAttribute("href"))) old.remove();
@@ -210,7 +234,7 @@ function sizeArea() {   // as large a circle as fits clear of the buttons
 function refreshTiles() {
   const r = $("#map").getBoundingClientRect(); if (!base || !r.width || !r.height) return;
   const seen = bounds([geoAt(r.left, r.top), geoAt(r.right, r.top), geoAt(r.left, r.bottom), geoAt(r.right, r.bottom)], 0);
-  tiles(seen, base); if (tab === "map") outlines(seen);
+  scaleKey(); tiles(seen, base); if (tab === "map") outlines(seen);
 }
 function areaMoved() {   // after every pan, zoom or turn
   if (!areaTimer) areaTimer = setTimeout(() => { areaTimer = 0; refreshTiles(); }, 250);
@@ -230,7 +254,8 @@ function areaMode(on) {
 }
 function credit() {
   const c = $("#credit"); c.textContent = "";
-  if (sat) { c.textContent = "Aerial photos and outlines: eThekwini Municipality"; return; }
+  if (mapMode === "satellite") { c.textContent = "Aerial photos and outlines: eThekwini Municipality"; return; }
+  if (mapMode === "council") { c.textContent = "Map: eThekwini Municipality"; return; }
   const a = make("a", "", "© OpenStreetMap contributors"); a.href = "https://www.openstreetmap.org/copyright"; a.target = "_blank"; a.rel = "noopener"; c.appendChild(a); c.append(" · Outlines: eThekwini");
 }
 function label(text, x, y, cls, along) {
@@ -254,7 +279,7 @@ function rotate(deg, cx, cy) {
 }
 function draw(refit) {
   const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat(street.roads || { name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
-  svg.textContent = ""; world = null; extra = null; drawn = new Set(); svg.parentNode.classList.toggle("sat", sat); svg.parentNode.classList.toggle("osm", !sat);
+  svg.textContent = ""; world = null; extra = null; drawn = new Set(); for (const [cls, mode] of [["sat", "satellite"], ["osm", "osm"], ["council", "council"]]) svg.parentNode.classList.toggle(cls, mapMode === mode);
   credit();
   if (!m || !m.parcels.length) return;
   if (refit || !view) {
@@ -266,7 +291,7 @@ function draw(refit) {
   base = world.appendChild(el("g", {}));
   extra = world.appendChild(el("g", { class: "extra" })); for (const v of cells.values()) paintCell(v);
   const reach = el("g", { class: "reachshape" });
-  tiles(bounds(m.parcels.flatMap(p => p.ring), 0.0006), base);
+  if (mapMode !== "council") tiles(bounds(m.parcels.flatMap(p => p.ring), 0.0006), base);   // the eThekwini tiles depend on the zoom: loaded for the view below
   const lived = new Set(S.neighbours.filter(n => !n.until).map(n => n.pid)), fresh = new Set(street ? street.parcels.map(p => p.id) : []), noted = new Set((S.prefills || []).map(n => n.pid));
   for (const p of m.parcels) {
     const e = poly(p.ring, "parcel" + (fresh.has(p.id) ? " picked" : p.id === S.me.pid ? " mine" : lived.has(p.id) ? " has" : noted.has(p.id) ? " noted" : ""));
@@ -292,12 +317,21 @@ function draw(refit) {
     for (const line of road.lines) for (let i = 1; i < line.length; i++) { const a = local(line[i - 1]), b = local(line[i]), len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || len > best.len) best = { a, b, len }; }
     if (best) label(road.name, (best.a[0] + best.b[0]) / 2, (best.a[1] + best.b[1]) / 2, "street", Math.atan2(best.b[1] - best.a[1], best.b[0] - best.a[0]) * 180 / Math.PI);
   }
-  drawMe(); turn(); setBox(); areaMoved();
+  drawMe(); turn(); setBox();
+  if (refit) { const wide = shortSide(); if (wide > FAR) zoom(FAR / wide); }
+  areaMoved();
 }
+// How far out the map goes, in metres across the shorter side of the screen: further only asks the map servers for more.
+const FAR = 1200, FAR_AREA = 2600;
+const shortSide = () => { const r = $("#map").getBoundingClientRect(), ppm = pixelsPerMetre(); return ppm ? Math.min(r.width, r.height) / ppm : 0; };
 function zoom(f, cx, cy) {
   if (!view) return;
+  if (f > 1) {   // never further than the whole mapped area, nor than the limit
+    const wide = shortSide(), most = Math.min(wide ? (area ? FAR_AREA : FAR) / wide : f, full.w * (area ? 5 : 1.1) / view.w);
+    f = Math.max(1, Math.min(f, most));
+  }
   const r = $("#map").getBoundingClientRect(), pt = toMap(cx ?? r.left + r.width / 2, cy ?? r.top + r.height / 2);
-  const w = Math.max(30, Math.min(full.w * (area ? 5 : 3), view.w * f)), k = w / view.w;
+  const w = Math.max(30, view.w * f), k = w / view.w;
   view.x = pt.x - (pt.x - view.x) * k; view.y = pt.y - (pt.y - view.y) * k; view.w = w; view.h *= k; setBox(); areaMoved();
 }
 function toMap(cx, cy) { const s = $("#map"), p = s.createSVGPoint(); p.x = cx; p.y = cy; return p.matrixTransform(s.getScreenCTM().inverse()); }
@@ -320,7 +354,7 @@ addEventListener("resize", areaMoved);
 // Gestures on the map move only the map: never the page, never the browser's own zoom (iPhone ignores CSS for that).
 for (const type of ["gesturestart", "gesturechange", "touchmove", "wheel"]) $(".mapbox").addEventListener(type, e => { if (e.target.type !== "range") e.preventDefault(); }, { passive: false });
 $("#map").addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
-$("#zin").onclick = () => zoom(0.7); $("#zout").onclick = () => zoom(1.4); $("#zfit").onclick = () => draw(true);
+$("#zfit").onclick = () => draw(true);
 /* ---------- my home and search: bring a property to the middle of the map ---------- */
 function goTo(pid) {
   const p = view && S.map && S.map.parcels.find(x => x.id === pid); if (!p) return toast("That property is not on the map.");
@@ -331,7 +365,7 @@ function goTo(pid) {
   if (e) { e.classList.add("found"); setTimeout(() => e.classList.remove("found"), 4000); }
 }
 function search() {
-  showReach(false);
+  showReach(false); showLayers(false);
   const b = dialog("Search"), q = make("input"), list = make("div", "addr-list");
   q.type = "search"; q.placeholder = "Address or neighbour's name"; q.autocomplete = "off";
   q.setAttribute("aria-label", q.placeholder);
@@ -350,15 +384,34 @@ function search() {
 $("#homebtn").onclick = () => S.me.pid ? goTo(S.me.pid) : toast("Add your address in My details first.");
 $("#findbtn").onclick = search;
 $("#rl").onclick = () => rotate(-15); $("#rr").onclick = () => rotate(15); $("#nbtn").onclick = compassTap;
+// What is drawn on the map. Security alerts are not on the list: they always show.
+const LAYERS = { parcels: "Property outlines", houses: "Buildings", around: "Surrounding outlines", labels: "Street names and numbers", people: "Resident colours", reach: "Who can see me circle", outages: "Water and power outages", scale: "Distance key" };
+let hidden = new Set();
+function applyLayers() { for (const k in LAYERS) $(".mapbox").classList.toggle("hide-" + k, hidden.has(k)); }
+function showLayers(on) {
+  $("#layers").hidden = !on; $("#layerbtn").setAttribute("aria-expanded", on); $("#layerbtn").setAttribute("aria-pressed", on);
+  if (on) showReach(false);
+}
+for (const [key, name] of Object.entries(LAYERS)) {
+  const row = make("label", "layer"), box = make("input", ""); box.type = "checkbox"; box.dataset.layer = key;
+  box.onchange = () => { box.checked ? hidden.delete(key) : hidden.add(key); applyLayers(); api("PUT", "api/prefs", { hide: [...hidden] }).catch(() => {}); };
+  row.append(box, " " + name); $("#layers").appendChild(row);
+}
+$("#layers").appendChild(make("small", "muted", "Security alerts always show."));
+$("#layerbtn").onclick = () => { for (const box of $("#layers").querySelectorAll("input")) box.checked = !hidden.has(box.dataset.layer); showLayers($("#layers").hidden); };
 function showReach(on) {
+  if (on) showLayers(false);
   $("#reach").hidden = !on; $("#reachbtn").setAttribute("aria-expanded", on); $("#reachbtn").setAttribute("aria-pressed", on);
 }
 $("#reachbtn").onclick = () => showReach($("#reach").hidden);
-$("#map").addEventListener("pointerdown", () => showReach(false));
+$("#map").addEventListener("pointerdown", () => { showReach(false); showLayers(false); });
 $("#radius").oninput = () => { $("#rval").textContent = $("#radius").value; const z = document.querySelector(".reachshape polygon"); if (z) z.setAttribute("stroke-width", 2 * +$("#radius").value); };
 $("#radius").onchange = () => act("PUT", "api/sharing", { radius: +$("#radius").value }, "Distance saved.");
 $("#shareadmin").onchange = () => act("PUT", "api/sharing", { shareAdmin: $("#shareadmin").checked }, "Saved.");
-$("#satbtn").onclick = () => { sat = !sat; $("#satbtn").setAttribute("aria-pressed", sat); draw(); api("PUT", "api/prefs", { satellite: sat }).catch(() => {}); };
+$("#satbtn").onclick = () => {   // one button, round the three maps
+  const all = Object.keys(BASES); mapMode = all[(all.indexOf(mapMode) + 1) % all.length];
+  draw(); toast(MAP_NAMES[mapMode]); api("PUT", "api/prefs", { map: mapMode }).catch(() => {});
+};
 function tap(id) { if (!street && !area) property(id); }
 
 /* ---------- dialogs ---------- */
@@ -855,7 +908,8 @@ addEventListener("jz-theme", () => { if (ready) setTimeout(() => api("PUT", "api
   if (!token()) return toGate();
   try {
     const first = await api("GET", "api/state"), prefs = first.me.prefs || {};
-    sat = prefs.satellite === true; $("#satbtn").setAttribute("aria-pressed", sat);
+    mapMode = BASES[prefs.map] ? prefs.map : "council";
+    hidden = new Set((prefs.hide || []).filter(k => LAYERS[k])); applyLayers();
     if (window.JZBar) JZBar.setUser({ name: first.me.name });
     if (prefs.theme && window.JZTheme) JZTheme.set(prefs.theme, true);
     store("nw.known", "1");
