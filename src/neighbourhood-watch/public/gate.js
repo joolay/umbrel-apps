@@ -9,7 +9,7 @@
     if (!r.ok) throw Object.assign(new Error(j.message || "Something went wrong."), { status: r.status });
     return j;
   }
-  const QA = window.JZQuick ? JZQuick({ app: "neighbourhood-watch", name: "Neighbourhood Watch", request: api }) : null;
+  const QA = window.JZQuick ? JZQuick({ app: "neighbourhood-watch", name: "Neighbourly", request: api }) : null;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
   const enter = token => { try { localStorage.setItem("gd.token", token); } catch (e) {} location.replace("./"); };
   function field(form, label, type, auto, required) {
@@ -64,7 +64,7 @@
   }
   // Where the person lives: asked of everyone who signs up.
   function home(extra, who) {
-    page(extra.invite ? "Your home: " + extra.at : "Step 2 of 2: register the house where you live");
+    page(extra.invite ? "Your home: " + extra.at : "Step 2 of 2: register where you live or own");
     const f = el("form", "jz-form"), err = el("p", "jz-err");
     let addr = null;
     if (!extra.invite) {
@@ -72,12 +72,19 @@
     }
     const kind = choice(f, "Dwelling type", [["house", "House"], ["business", "Business"], ["apartment", "Apartment"], ["outhouse", "Outhouse"]]);
     const tenure = choice(f, "Resident type", [["owner", "Owner"], ["tenant", "Tenant"], ["employee", "Employee"]]);
+    const use = choice(f, "Do you live there?", [["live", "Yes"], ["rented", "No, it's rented out"], ["nonres", "No, it's not residential"]]);
     const since = field(f, "Resident since", "date", "off"); since.max = new Date().toLocaleDateString("en-CA");
+    const ask = () => {
+      const owner = tenure.value === "owner", away = owner && (use.value === "rented" || use.value === "nonres");
+      use.parentNode.hidden = !owner; use.required = owner;
+      since.parentNode.firstChild.textContent = away ? "Owner since" : "Resident since";
+    };
+    tenure.onchange = use.onchange = ask; ask();
     f.append(err, button("Create account", "jz-go")); view.appendChild(f);
     view.appendChild(button("Back", "jz-alt", () => account(extra, who)));
     submit(f, err, async () => {
       const { at, ...base } = extra;
-      enter((await api("POST", "api/register", { ...base, ...who, pid: addr ? addr.pid : "", kind: kind.value, tenure: tenure.value, since: since.value })).token);
+      enter((await api("POST", "api/register", { ...base, ...who, pid: addr ? addr.pid : "", kind: kind.value, tenure: tenure.value, use: use.value, since: since.value })).token);
     });
   }
   function setup() {
@@ -101,7 +108,7 @@
     catch (e) { page(e.message); view.appendChild(button("Sign in instead", "jz-alt", signIn)); return; }
     page(i.from + " invited you: " + i.address + (i.demo ? " (demo)" : ""));
     view.appendChild(noticeBox(i.notice));
-    const f = el("form", "jz-form"), a = tick(f, "I have read this notice and I agree"), adult = tick(f, "I am 18 or older"), here = tick(f, "I live at " + i.address);
+    const f = el("form", "jz-form"), a = tick(f, "I have read this notice and I agree"), adult = tick(f, "I am 18 or older"), here = tick(f, "I live at or own " + i.address);
     f.appendChild(button("Continue", "jz-go")); view.appendChild(f);
     view.appendChild(button("I already have an account", "jz-alt", signIn));
     f.onsubmit = e => { e.preventDefault(); if (here.checked) account({ invite: code, at: i.address, noticeVersion: i.notice.version, agree: a.checked, adult: adult.checked }); };

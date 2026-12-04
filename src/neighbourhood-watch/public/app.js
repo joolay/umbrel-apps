@@ -20,8 +20,9 @@ const make = (tag, cls, text) => { const n = document.createElement(tag); if (cl
 const btn = (text, cls, fn) => { const b = make("button", "btn small " + (cls || ""), text); b.type = "button"; b.onclick = fn; return b; };
 const za = d => (d ? d.split("-").reverse().join("/") : "");
 const KIND_NAMES = { house: "House", business: "Business", apartment: "Apartment", outhouse: "Outhouse" }, TENURE_NAMES = { owner: "Owner", tenant: "Tenant", employee: "Employee" };
-const dwelling = p => [TENURE_NAMES[p.tenure], KIND_NAMES[p.kind]].filter(Boolean).join(" · ");
-const lived = p => !p.since ? "" : p.until ? "Lived here " + za(p.since) + " to " + za(p.until) : "Resident since " + za(p.since);
+const USE_NAMES = { rented: "Rented out", nonres: "Not residential" };
+const dwelling = p => [TENURE_NAMES[p.tenure], KIND_NAMES[p.kind], USE_NAMES[p.use]].filter(Boolean).join(" · ");
+const lived = p => !p.since ? "" : p.until ? (p.use ? "Owned it " : "Lived here ") + za(p.since) + " to " + za(p.until) : (p.use ? "Owner since " : "Resident since ") + za(p.since);
 
 const myAddress = AddressBox("Address", api);
 $("#maddr").appendChild(myAddress.node);
@@ -202,7 +203,7 @@ function areaBox() {
   return { west: c[0] - dx, east: c[0] + dx, south: c[1] - dy, north: c[1] + dy };
 }
 function sizeArea() {   // as large a circle as fits clear of the buttons
-  const m = $(".mapbox").getBoundingClientRect(), d = Math.max(80, Math.min(m.width - 24, m.height - (m.width - m.height > 360 ? 16 : 104))) + "px", c = $("#areabox");
+  const m = $(".mapbox").getBoundingClientRect(), d = Math.max(80, Math.min(m.width - 140, m.height - 24)) + "px", c = $("#areabox");
   c.style.width = d; c.style.height = d;
 }
 // The pictures for whatever is on the screen now: all four corners, because the map can be turned.
@@ -279,10 +280,13 @@ function draw(refit) {
     const zone = poly(home.ring, ""); zone.setAttribute("stroke-width", 2 * +$("#radius").value); reach.appendChild(zone); world.appendChild(reach);
   }
   for (const p of m.parcels) if ((S.alerts || []).includes(p.id)) world.appendChild(poly(p.ring, "halo"));
+  const out = outagesBy();
+  for (const p of m.parcels) for (const type of out.get(p.id) || []) world.appendChild(poly(p.ring, "outage " + type));
   for (const p of m.parcels) {   // street numbers
     const n = (p.address || "").match(/^\d+[A-Za-z]?/); if (!n) continue;
     const c = local(Geo.centre(p.ring)); label(n[0], c[0], c[1], "num");
   }
+  for (const p of m.parcels) if (out.has(p.id)) { const c = local(Geo.centre(p.ring)); label(out.get(p.id).map(t => OUTAGE_ICON[t]).join(""), c[0], c[1] + 7, "outicon"); }
   for (const road of m.roads) {   // street name on the road's longest straight stretch
     let best = null;
     for (const line of road.lines) for (let i = 1; i < line.length; i++) { const a = local(line[i - 1]), b = local(line[i]), len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || len > best.len) best = { a, b, len }; }
@@ -317,6 +321,34 @@ addEventListener("resize", areaMoved);
 for (const type of ["gesturestart", "gesturechange", "touchmove", "wheel"]) $(".mapbox").addEventListener(type, e => { if (e.target.type !== "range") e.preventDefault(); }, { passive: false });
 $("#map").addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
 $("#zin").onclick = () => zoom(0.7); $("#zout").onclick = () => zoom(1.4); $("#zfit").onclick = () => draw(true);
+/* ---------- my home and search: bring a property to the middle of the map ---------- */
+function goTo(pid) {
+  const p = view && S.map && S.map.parcels.find(x => x.id === pid); if (!p) return toast("That property is not on the map.");
+  const [x, y] = local(Geo.centre(p.ring)), c = M.transformPoint(new DOMPoint(x, y)), w = Math.min(view.w, 140), k = w / view.w;
+  view.w = w; view.h *= k; view.x = c.x - view.w / 2; view.y = c.y - view.h / 2; setBox(); areaMoved();
+  if (gps) { gps.follow = false; $("#nbtn").setAttribute("aria-pressed", "false"); }
+  const e = document.querySelector('#map polygon[data-id="' + CSS.escape(pid) + '"]');
+  if (e) { e.classList.add("found"); setTimeout(() => e.classList.remove("found"), 4000); }
+}
+function search() {
+  showReach(false);
+  const b = dialog("Search"), q = make("input"), list = make("div", "addr-list");
+  q.type = "search"; q.placeholder = "Address or neighbour's name"; q.autocomplete = "off";
+  q.setAttribute("aria-label", q.placeholder);
+  q.oninput = () => {
+    const t = q.value.trim().toLowerCase(); list.textContent = "";
+    if (t.length < 2) return;
+    // only what this person can already see: the map's addresses and their neighbours
+    const found = new Map();
+    for (const n of S.neighbours || []) if (n.name.toLowerCase().includes(t)) found.set(n.pid + n.name, [n.pid, n.name + ", " + addressName(n.pid)]);
+    for (const p of S.map.parcels) if ((p.address || "").toLowerCase().includes(t)) found.set(p.address, [p.id, p.address]);   // several lots can share one street number
+    for (const [pid, text] of [...found.values()].slice(0, 8)) { const r = btn(text, "", () => { $("#dlg").close(); goTo(pid); }); r.classList.add("addr-item"); list.appendChild(r); }
+    if (!found.size) list.appendChild(make("p", "muted", "Nothing on the map matches."));
+  };
+  b.append(q, list, closeRow()); q.focus();
+}
+$("#homebtn").onclick = () => S.me.pid ? goTo(S.me.pid) : toast("Add your address in My details first.");
+$("#findbtn").onclick = search;
 $("#rl").onclick = () => rotate(-15); $("#rr").onclick = () => rotate(15); $("#nbtn").onclick = compassTap;
 function showReach(on) {
   $("#reach").hidden = !on; $("#reachbtn").setAttribute("aria-expanded", on); $("#reachbtn").setAttribute("aria-pressed", on);
@@ -348,6 +380,9 @@ function property(id) {
   const p = S.map.parcels.find(x => x.id === id); if (!p) return;
   const b = dialog(p.address || "Property without a number"), here = S.neighbours.filter(n => n.pid === id);
   if ((S.alerts || []).includes(id)) b.appendChild(make("p", "err", "Suspicious activity was reported here."));
+  for (const x of (S.alertBy || []).filter(x => x.pid === id)) b.appendChild(make("p", "muted", "Reported by " + byWhom(x) + " at " + clock(x.at)));
+  for (const o of (S.outages || []).filter(o => o.pid === id)) b.appendChild(make("p", "", outageText(o)));
+  if (id === S.me.pid && (S.me.master || verified())) outageButtons(b);
   if ((S.armedAt || []).includes(id) && id !== S.me.pid) b.appendChild(btn("Report suspicious activity", "primary", () => suspicious(id)));
   if (id === S.me.pid && S.me.alertUntil) b.appendChild(btn("Clear alert", "primary", clearAlert));
   for (const n of here) { const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d); }
@@ -391,6 +426,40 @@ function report(pid, about, kind) {
 // A second tap confirms anything that cannot be undone.
 function sure(button, label, fn) { button.onclick = () => { if (button.dataset.sure) return fn(); button.dataset.sure = "1"; button.textContent = "Tap again: " + label; }; return button; }
 
+/* ---------- water and power outages ---------- */
+const OUTAGE_ICON = { water: "\u{1F4A7}", power: "\u26A1" }, OUTAGE_NAME = { water: "Water", power: "Power" };
+const clock = at => new Date(at).toLocaleTimeString("en-GB", { timeZone: "Africa/Johannesburg", hour: "2-digit", minute: "2-digit" });
+function outagesBy() {
+  const by = new Map();
+  for (const o of S.outages || []) by.set(o.pid, [...(by.get(o.pid) || []), o.type]);
+  return by;
+}
+const byWhom = x => x.name ? x.name + (x.address ? ", " + x.address : "") : "";
+const outageText = o => OUTAGE_ICON[o.type] + " " + OUTAGE_NAME[o.type] + " outage since " + clock(o.since) + (o.name ? ". Marked by " + byWhom(o) : "");
+// The buttons for my own property: mark, or say it is back.
+function outageButtons(box) {
+  const row = make("div", "row");
+  for (const type of ["water", "power"]) {
+    const on = (S.outages || []).some(o => o.pid === S.me.pid && o.type === type);
+    row.appendChild(btn(OUTAGE_ICON[type] + " " + (on ? OUTAGE_NAME[type] + " is back" : OUTAGE_NAME[type] + " outage"), on ? "primary" : "", async () => {
+      try { apply(await api("POST", "api/outage", { type, on: !on })); draw(); toast(on ? "Reset." : "Marked for 6 hours."); } catch (e) { toast(e.message); }
+    }));
+  }
+  box.appendChild(row);
+}
+function outagePanel() {
+  const b = dialog("Water and power");
+  if (S.me.pid && (S.me.master || verified())) {
+    b.appendChild(make("p", "muted", "Mark " + addressName(S.me.pid) + ". It clears after 6 hours, or when you reset it. Everyone sees your name and address with it."));
+    outageButtons(b);
+  } else b.appendChild(make("p", "muted", "You can mark an outage once you have been verified."));
+  const list = S.outages || [];
+  b.appendChild(make("h2", "", list.length ? "Outages now" : "No outages marked"));
+  for (const o of list) { const r = make("div", "person"); r.append(make("strong", "", addressName(o.pid)), make("div", "muted", outageText(o))); b.appendChild(r); }
+  b.appendChild(closeRow());
+}
+$("#outbtn").onclick = outagePanel;
+
 /* ---------- armed response and alerts ---------- */
 const when = at => new Date(at).toLocaleString("en-GB", { timeZone: "Africa/Johannesburg", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 // Looked up on each company's own website, 3/12/2026. Not a ranking. Anything else can be typed in.
@@ -407,13 +476,14 @@ const clearAlert = () => act("POST", "api/alert/clear", {}, "Alert cleared.");
 function alertsView() {
   const m = S.me, box = $("#alog");
   $("#alertbar").hidden = !m.alertUntil || !m.agreed;
+  $("#outbtn").setAttribute("aria-pressed", (S.outages || []).some(o => o.pid === m.pid));
   box.textContent = "";
   if ((m.armedLog || []).length) box.appendChild(make("h2", "", "Who asked for it"));
   for (const x of m.armedLog || []) { const r = make("div", "row"); r.append(make("span", "", x.name + (x.address ? ", " + x.address : "")), make("span", "muted", when(x.at))); box.appendChild(r); }
 }
 function suspicious(pid) {
   const b = dialog("Report suspicious activity"), err = make("p", "err");
-  b.append(make("p", "", "This shows you the armed response number for " + addressName(pid) + " and flashes an amber alert on the house for everyone, for one hour. The residents see your name, your address and the time."), err,
+  b.append(make("p", "", "This shows you the armed response number for " + addressName(pid) + " and flashes an amber alert on the house for everyone, for one hour. Everyone who sees the alert sees your name, your address and the time."), err,
     closeRow(btn("Report and show number", "primary", async () => {
       try {
         const next = await api("POST", "api/alert", { pid }), numbers = next.numbers;
@@ -428,10 +498,10 @@ function suspicious(pid) {
 async function pollAlerts() {
   if (!ready || document.hidden || !S.me || !S.me.agreed) return;
   try {
-    const a = await api("GET", "api/alerts"), now = JSON.stringify([a.alerts, a.armedAt, a.mine]);
-    if (now === JSON.stringify([S.alerts, S.armedAt, { armed: S.me.armed, alertUntil: S.me.alertUntil, armedLog: S.me.armedLog }])) return;
-    const redraw = String(S.alerts) !== String(a.alerts);
-    S.alerts = a.alerts; S.armedAt = a.armedAt; Object.assign(S.me, a.mine); alertsView();
+    const a = await api("GET", "api/alerts"), now = JSON.stringify([a.alerts, a.armedAt, a.mine, a.outages, a.alertBy]);
+    if (now === JSON.stringify([S.alerts, S.armedAt, { armed: S.me.armed, alertUntil: S.me.alertUntil, armedLog: S.me.armedLog }, S.outages, S.alertBy])) return;
+    const redraw = String(S.alerts) !== String(a.alerts) || JSON.stringify(S.outages) !== JSON.stringify(a.outages);
+    S.outages = a.outages; S.alertBy = a.alertBy; S.alerts = a.alerts; S.armedAt = a.armedAt; Object.assign(S.me, a.mine); alertsView();
     if (redraw && S.map) draw();
   } catch { /* the next round tries again */ }
 }
@@ -458,7 +528,7 @@ function invite(pid) {
         apply(next);   // apply() closes any open dialog
         const d = dialog("Invitation link"), box = make("textarea"); box.readOnly = true; box.rows = 3; box.value = url; box.setAttribute("aria-label", "Invitation link");
         const buttons = [btn("Copy", "primary", async () => { try { await navigator.clipboard.writeText(url); toast("Copied."); } catch { box.select(); } })];
-        if (navigator.share) buttons.push(btn("Share", "", () => navigator.share({ title: "Neighbourhood Watch", url }).catch(() => {})));
+        if (navigator.share) buttons.push(btn("Share", "", () => navigator.share({ title: "Neighbourly", url }).catch(() => {})));
         d.append(...(S.me.demo || S.demo && S.demo.on || S.demoUser ? [make("p", "muted", "Demo link: it creates a demo account that real neighbours never see.")] : []), box, closeRow(...buttons));
       } catch (e) { err.textContent = e.message; }
     })));
@@ -543,7 +613,7 @@ function list() {
   box.textContent = ""; pend.textContent = "";
   for (const p of S.pending || []) {
     const c = make("div", "card"); c.appendChild(make("strong", "", p.name));
-    c.appendChild(make("div", "muted", "Says they live at " + p.address + " since " + za(p.since) + (dwelling(p) ? " (" + dwelling(p) + ")" : "")));
+    c.appendChild(make("div", "muted", "Says they " + (p.use ? "own " : "live at ") + p.address + " since " + za(p.since) + (dwelling(p) ? " (" + dwelling(p) + ")" : "")));
     if (p.hold) c.appendChild(make("div", "err", "Matches a blocked person by " + p.hold.join(" and ") + ". Only you can verify them."));
     c.appendChild(sure(btn("Verify", "primary"), "I know this is true", () => act("POST", "api/verify", { id: p.id }, "Verified.")));
     pend.appendChild(c);
@@ -562,7 +632,7 @@ function list() {
 function mine() {
   const m = S.me;
   myAddress.set(m.pid, addressName(m.pid));
-  $("#mname").value = m.name; $("#mphone").value = m.phone; $("#msince").value = m.since; $("#muntil").value = m.until; $("#mkind").value = m.kind; $("#mtenure").value = m.tenure;
+  $("#mname").value = m.name; $("#mphone").value = m.phone; $("#msince").value = m.since; $("#muntil").value = m.until; $("#mkind").value = m.kind; $("#mtenure").value = m.tenure; $("#muse").value = m.use || "live"; useFields("m");
   $("#askcard").hidden = !(verified() && m.since);
   $("#mnow").value = m.until ? "date" : ""; $("#muntil").hidden = !m.until; $("#memail").textContent = m.email;
   $("#msince").max = $("#muntil").max = new Date().toLocaleDateString("en-CA");
@@ -680,7 +750,7 @@ function apply(next, refit) {
   $("#banner").hidden = !b.textContent || !m.agreed; $("#appeal").hidden = !blocked;
   $("#godetails").hidden = blocked || !(!m.pid || m.status === "verified" && !m.since && !m.master);
   admin(); mine(); list(); extras(); demo(); alertsView(); houseView(); $("#anum").value = S.me.armed || ""; $("#anum").oninput();
-  if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#htenure").value ||= S.me.tenure; $("#hsince").value ||= S.me.since; $("#hphone").value ||= S.me.phone; if (S.me.pid && !homeAddress.pid) homeAddress.set(S.me.pid, addressName(S.me.pid)); $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
+  if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#htenure").value ||= S.me.tenure; if (S.me.tenure === "owner") $("#huse").value ||= S.me.use || "live"; useFields("h"); $("#hsince").value ||= S.me.since; $("#hphone").value ||= S.me.phone; if (S.me.pid && !homeAddress.pid) homeAddress.set(S.me.pid, addressName(S.me.pid)); $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
   show(tab); if (S.map) draw(refit);
 }
 async function act(method, url, body, done) {
@@ -696,15 +766,23 @@ sure($("#asknotes"), "send my details", async () => { delete $("#asknotes").data
 $("#demobtn").onclick = demoMenu;
 $("#demoswitch").onchange = () => setDemo($("#demoswitch").checked);
 $("#reportbtn").onclick = () => report("", null, "suspicious");
+// Only an owner is asked whether they live there; the wording of the dates follows the answer.
+function useFields(x) {
+  const owner = $("#" + x + "tenure").value === "owner", away = owner && ["rented", "nonres"].includes($("#" + x + "use").value);
+  $("#" + x + "usebox").hidden = !owner; $("#" + x + "use").required = owner;
+  $("#" + x + "sincetext").textContent = away ? "Owner since" : "Resident since";
+  if (x === "m") { $("#mnow").options[0].textContent = away ? "I still own it" : "I still live here"; $("#mnow").options[1].textContent = away ? "A date I stopped owning it" : "A date I left"; }
+}
+for (const x of ["m", "h"]) for (const f of ["tenure", "use"]) $("#" + x + f).addEventListener("change", () => useFields(x));
 $("#mnow").onchange = () => { $("#muntil").hidden = !$("#mnow").value; $("#muntil").required = !!$("#mnow").value; };
 $("#profile").onsubmit = async e => {
   e.preventDefault(); $("#merr").textContent = "";
-  try { apply(await api("PUT", "api/profile", { name: $("#mname").value, pid: myAddress.pid, kind: $("#mkind").value, tenure: $("#mtenure").value, since: $("#msince").value, until: $("#mnow").value ? $("#muntil").value : "", phone: $("#mphone").value })); toast("Saved."); }
+  try { apply(await api("PUT", "api/profile", { name: $("#mname").value, pid: myAddress.pid, kind: $("#mkind").value, tenure: $("#mtenure").value, use: $("#muse").value, since: $("#msince").value, until: $("#mnow").value ? $("#muntil").value : "", phone: $("#mphone").value })); toast("Saved."); }
   catch (x) { $("#merr").textContent = x.message; }
 };
 $("#homeform").onsubmit = async e => {
   e.preventDefault(); $("#herr").textContent = "";
-  try { const next = await api("PUT", "api/profile", { name: S.me.name, pid: homeAddress.pid, kind: $("#hkind").value, tenure: $("#htenure").value, since: $("#hsince").value, until: S.me.until, phone: $("#hphone").value }); tab = "map"; apply(next, true); toast("Saved."); }
+  try { const next = await api("PUT", "api/profile", { name: S.me.name, pid: homeAddress.pid, kind: $("#hkind").value, tenure: $("#htenure").value, use: $("#huse").value, since: $("#hsince").value, until: S.me.until, phone: $("#hphone").value }); tab = "map"; apply(next, true); toast("Saved."); }
   catch (x) { $("#herr").textContent = x.message; }
 };
 $("#cgo").onclick = async () => {
@@ -730,7 +808,7 @@ $("#pwform").onsubmit = async e => {
 };
 document.querySelectorAll("[data-tab]").forEach(b => (b.onclick = () => { show(b.dataset.tab); if (tab === "map") draw(); }));
 $("[data-settings]").onclick = () => show(tab === "set" ? "map" : "set");
-const QA = window.JZQuick ? JZQuick({ app: "neighbourhood-watch", name: "Neighbourhood Watch", request: (m, p, b) => api(m, p, b) }) : null;
+const QA = window.JZQuick ? JZQuick({ app: "neighbourhood-watch", name: "Neighbourly", request: (m, p, b) => api(m, p, b) }) : null;
 $("#quick").onclick = () => QA && QA.manage();
 $("#signout").onclick = $("[data-logout]").onclick = toGate;
 let ready = false;

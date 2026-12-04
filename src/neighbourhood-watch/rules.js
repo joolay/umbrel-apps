@@ -10,6 +10,8 @@ const phoneKey = s => { const d = String(s || "").replace(/\D/g, ""); return d.l
 // A phone number is compulsory: nine digits or more.
 const phone = s => { const p = str(s, 30).replace(/[^+\d ()-]/g, "").trim(); return phoneKey(p) ? p : ""; };
 const KINDS = ["house", "business", "apartment", "outhouse"], TENURES = ["owner", "tenant", "employee"];
+// An owner who does not live there says why; "" means they live there. Nobody else has this.
+const useOf = (tenure, use) => (tenure === "owner" && (use === "rented" || use === "nonres") ? use : "");
 const today = () => new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10);   // South African date
 
 function segment(p, a, b) {
@@ -31,7 +33,7 @@ function gap(a, b) {
 const lineGap = (ring, line) => toLine(metres(ring), metres(line));
 
 // Each person chooses how far from their property others may see them.
-const DEFAULT_RADIUS = 80, MIN_RADIUS = 10, MAX_RADIUS = 500;
+const DEFAULT_RADIUS = 100, MIN_RADIUS = 10, MAX_RADIUS = 500;
 const radiusOf = u => u.radius || DEFAULT_RADIUS;
 const lives = (u, d) => !!u.pid && !!d.since && (!d.until || d.until >= today());
 const agreed = (u, version) => !!u.consent && u.consent.version === version;
@@ -101,4 +103,4 @@ function mayInvite(u, pid, ctx) {
 }
 // Reports go to the master and to whoever the reporter chose, never to the person they are about.
 const readsReport = (viewer, r) => !!viewer.master || (!!viewer.admin && r.target !== viewer.id && (r.to === "all" || r.to === viewer.id));
-module.exports = { sameHouse, ownsHouse, mayEvict, sameNameKey, phoneKey, phone, KINDS, TENURES, mayInvite, streetName, sameStreet, mayManage, str, date, email, today, gap, lineGap, lives, agreed, active, sees, adminReads, mayVerify, readsReport, radiusOf, DEFAULT_RADIUS, MIN_RADIUS, MAX_RADIUS };
+module.exports = { useOf, sameHouse, ownsHouse, mayEvict, sameNameKey, phoneKey, phone, KINDS, TENURES, mayInvite, streetName, sameStreet, mayManage, str, date, email, today, gap, lineGap, lives, agreed, active, sees, adminReads, mayVerify, readsReport, radiusOf, DEFAULT_RADIUS, MIN_RADIUS, MAX_RADIUS };
