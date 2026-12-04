@@ -75,7 +75,7 @@ function streetMap(b, to) {
   const rad = Math.PI / 180;
   let z = 18, x0, x1, y0, y1;
   const tx = lon => Math.floor((lon + 180) / 360 * 2 ** z), ty = lat => Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * 2 ** z);
-  do { x0 = tx(b.west); x1 = tx(b.east); y0 = ty(b.north); y1 = ty(b.south); } while ((x1 - x0 + 1) * (y1 - y0 + 1) > 60 && --z > 12);
+  do { x0 = tx(b.west); x1 = tx(b.east); y0 = ty(b.north); y1 = ty(b.south); } while ((x1 - x0 + 1) * (y1 - y0 + 1) > 60 && --z > 3);
   const lon = x => x / 2 ** z * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) / rad;
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
     const a = local([lon(x), lat(y)]), c = local([lon(x + 1), lat(y + 1)]);
@@ -86,7 +86,7 @@ function streetMap(b, to) {
 const COUNCIL = "https://gis.durban.gov.za/server/rest/services/WebViewers/";
 const pixelsPerMetre = () => { const c = $("#map").getScreenCTM(); return c ? Math.hypot(c.a, c.b) : 0; };
 // Layer 18 is the municipality's boundary lines with their lengths: drawn only if ticked under Layers.
-const councilMap = (b, to) => municipal(b, to, "EXT_Cadastral_Services", shown.has("measure") ? "1,3,18" : "1,3", "aerial");
+const councilMap = (b, to) => municipal(b, to, "EXT_Cadastral_Services", shown.has("measure") && overlaysFit() ? "1,3,18" : "1,3", "aerial");
 function municipal(b, to, service, layers, cls) {   // square-ish pictures drawn by the municipality's server for what is in view
   const ppm = pixelsPerMetre(); if (!ppm) return;
   let T = 0.0005;
@@ -105,7 +105,7 @@ const MAP_NAMES = { council: "eThekwini map", osm: "OpenStreetMap", satellite: "
 function scaleKey() {
   const ppm = pixelsPerMetre(), key = $("#scalekey");
   key.hidden = !ppm; if (!ppm) return;
-  const m = [1000, 500, 200, 100, 50, 20, 10, 5].find(n => n * ppm <= 110) || 5;
+  const m = [50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5].find(n => n * ppm <= 110) || 5;
   key.style.width = Math.round(m * ppm) + "px"; key.textContent = m < 1000 ? m + " m" : m / 1000 + " km";
 }
 // Municipal overlays: all off until ticked. key: name, what it shows, map service, its layers.
@@ -146,6 +146,7 @@ const OVERLAYS = {
 let shown = new Set(), above = null;
 function overlayTiles(b) {   // one picture set per municipal service, whatever is ticked on it
   if (!above) return;
+  if (!overlaysFit()) { above.textContent = ""; return; }
   const by = new Map();
   for (const k of shown) { const o = OVERLAYS[k]; if (o) by.set(o[2], [...(by.get(o[2]) || []), o[3]]); }
   tiles(b, above, (box, to) => { for (const [service, layers] of by) municipal(box, to, service, layers.join(","), "aerial"); });
@@ -278,7 +279,7 @@ function sizeArea() {   // as large a circle as fits clear of the buttons
 function refreshTiles() {
   const r = $("#map").getBoundingClientRect(); if (!base || !r.width || !r.height) return;
   const seen = bounds([geoAt(r.left, r.top), geoAt(r.right, r.top), geoAt(r.left, r.bottom), geoAt(r.right, r.bottom)], 0);
-  scaleKey(); tiles(seen, base); overlayTiles(seen); if (tab === "map") outlines(seen);
+  scaleKey(); credit(); tiles(seen, base, BASES[baseMode()]); overlayTiles(seen); if (tab === "map") outlines(seen);
 }
 function areaMoved() {   // after every pan, zoom or turn
   if (!areaTimer) areaTimer = setTimeout(() => { areaTimer = 0; refreshTiles(); }, 250);
@@ -297,10 +298,10 @@ function areaMode(on) {
   }
 }
 function credit() {
-  const c = $("#credit"); c.textContent = "";
-  if (mapMode === "satellite") { c.textContent = "Aerial photos and outlines: eThekwini Municipality"; return; }
-  if (mapMode === "council") { c.textContent = "Map: eThekwini Municipality"; return; }
-  const a = make("a", "", "© OpenStreetMap contributors"); a.href = "https://www.openstreetmap.org/copyright"; a.target = "_blank"; a.rel = "noopener"; c.appendChild(a); c.append(" · Outlines: eThekwini");
+  const c = $("#credit"), mode = baseMode(), hint = shown.size && view && !overlaysFit() ? " · Zoom in for overlays" : ""; c.textContent = "";
+  if (mode === "satellite") { c.textContent = "Aerial photos and outlines: eThekwini Municipality" + hint; return; }
+  if (mode === "council") { c.textContent = "Map: eThekwini Municipality" + hint; return; }
+  const a = make("a", "", "© OpenStreetMap contributors"); a.href = "https://www.openstreetmap.org/copyright"; a.target = "_blank"; a.rel = "noopener"; c.appendChild(a); c.append(" · Outlines: eThekwini" + hint);
 }
 function label(text, x, y, cls, along) {
   const t = el("text", { class: cls }); t.textContent = text; t.dataset.x = x; t.dataset.y = y; t.dataset.along = along || 0; t.dataset.road = along === undefined ? "" : "1";
@@ -370,18 +371,18 @@ function draw(refit) {
     if (best) label(road.name, (best.a[0] + best.b[0]) / 2, (best.a[1] + best.b[1]) / 2, "street", Math.atan2(best.b[1] - best.a[1], best.b[0] - best.a[0]) * 180 / Math.PI);
   }
   drawMe(); turn(); setBox();
-  if (refit) { const wide = shortSide(); if (wide > FAR) zoom(FAR / wide); }
+  if (refit) { const wide = shortSide(); if (wide > OVERLAY_FAR) zoom(OVERLAY_FAR / wide); }   // the opening view
   areaMoved();
 }
-// How far out the map goes, in metres across the shorter side of the screen: further only asks the map servers for more.
-const FAR = 1200, FAR_AREA = 2600;
+// Zooming out is not limited in practice. Municipal overlays and measurements are drawn only close enough to be read (metres across the
+// shorter side of the screen), and beyond COUNCIL_FAR the eThekwini map leaves its roads off, so OpenStreetMap stands in. MOST only keeps the sums sane.
+const OVERLAY_FAR = 1200, COUNCIL_FAR = 3000, MOST = 100000;
+const overlaysFit = () => shortSide() <= OVERLAY_FAR + 1;
+const baseMode = () => mapMode === "council" && shortSide() > COUNCIL_FAR ? "osm" : mapMode;
 const shortSide = () => { const r = $("#map").getBoundingClientRect(), ppm = pixelsPerMetre(); return ppm ? Math.min(r.width, r.height) / ppm : 0; };
 function zoom(f, cx, cy) {
   if (!view) return;
-  if (f > 1) {   // never further than the whole mapped area, nor than the limit
-    const wide = shortSide(), most = Math.min(wide ? (area ? FAR_AREA : FAR) / wide : f, full.w * (area ? 5 : 1.1) / view.w);
-    f = Math.max(1, Math.min(f, most));
-  }
+  if (f > 1) { const wide = shortSide(); if (wide) f = Math.max(1, Math.min(f, MOST / wide)); }
   const r = $("#map").getBoundingClientRect(), pt = toMap(cx ?? r.left + r.width / 2, cy ?? r.top + r.height / 2);
   const w = Math.max(30, view.w * f), k = w / view.w;
   view.x = pt.x - (pt.x - view.x) * k; view.y = pt.y - (pt.y - view.y) * k; view.w = w; view.h *= k; setBox(); areaMoved();

@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-neighbourhood-watch
 category: files
 name: Neighbourly
-version: "1.4.1"
+version: "1.4.2"
 tagline: Residents of Windmill Road
 description: >-
   A satellite and street map of the properties on Windmill Road, Musgrave, and nearby streets. Neighbours create their own account, accept a POPIA privacy
@@ -19,9 +19,9 @@ defaultUsername: ""
 defaultPassword: ""
 deterministicPassword: true
 releaseNotes: >-
-  Boundary measurements are now a switch under Layers, off unless ticked.
+  You can now zoom out freely. Overlays and boundary measurements appear only when you are close enough to read them.
 
-  The map no longer spins while you pan: it turns only on a deliberate two-finger twist, and two fingers can drag it.
+  Very far out, the OpenStreetMap map stands in for the eThekwini one.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-neighbourhood-watch/icon.svg
