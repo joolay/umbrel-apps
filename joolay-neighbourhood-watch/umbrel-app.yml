@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-neighbourhood-watch
 category: files
 name: Neighbourhood Watch
-version: "1.2.1"
+version: "1.3.0"
 tagline: Residents of Windmill Road
 description: >-
   A satellite and street map of the properties on Windmill Road, Musgrave, and nearby streets. Neighbours create their own account, accept a POPIA privacy
@@ -19,7 +19,8 @@ defaultUsername: ""
 defaultPassword: ""
 deterministicPassword: true
 releaseNotes: >-
-  A shorter privacy notice. Everyone is asked to agree to it again.
+  Add your armed response number if you like, from a list of local companies or typed in. A neighbour can ask for it to report suspicious activity, which flashes
+  an amber alert on your house and shows you who asked and when. Everyone is asked to agree to the updated privacy notice.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-neighbourhood-watch/icon.svg

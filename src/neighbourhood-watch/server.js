@@ -151,6 +151,19 @@ function holdIfListed(u, w, d) {
   u.hold = { ids: [...new Set([...(u.hold ? u.hold.ids : []), ...hits.ids])], fields: [...new Set([...(u.hold ? u.hold.fields : []), ...hits.fields])] };
   u.status = "pending"; u.verifiedBy = ""; u.admin = false;
 }
+/* ---------- armed response: a private number, released only on a report, which is logged and raises an alert ---------- */
+const ALERT_MS = 3600e3, LOG_MS = 90 * 86400e3;
+// A number counts while its owner still lives there, verified and having agreed to the current notice.
+const hasNumber = (t, ctx) => !!t.armed && R.active(t, ctx.version) && !ctx.open(t).until;
+const recentLog = t => (t.armedLog || []).filter(x => Date.parse(x.at) > Date.now() - LOG_MS).slice(-50);
+function alertState(u, w, ctx) {
+  const sees = u.master || R.active(u, ctx.version), live = w.users.filter(t => t.alert && t.alert.until > Date.now() && t.alert.pid === t.pid && t.armed);
+  return {
+    alerts: sees ? [...new Set(live.map(t => t.pid))] : [],
+    armedAt: sees ? [...new Set(w.users.filter(t => t.id !== u.id && t.pid !== u.pid && hasNumber(t, ctx)).map(t => t.pid))] : [],
+    mine: { armed: u.armed ? unseal(u.armed) : "", alertUntil: live.includes(u) ? u.alert.until : 0, armedLog: recentLog(u).map(x => ({ at: x.at, ...unseal(x.sealed) })).reverse() }
+  };
+}
 function demoPanel(ctx) {
   const bot = db.demo.users.find(x => x.bot), open = db.reports.filter(r => r.state === "open").length;
   return { on: demoOn(), waiting: db.users.filter(x => x.status === "pending").length, reports: open,
@@ -163,6 +176,7 @@ function state(u, w) {
   else if (w !== db) out.demoUser = true;
   if (!mine.agreed) return out;   // nothing else until the current notice is accepted
   out.map = mapData(w);
+  { const a = alertState(u, w, ctx); out.alerts = a.alerts; out.armedAt = a.armedAt; Object.assign(mine, a.mine); }
   out.invitable = invitable(u, ctx);
   out.invites = w.invites.filter(i => i.by === u.id && i.expires > Date.now()).map(i => ({ id: i.id, address: addressOf(i.pid, ctx), expires: new Date(i.expires + 2 * 3600e3).toISOString().slice(0, 10) }));
   if (R.active(u, ctx.version) || u.master) out.prefills = noteStore(u, w).filter(f => f.by === u.id).map(f => noteView(f, u, w, ctx));
@@ -251,6 +265,7 @@ async function seedDemo(account) {
   const s = stand(account);
   if (db.demo.seeded) {   // the demo neighbour has "read" whatever the notice says now
     const bot = db.demo.users.find(x => x.bot), version = noticeFor(db.settings).version;
+    if (bot && bot.armed === undefined) { bot.armed = seal("000 000 0000"); save(); }
     if (bot && bot.consent.version !== version) { bot.consent = { version, at: new Date().toISOString() }; save(); }
     follow(s, context(db.demo));
     return s;
@@ -259,7 +274,7 @@ async function seedDemo(account) {
   const password = crypto.randomBytes(9).toString("base64url"), pass = await hashed(password), ctx = context(db.demo), now = new Date().toISOString();
   db.demo.secret = seal(password);
   db.demo.users.push({ id: crypto.randomBytes(9).toString("base64url"), bot: true, auto: true, key: mac("email:" + BOT), pass, tv: 1, admin: false, master: false, radius: R.DEFAULT_RADIUS, shareAdmin: false, status: "verified", pid: nextDoor(s.pid, ctx), near: s.pid, createdAt: now,
-    consent: { version: ctx.version, at: now }, sealed: seal({ name: "Demo Neighbour", email: BOT, phone: "000 000 0000", kind: "house", tenure: "owner", since: "2020-01-01", until: "" }), devices: [], prefs: {}, verifiedBy: account.id });
+    consent: { version: ctx.version, at: now }, sealed: seal({ name: "Demo Neighbour", email: BOT, phone: "000 000 0000", kind: "house", tenure: "owner", since: "2020-01-01", until: "" }), devices: [], prefs: {}, verifiedBy: account.id, armed: seal("000 000 0000") });
   save();
   return s;
 }
@@ -364,7 +379,7 @@ async function api(req, p, body, session) {
   }
   // Rights that never depend on having agreed to the current notice. They act on the account itself, never on a demo stand-in.
   const own = session.w, mineCtx = context(own);
-  if (route === "GET /api/export") return { account: me(account, mineCtx), address: addressOf(account.pid, mineCtx), consent: account.consent, createdAt: account.createdAt, privateNotes: noteStore(account, own).filter(f => f.by === account.id).map(f => noteView(f, account, own, mineCtx)), reportsSent: own.reports.filter(r => r.by === account.id).map(r => ({ at: r.at, kind: r.kind, ...unseal(r.sealed) })) };
+  if (route === "GET /api/export") return { account: me(account, mineCtx), address: addressOf(account.pid, mineCtx), consent: account.consent, createdAt: account.createdAt, privateNotes: noteStore(account, own).filter(f => f.by === account.id).map(f => noteView(f, account, own, mineCtx)), armedResponseNumber: account.armed ? unseal(account.armed) : "", askedForIt: recentLog(account).map(x => ({ at: x.at, ...unseal(x.sealed) })), reportsSent: own.reports.filter(r => r.by === account.id).map(r => ({ at: r.at, kind: r.kind, ...unseal(r.sealed) })) };
   if (route === "DELETE /api/account") {
     if (!(await matches(body.password, account.pass))) throw fail(400, "That password is not right.", "bad_login");
     removeUser(account, true, own, body.eraseNotes === true); save(); return { ok: true };
@@ -459,6 +474,30 @@ async function api(req, p, body, session) {
     save(); return { ok: true };
   }
 
+  if (route === "GET /api/alerts") return alertState(u, w, ctx);
+  if (route === "PUT /api/armed") {
+    const raw = R.str(body.number, 30), number = raw.replace(/[^+\d ()-]/g, "").trim();
+    if (raw && number.replace(/\D/g, "").length < 5) throw fail(400, "Check the armed response number.", "missing");
+    if (number) u.armed = seal(number); else { u.armed = ""; delete u.alert; }
+    save(); return state(u, w);
+  }
+  if (route === "POST /api/alert") {
+    if (!u.master && !R.active(u, ctx.version)) throw fail(403, "You can report suspicious activity once you have been verified.");
+    const pid = String(body.pid || "");
+    if (pid === u.pid) throw fail(400, "That is your own property.");
+    const owners = w.users.filter(t => t.pid === pid && t.id !== u.id && hasNumber(t, ctx));
+    if (!owners.length) throw fail(404, "There is no armed response number for that property.", "none");
+    throttle("alert:" + u.id, 5, 3600e3);
+    const at = new Date().toISOString(), who = seal({ name: ctx.open(u).name, address: addressOf(u.pid, ctx) });
+    for (const t of owners) { t.alert = { pid, until: Date.now() + ALERT_MS }; t.armedLog = [...recentLog(t), { at, sealed: who }].slice(-50); }
+    save();   // recorded before the number is given out
+    return { ...state(u, w), numbers: [...new Set(owners.map(t => unseal(t.armed)))] };
+  }
+  if (route === "POST /api/alert/clear") {
+    if (!u.armed || !u.pid) throw fail(403, "Only the person whose number it is can clear this alert.");
+    for (const t of w.users) if (t.pid === u.pid) delete t.alert;
+    save(); return state(u, w);
+  }
   if (route === "PUT /api/sharing") {
     if (body.radius !== undefined) {
       const m = Math.round(+body.radius);

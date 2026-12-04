@@ -37,6 +37,7 @@
     <div class="row"><button class="btn primary" id="cgo">Agree</button><button class="btn" id="cexport">Download my data</button><button class="btn danger" data-delete>Delete my account</button></div>
   </section>
   <div class="card banner" id="banner" hidden><span id="bannertext"></span> <button class="btn small primary" id="godetails" type="button" hidden>Open My details</button> <button class="btn small danger" id="appeal" type="button" hidden>Report abuse to the master</button></div>
+  <div class="card banner alertbar" id="alertbar" role="alert" hidden><span>Suspicious activity reported at your home.</span> <button class="btn small" id="alertwho" type="button">Who asked</button> <button class="btn small primary" id="alertclear" type="button">Clear alert</button></div>
   <section id="v-home" hidden>
     <form class="card" id="homeform">
       <h2>Where do you live?</h2><p class="muted">Register your home and phone number to use the app.</p>
@@ -97,6 +98,15 @@
       <p class="muted">Changing your name or property means a neighbour has to verify you again.</p>
       <p class="err" id="merr" role="alert"></p>
       <button class="btn primary">Save</button>
+    </form>
+    <form class="card" id="armed">
+      <h2>Armed response</h2>
+      <p class="muted">Optional. Private until a neighbour asks for it to report suspicious activity at your home; you see who asked and when.</p>
+      <label>Company<select id="aco"><option value="">Other (type the number)</option></select></label>
+      <label>Control room number<input id="anum" type="tel" autocomplete="off"></label>
+      <p class="err" id="aerr" role="alert"></p>
+      <button class="btn primary">Save</button>
+      <div id="alog"></div>
     </form>
     <div class="card" id="askcard" hidden><h2>Neighbours' saved details</h2><p class="muted">Neighbours may keep private notes about you. This offers them your current name, contact details, property and dates; each one decides whether to update their note. You are not told who they are.</p><button class="btn" id="asknotes" type="button">Ask neighbours to update my details</button></div>
     <div class="card"><h2>Who sees me</h2><p class="muted">Set your distance with the slider on the map.</p><label class="agree"><input type="checkbox" id="shareadmin"> Let Street Admins see my details even if they are further away</label></div>

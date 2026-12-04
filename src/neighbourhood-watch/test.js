@@ -167,6 +167,32 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   await call(admin, "POST", "/api/admin/user", { id: eveId, action: "remove" });
   assert((await state(admin)).admin.reports.some(r => r.kind === "abuse" && r.about === "Eve"));
 
+  // armed response: private until asked for; asking is logged, raises an alert, and the owner can clear it
+  {
+    assert.equal((await call(tokens.Cara, "PUT", "/api/armed", { number: "12" })).status, 400);
+    assert.equal((await call(tokens.Cara, "PUT", "/api/armed", { number: "031 999 8888" })).j.me.armed, "031 999 8888");
+    assert(!fs.readFileSync(path.join(dir, "watch.json"), "utf8").includes("031 999 8888"));
+    for (const t of [admin, tokens.Ben]) assert(!JSON.stringify(await state(t)).includes("031 999 8888"));
+    const pid = (await state(tokens.Cara)).me.pid;
+    assert((await state(tokens.Ben)).armedAt.includes(pid));
+    assert.equal((await call(tokens.Cara, "POST", "/api/alert", { pid })).status, 400);   // her own
+    const r = await call(tokens.Ben, "POST", "/api/alert", { pid });
+    assert.deepEqual(r.j.numbers, ["031 999 8888"]);
+    assert((await state(admin)).alerts.includes(pid));
+    const mine = (await state(tokens.Cara)).me;
+    assert(mine.alertUntil > Date.now() + 3500e3 && mine.alertUntil <= Date.now() + 3600e3);
+    assert.equal(mine.armedLog[0].name, "Ben"); assert(mine.armedLog[0].at && mine.armedLog[0].address);
+    assert.equal((await call(tokens.Ben, "POST", "/api/alert/clear", { pid })).status, 403);
+    const later = Date.now, jump = 3601e3; Date.now = () => later() + jump;
+    assert.deepEqual((await call(tokens.Cara, "GET", "/api/alerts")).j.alerts, []);   // gone after an hour
+    Date.now = later;
+    assert.equal((await call(tokens.Cara, "POST", "/api/alert/clear")).j.me.alertUntil, 0);
+    assert.deepEqual((await call(admin, "GET", "/api/alerts")).j.alerts, []);
+    assert.equal((await state(tokens.Cara)).me.armedLog.length, 1);   // the record stays
+    await call(tokens.Cara, "PUT", "/api/armed", { number: "" });
+    assert.equal((await call(tokens.Ben, "POST", "/api/alert", { pid })).status, 404);
+  }
+
   // changing the notice hides everyone until they agree again
   await call(admin, "PUT", "/api/admin/settings", { ...party, contact: "new@example.test" });
   const stale = await state(tokens.Cara);

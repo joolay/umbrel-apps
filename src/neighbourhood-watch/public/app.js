@@ -153,6 +153,7 @@ function draw(refit) {
   if (home) {   // the area within my chosen distance: the outline thickened by that many metres (map units are metres)
     const zone = poly(home.ring, ""); zone.setAttribute("stroke-width", 2 * +$("#radius").value); reach.appendChild(zone); world.appendChild(reach);
   }
+  for (const p of m.parcels) if ((S.alerts || []).includes(p.id)) world.appendChild(poly(p.ring, "halo"));
   for (const p of m.parcels) {   // street numbers
     const n = (p.address || "").match(/^\d+[A-Za-z]?/); if (!n) continue;
     const c = local(Geo.centre(p.ring)); label(n[0], c[0], c[1], "num");
@@ -214,6 +215,9 @@ const verified = () => S.me.status === "verified";
 function property(id) {
   const p = S.map.parcels.find(x => x.id === id); if (!p) return;
   const b = dialog(p.address || "Property without a number"), here = S.neighbours.filter(n => n.pid === id);
+  if ((S.alerts || []).includes(id)) b.appendChild(make("p", "err", "Suspicious activity was reported here."));
+  if ((S.armedAt || []).includes(id) && id !== S.me.pid) b.appendChild(btn("Report suspicious activity", "primary", () => suspicious(id)));
+  if (id === S.me.pid && S.me.alertUntil) b.appendChild(btn("Clear alert", "primary", clearAlert));
   for (const n of here) { const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d); }
   if (id === S.me.pid) b.appendChild(make("p", "muted", "This is your property."));
   else if (!here.length && !(S.prefills || []).some(n => n.pid === id)) b.appendChild(make("p", "muted", "Nothing to show. Details appear only for nearby neighbours who have an account, agreed to the privacy notice and been verified."));
@@ -254,6 +258,60 @@ function report(pid, about, kind) {
 }
 // A second tap confirms anything that cannot be undone.
 function sure(button, label, fn) { button.onclick = () => { if (button.dataset.sure) return fn(); button.dataset.sure = "1"; button.textContent = "Tap again: " + label; }; return button; }
+
+/* ---------- armed response and alerts ---------- */
+const when = at => new Date(at).toLocaleString("en-GB", { timeZone: "Africa/Johannesburg", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+// Looked up on each company's own website, 3/12/2026. Not a ranking. Anything else can be typed in.
+const ARMED = [
+  ["Blue Security", "031 717 5000"], ["Fidelity ADT (coastal emergency)", "086 121 2300"], ["Marshall Security", "086 162 7732"],
+  ["Homeland Security SA", "087 238 2900"], ["PT Alarms", "086 999 0557"], ["Mi7 National (check Durban cover)", "0800 647 911"],
+  ["Excellerate, was Enforce (office line)", "031 573 7600"], ["Tactical Security (Bluff only)", "0861 911 877"],
+  ["Mobi Response 911 (Westville)", "087 071 0911"], ["Bolwa Security", "086 111 2231"]];
+const company = n => (ARMED.find(a => a[1].replace(/\D/g, "") === String(n).replace(/\D/g, "")) || [""])[0];
+for (const [name, n] of ARMED) { const o = make("option", "", name); o.value = n; $("#aco").appendChild(o); }
+$("#aco").onchange = () => { $("#anum").value = $("#aco").value; if (!$("#aco").value) $("#anum").focus(); };
+$("#anum").oninput = () => { const n = $("#anum").value; $("#aco").value = company(n) ? ARMED.find(a => a[0] === company(n))[1] : ""; };
+const clearAlert = () => act("POST", "api/alert/clear", {}, "Alert cleared.");
+function alertsView() {
+  const m = S.me, box = $("#alog");
+  $("#alertbar").hidden = !m.alertUntil || !m.agreed;
+  box.textContent = "";
+  if ((m.armedLog || []).length) box.appendChild(make("h2", "", "Who asked for it"));
+  for (const x of m.armedLog || []) { const r = make("div", "row"); r.append(make("span", "", x.name + (x.address ? ", " + x.address : "")), make("span", "muted", when(x.at))); box.appendChild(r); }
+}
+function suspicious(pid) {
+  const b = dialog("Report suspicious activity"), err = make("p", "err");
+  b.append(make("p", "", "This shows you the armed response number for " + addressName(pid) + " and flashes an amber alert on the house for everyone, for one hour. The residents see your name, your address and the time."), err,
+    closeRow(btn("Report and show number", "primary", async () => {
+      try {
+        const next = await api("POST", "api/alert", { pid }), numbers = next.numbers;
+        apply(next); draw();   // apply() closes the open dialog
+        const d = dialog("Armed response");
+        for (const n of numbers) { const a = make("a", "btn primary call", "Call " + (company(n) ? company(n) + " " : "") + n); a.href = "tel:" + n.replace(/[^+\d]/g, ""); d.appendChild(a); }
+        d.append(make("p", "muted", "Phone them now and say what you saw. In an emergency also call the police on 10111."), closeRow());
+      } catch (e) { err.textContent = e.message; }
+    })));
+}
+// Others' alerts appear while the app is open, without disturbing what is being typed.
+async function pollAlerts() {
+  if (!ready || document.hidden || !S.me || !S.me.agreed) return;
+  try {
+    const a = await api("GET", "api/alerts"), now = JSON.stringify([a.alerts, a.armedAt, a.mine]);
+    if (now === JSON.stringify([S.alerts, S.armedAt, { armed: S.me.armed, alertUntil: S.me.alertUntil, armedLog: S.me.armedLog }])) return;
+    const redraw = String(S.alerts) !== String(a.alerts);
+    S.alerts = a.alerts; S.armedAt = a.armedAt; Object.assign(S.me, a.mine); alertsView();
+    if (redraw && S.map) draw();
+  } catch { /* the next round tries again */ }
+}
+setInterval(pollAlerts, 15000);
+document.addEventListener("visibilitychange", pollAlerts);
+$("#alertclear").onclick = clearAlert;
+$("#alertwho").onclick = () => { openDetails(); $("#alog").scrollIntoView({ block: "center" }); };
+$("#armed").onsubmit = async e => {
+  e.preventDefault(); $("#aerr").textContent = "";
+  try { apply(await api("PUT", "api/armed", { number: $("#anum").value })); draw(); toast("Saved."); }
+  catch (x) { $("#aerr").textContent = x.message; }
+};
 
 /* ---------- invitations ---------- */
 function invite(pid) {
@@ -467,7 +525,7 @@ function apply(next, refit) {
   b.textContent = m.mustChange ? "You signed in with a temporary password. Change it in Settings." : blocked ? "Your account is blocked. You can report abuse to the master administrator" + (S.contact ? " (" + S.contact + ")" : "") + " or delete your account." : m.status === "verified" ? (m.pid && !m.since && !m.master ? "You are verified. Add the date you moved in to see your neighbours." : "") : !m.pid ? "Start by filling in My details. A neighbour then verifies you." : "Waiting for a nearby neighbour or the Street Admin to verify you.";
   $("#banner").hidden = !b.textContent || !m.agreed; $("#appeal").hidden = !blocked;
   $("#godetails").hidden = blocked || !(!m.pid || m.status === "verified" && !m.since && !m.master);
-  admin(); mine(); list(); extras(); demo();
+  admin(); mine(); list(); extras(); demo(); alertsView(); $("#anum").value = S.me.armed || ""; $("#anum").oninput();
   if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#htenure").value ||= S.me.tenure; $("#hsince").value ||= S.me.since; $("#hphone").value ||= S.me.phone; if (S.me.pid && !homeAddress.pid) homeAddress.set(S.me.pid, addressName(S.me.pid)); $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
   show(tab); if (S.map) draw(refit);
 }
