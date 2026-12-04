@@ -376,24 +376,62 @@ function person(n) {
   return d;
 }
 const verified = () => S.me.status === "verified";
+// Action tiles: a large icon over a short label.
+const ICONS = {
+  note: '<path d="M5 3h10l4 4v14H5zM14 3v5h5M12 11v6M9 14h6"/>',
+  invite: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/>',
+  report: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+  alarm: '<path d="M12 3 2 20h20zM12 10v4M12 17.5v.5"/>',
+  check: '<path d="m4 12 5 5L20 6"/>',
+  home: '<path d="M3 11 12 3l9 8M5 9.5V21h14V9.5"/>',
+  street: '<circle cx="12" cy="5" r="2.5"/><path d="M8 14v-3a4 4 0 0 1 8 0v3M10 14v7h4v-7M4 17c-1 .5-1.500 1-1.500 1.500C2.500 20 6.700 21 8 21M20 17c1 .5 1.500 1 1.500 1.500 0 1.500-4.200 2.500-5.500 2.500"/>',
+  water: '<path d="M12 3s-6 7-6 11.5a6 6 0 0 0 12 0C18 10 12 3 12 3z"/>',
+  power: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'
+};
+function tile(icon, label, fn, cls) {
+  const b = btn("", "tile-btn " + (cls || ""), fn);
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[icon] + "</svg>";
+  b.appendChild(make("span", "", label));
+  return b;
+}
+// Google's own address for opening Street View: no key, no cost. Nothing goes to Google until it is tapped.
+const streetView = ([lon, lat]) => "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + lat.toFixed(6) + "," + lon.toFixed(6);
+const tiles3 = list => { const d = make("div", "tilegrid"); d.append(...list); return d; };
+// The property being looked at stays lit on the map while its window is open.
+const unpick = () => document.querySelectorAll("#map polygon.picked-now").forEach(e => e.classList.remove("found", "picked-now"));
+$("#dlg").addEventListener("close", unpick);
 function property(id) {
   const p = S.map.parcels.find(x => x.id === id); if (!p) return;
-  const b = dialog(p.address || "Property without a number"), here = S.neighbours.filter(n => n.pid === id);
-  if ((S.alerts || []).includes(id)) b.appendChild(make("p", "err", "Suspicious activity was reported here."));
-  for (const x of (S.alertBy || []).filter(x => x.pid === id)) b.appendChild(make("p", "muted", "Reported by " + byWhom(x) + " at " + clock(x.at)));
-  for (const o of (S.outages || []).filter(o => o.pid === id)) b.appendChild(make("p", "", outageText(o)));
-  if (id === S.me.pid && (S.me.master || verified())) outageButtons(b);
-  if ((S.armedAt || []).includes(id) && id !== S.me.pid) b.appendChild(btn("Report suspicious activity", "primary", () => suspicious(id)));
-  if (id === S.me.pid && S.me.alertUntil) b.appendChild(btn("Clear alert", "primary", clearAlert));
+  const title = p.address || "Property without a number", b = dialog(title), here = S.neighbours.filter(n => n.pid === id), mine = id === S.me.pid;
+  const head = make("div", "phead"), names = make("div"), x = btn("\u2715", "pclose", () => $("#dlg").close());
+  x.setAttribute("aria-label", "Close"); x.title = "Close";
+  names.appendChild(b.querySelector("h2"));
+  if (mine) names.appendChild(make("span", "chip", "Your property"));
+  else if (here.length) names.appendChild(make("span", "chip", here.length === 1 ? "1 neighbour" : here.length + " neighbours"));
+  head.append(names, x); b.appendChild(head);
+  if ((S.alerts || []).includes(id)) {
+    const box = make("div", "pnote alarm"); box.appendChild(make("strong", "", "Suspicious activity was reported here."));
+    for (const r of (S.alertBy || []).filter(r => r.pid === id)) box.appendChild(make("div", "muted", "Reported by " + byWhom(r) + " at " + clock(r.at)));
+    b.appendChild(box);
+  }
+  for (const o of (S.outages || []).filter(o => o.pid === id)) b.appendChild(make("div", "pnote", outageText(o)));
+  if ((S.armedAt || []).includes(id) && !mine) b.appendChild(btn("Report suspicious activity", "primary wide", () => suspicious(id)));
   for (const n of here) { const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d); }
-  if (id === S.me.pid) b.appendChild(make("p", "muted", "This is your property."));
-  else if (!here.length && !(S.prefills || []).some(n => n.pid === id)) b.appendChild(make("p", "muted", "Nothing to show. Details appear only for nearby neighbours who have an account, agreed to the privacy notice and been verified."));
-  if (id !== S.me.pid) b.appendChild(btn("I live here", "", () => { $("#dlg").close(); openDetails(); myAddress.set(id, addressName(id)); }));
+  if (!mine && !here.length && !(S.prefills || []).some(n => n.pid === id)) b.appendChild(make("p", "muted", "Nothing to show. Details appear only for nearby neighbours who have an account, agreed to the privacy notice and been verified."));
   for (const n of (S.prefills || []).filter(n => n.pid === id)) b.appendChild(noteCard(n));
-  const more = [btn("Report a concern", "", () => report(id))];
-  if ((S.invitable || []).some(x => x.pid === id)) more.unshift(btn("Invite", "", () => invite(id)));
-  if (S.prefills) more.unshift(btn("Add a note", "", () => note({ pid: id })));
-  b.appendChild(closeRow(...more));
+  if (mine && (S.me.master || verified())) outageButtons(b);
+  const more = [];
+  if (mine && S.me.alertUntil) more.push(tile("check", "Clear alert", clearAlert, "primary"));
+  if (S.prefills) more.push(tile("note", "Add a note", () => note({ pid: id })));
+  if ((S.invitable || []).some(x => x.pid === id)) more.push(tile("invite", "Invite", () => invite(id)));
+  more.push(tile("report", "Report a concern", () => report(id)));
+  if (!mine) more.push(tile("home", "I live here", () => { $("#dlg").close(); openDetails(); myAddress.set(id, addressName(id)); }));
+  more.push(tile("street", "Street View", () => window.open(streetView(Geo.centre(p.ring)), "_blank", "noopener,noreferrer")));
+  const grid = tiles3(more); if (more.length === 4 || more.length === 2) grid.classList.add("two"); b.appendChild(grid);
+  unpick();
+  const e = document.querySelector('#map polygon[data-id="' + CSS.escape(id) + '"]');
+  if (e) e.classList.add("found", "picked-now");
+  $("#dlg").focus();   // no button starts out ringed
 }
 function appeal() {
   const b = dialog("Report abuse"), t = make("textarea"), err = make("p", "err"), who = make("select");
@@ -438,12 +476,12 @@ const byWhom = x => x.name ? x.name + (x.address ? ", " + x.address : "") : "";
 const outageText = o => OUTAGE_ICON[o.type] + " " + OUTAGE_NAME[o.type] + " outage since " + clock(o.since) + (o.name ? ". Marked by " + byWhom(o) : "");
 // The buttons for my own property: mark, or say it is back.
 function outageButtons(box) {
-  const row = make("div", "row");
+  const row = make("div", "tilegrid two");
   for (const type of ["water", "power"]) {
     const on = (S.outages || []).some(o => o.pid === S.me.pid && o.type === type);
-    row.appendChild(btn(OUTAGE_ICON[type] + " " + (on ? OUTAGE_NAME[type] + " is back" : OUTAGE_NAME[type] + " outage"), on ? "primary" : "", async () => {
+    row.appendChild(tile(type, on ? OUTAGE_NAME[type] + " is back" : OUTAGE_NAME[type] + " outage", async () => {
       try { apply(await api("POST", "api/outage", { type, on: !on })); draw(); toast(on ? "Reset." : "Marked for 6 hours."); } catch (e) { toast(e.message); }
-    }));
+    }, on ? "primary" : ""));
   }
   box.appendChild(row);
 }

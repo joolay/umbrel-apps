@@ -123,3 +123,18 @@ html.mapmode .tools{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 .tools>.btn svg{width:28px;height:28px}
 @media (max-height:500px){.reach,html.mapmode .reach{left:calc(188px + env(safe-area-inset-left,0px))}}
 #dlg .addr-list{display:grid;gap:6px;margin:8px 0}#dlg .addr-list .addr-item{justify-content:flex-start;width:100%}
+/* windows: the map stays visible behind them; no ring round the window itself */
+#dlg::backdrop{background:rgba(5,8,16,.25);-webkit-backdrop-filter:none;backdrop-filter:none}
+#dlg:focus,#dlg:focus-visible{outline:none}
+.phead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
+.phead h2{margin:0}
+.chip{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:999px;background:var(--accent);color:var(--accent-t);font-size:12px;font-weight:600}
+#dlg .pclose{flex:none;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;font-size:16px}
+.pnote{border:1px solid var(--glass-line);border-radius:var(--r-sm);background:var(--glass-strong);padding:9px 12px;margin-bottom:8px}
+.pnote.alarm{border:2px solid #f59e0b}
+#dlg .wide{width:100%;margin-bottom:10px}
+.tilegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;margin-top:10px}
+.tilegrid.two{grid-template-columns:1fr 1fr}
+.tilegrid .tile-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:76px;padding:10px 6px;white-space:normal;text-align:center;line-height:1.2;border-radius:var(--r-sm)}
+.tile-btn svg{width:26px;height:26px;flex:none}
+#dlg,#dlg.card{background:var(--solid)}
