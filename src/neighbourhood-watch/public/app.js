@@ -33,6 +33,8 @@ const addressName = id => { const p = S.map && S.map.parcels.find(x => x.id === 
 
 /* ---------- tabs: opening one always closes the pane and dialogs that were open ---------- */
 function show(name) {
+  showReach(false);
+  if (name !== "map") stopMe();
   if ($("#dlg").open) $("#dlg").close();
   if (street && name !== "map") endStreet();
   if (area && name !== "map") areaMode(false);
@@ -43,7 +45,7 @@ function show(name) {
   document.querySelectorAll("[data-tab]").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === tab); });
   $("[data-settings]").setAttribute("aria-pressed", tab === "set");
   document.documentElement.classList.toggle("mapmode", tab === "map");
-  if (tab === "map") scrollTo(0, 0);
+  if (tab === "map") { scrollTo(0, 0); areaMoved(); }
 }
 
 // My details lives at the top of the Settings pane.
@@ -80,26 +82,95 @@ function streetMap(b, to) {
   }
 }
 const bounds = (points, pad) => ({ west: Math.min(...points.map(p => p[0])) - pad, east: Math.max(...points.map(p => p[0])) + pad, south: Math.min(...points.map(p => p[1])) - pad, north: Math.max(...points.map(p => p[1])) + pad });
-const tiles = (b, to) => { to.textContent = ""; (sat ? aerial : streetMap)(b, to); };
+const tiles = (b, to) => {   // pictures already on the map stay put, so panning does not flash
+  const next = el("g", {}); (sat ? aerial : streetMap)(b, next);
+  const have = new Map([...to.children].map(i => [i.getAttribute("href"), i]));
+  to.replaceChildren(...[...next.children].map(i => have.get(i.getAttribute("href")) || i));
+};
 // Where a point on the screen is, as [longitude, latitude].
 function geoAt(cx, cy) { const p = M.inverse().transformPoint(toMap(cx, cy)); return [(p.x + view.ox) / K, -(p.y + view.oy) / 110850]; }
 
+/* ---------- phone GPS and compass: asked for on a tap, used on this device only, never sent anywhere ---------- */
+let gps = null;   // { watch, follow, at, accuracy, heading }
+const touch = () => matchMedia("(pointer:coarse)").matches;
+function drawMe() {
+  document.querySelectorAll(".me").forEach(e => e.remove());
+  if (!gps || !gps.at || !world) return;
+  const [x, y] = local(gps.at), g = world.appendChild(el("g", { class: "me" }));
+  if (gps.accuracy) g.appendChild(el("circle", { class: "me-ring", cx: x, cy: y, r: Math.min(gps.accuracy, 200) }));
+  g.appendChild(el("circle", { class: "me-dot", cx: x, cy: y, r: 4 }));
+}
+function followMe() {   // turn the way the phone points, and keep the person in the middle
+  if (!gps || !gps.follow || !view || area) return;
+  if (gps.heading !== undefined) { const d = ((((-gps.heading - angle) % 360) + 540) % 360) - 180; if (Math.abs(d) > 2) rotate(d); }
+  if (!gps.at) return;
+  const [x, y] = local(gps.at), p = M.transformPoint(new DOMPoint(x, y));
+  view.x = p.x - view.w / 2; view.y = p.y - view.h / 2; setBox(); areaMoved();
+}
+function heading(e) {
+  const h = typeof e.webkitCompassHeading === "number" ? e.webkitCompassHeading : e.absolute && typeof e.alpha === "number" ? 360 - e.alpha : null;
+  if (h === null || !gps) return;
+  gps.heading = (h + ((screen.orientation && screen.orientation.angle) || window.orientation || 0) + 360) % 360; followMe();
+}
+function stopMe() {
+  if (!gps) return;
+  navigator.geolocation.clearWatch(gps.watch); removeEventListener("deviceorientation", heading); removeEventListener("deviceorientationabsolute", heading);
+  gps = null; $("#nbtn").setAttribute("aria-pressed", "false"); drawMe();
+}
+async function startMe() {
+  if (!window.isSecureContext || !navigator.geolocation) return toast("GPS and compass work only on the https address.");
+  // The iPhone asks for the compass only in answer to a tap, so this comes first.
+  let compass = true;
+  if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) compass = await DeviceOrientationEvent.requestPermission().then(r => r === "granted").catch(() => false);
+  if (gps) return;
+  gps = { follow: true }; $("#nbtn").setAttribute("aria-pressed", "true");
+  if (compass) { addEventListener("ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation", heading); }
+  else toast("Compass not allowed. Showing your position only.");
+  let first = true;
+  gps.watch = navigator.geolocation.watchPosition(pos => {
+    if (!gps) return;
+    gps.at = [pos.coords.longitude, pos.coords.latitude]; gps.accuracy = pos.coords.accuracy;
+    if (first && gps.follow && view) { first = false; zoom(Math.min(1, 250 / view.w)); }
+    drawMe(); followMe();
+  }, err => { toast(err.code === 1 ? "Location not allowed. Allow it in your browser's settings." : "Your position could not be found."); if (err.code === 1) stopMe(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+function compassTap() {
+  if (!touch()) return rotate(-angle);
+  if (gps && gps.follow) { stopMe(); return rotate(-angle); }
+  if (gps) { gps.follow = true; $("#nbtn").setAttribute("aria-pressed", "true"); return followMe(); }
+  rotate(-angle); startMe();
+}
+
 /* ---------- choosing an area to add ---------- */
 let area = false, base = null, areaTimer = 0;
-const areaBox = () => { const r = $("#areabox").getBoundingClientRect(); return bounds([geoAt(r.left, r.top), geoAt(r.right, r.bottom)], 0); };
-function areaMoved() {
+// The circle's box on the ground. A circle covers the same ground however the map is turned.
+function areaBox() {
+  const r = $("#areabox").getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, c = geoAt(x, y), edge = geoAt(x + r.width / 2, y);
+  const m = Math.hypot((edge[0] - c[0]) * K, (edge[1] - c[1]) * 110850), dx = m / K, dy = m / 110850;
+  return { west: c[0] - dx, east: c[0] + dx, south: c[1] - dy, north: c[1] + dy };
+}
+function sizeArea() {   // as large a circle as fits clear of the buttons
+  const m = $(".mapbox").getBoundingClientRect(), d = Math.max(80, Math.min(m.width - 24, m.height - (m.width - m.height > 360 ? 16 : 104))) + "px", c = $("#areabox");
+  c.style.width = d; c.style.height = d;
+}
+// The pictures for whatever is on the screen now: all four corners, because the map can be turned.
+function refreshTiles() {
+  const r = $("#map").getBoundingClientRect(); if (!base || !r.width || !r.height) return;
+  tiles(bounds([geoAt(r.left, r.top), geoAt(r.right, r.top), geoAt(r.left, r.bottom), geoAt(r.right, r.bottom)], 0), base);
+}
+function areaMoved() {   // after every pan, zoom or turn
+  if (!areaTimer) areaTimer = setTimeout(() => { areaTimer = 0; refreshTiles(); }, 250);
   if (!area) return;
+  sizeArea();
   const b = areaBox(), w = Math.round((b.east - b.west) * K / 10) * 10, h = Math.round((b.north - b.south) * 110850 / 10) * 10, big = w > 1000 || h > 1000;
-  $("#areatext").textContent = "Frame the area: " + w + " m × " + h + " m" + (big ? ". Zoom in (1 km at most)." : "");
+  $("#areatext").textContent = "Frame the area: circle " + Math.max(w, h) + " m across" + (big ? ". Zoom in (1 km at most)." : "");
   $("#areafind").disabled = big;
-  clearTimeout(areaTimer);
-  areaTimer = setTimeout(() => { if (!area || !base) return; const r = $("#map").getBoundingClientRect(); tiles(bounds([geoAt(r.left, r.top), geoAt(r.right, r.bottom)], 0), base); }, 350);
 }
 function areaMode(on) {
-  area = on; clearTimeout(areaTimer);
+  area = on; if (on) stopMe();
   $("#areabar").hidden = !on; $("#areabox").hidden = !on; $(".mapbox").classList.toggle("picking", on);
   if (on) {   // start with a patch about 700 m across
-    draw(true);
+    draw(true); sizeArea();
     const b = areaBox(); zoom(700 / Math.max((b.east - b.west) * K, (b.north - b.south) * 110850));
   }
 }
@@ -123,9 +194,9 @@ function turn() {   // apply the rotation; names stay the right way up
   $("#north").style.transform = `rotate(${angle}deg)`;
 }
 function rotate(deg, cx, cy) {
-  if (!view || area) return;
+  if (!view) return;
   const r = $("#map").getBoundingClientRect(), p = toMap(cx ?? r.left + r.width / 2, cy ?? r.top + r.height / 2);
-  M = new DOMMatrix().translate(p.x, p.y).rotate(deg).translate(-p.x, -p.y).multiply(M); angle += deg; turn();
+  M = new DOMMatrix().translate(p.x, p.y).rotate(deg).translate(-p.x, -p.y).multiply(M); angle += deg; turn(); areaMoved();
 }
 function draw(refit) {
   const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat(street.roads || { name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
@@ -163,7 +234,7 @@ function draw(refit) {
     for (const line of road.lines) for (let i = 1; i < line.length; i++) { const a = local(line[i - 1]), b = local(line[i]), len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || len > best.len) best = { a, b, len }; }
     if (best) label(road.name, (best.a[0] + best.b[0]) / 2, (best.a[1] + best.b[1]) / 2, "street", Math.atan2(best.b[1] - best.a[1], best.b[0] - best.a[0]) * 180 / Math.PI);
   }
-  turn(); setBox(); areaMoved();
+  drawMe(); turn(); setBox(); areaMoved();
 }
 function zoom(f, cx, cy) {
   if (!view) return;
@@ -182,15 +253,22 @@ $("#map").addEventListener("pointermove", e => {
     let da = (Math.atan2(e.clientY - other[1][1], e.clientX - other[1][0]) - Math.atan2(old[1] - other[1][1], old[0] - other[1][0])) * 180 / Math.PI;
     da = ((da + 540) % 360) - 180; rotate(da, mx, my); } }
   else { view.x -= b.x - a.x; view.y -= b.y - a.y; setBox(); areaMoved(); }
-  moved += Math.hypot(e.clientX - old[0], e.clientY - old[1]); pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  moved += Math.hypot(e.clientX - old[0], e.clientY - old[1]);
+  if (gps && gps.follow && moved > 8) { gps.follow = false; $("#nbtn").setAttribute("aria-pressed", "false"); } pointers.set(e.pointerId, [e.clientX, e.clientY]);
 });
 $("#map").addEventListener("pointerup", e => { pointers.delete(e.pointerId); if (!pointers.size && downOn && moved < 8) tap(downOn); });
 $("#map").addEventListener("pointercancel", e => pointers.delete(e.pointerId));
+addEventListener("resize", areaMoved);
 // Gestures on the map move only the map: never the page, never the browser's own zoom (iPhone ignores CSS for that).
 for (const type of ["gesturestart", "gesturechange", "touchmove", "wheel"]) $(".mapbox").addEventListener(type, e => { if (e.target.type !== "range") e.preventDefault(); }, { passive: false });
 $("#map").addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
 $("#zin").onclick = () => zoom(0.7); $("#zout").onclick = () => zoom(1.4); $("#zfit").onclick = () => draw(true);
-$("#rl").onclick = () => rotate(-15); $("#rr").onclick = () => rotate(15); $("#nbtn").onclick = () => rotate(-angle);
+$("#rl").onclick = () => rotate(-15); $("#rr").onclick = () => rotate(15); $("#nbtn").onclick = compassTap;
+function showReach(on) {
+  $("#reach").hidden = !on; $("#reachbtn").setAttribute("aria-expanded", on); $("#reachbtn").setAttribute("aria-pressed", on);
+}
+$("#reachbtn").onclick = () => showReach($("#reach").hidden);
+$("#map").addEventListener("pointerdown", () => showReach(false));
 $("#radius").oninput = () => { $("#rval").textContent = $("#radius").value; const z = document.querySelector(".reachshape polygon"); if (z) z.setAttribute("stroke-width", 2 * +$("#radius").value); };
 $("#radius").onchange = () => act("PUT", "api/sharing", { radius: +$("#radius").value }, "Distance saved.");
 $("#shareadmin").onchange = () => act("PUT", "api/sharing", { shareAdmin: $("#shareadmin").checked }, "Saved.");
@@ -519,7 +597,7 @@ function noticeInto(box) { box.textContent = ""; for (const [h, t] of S.notice.s
 function apply(next, refit) {
   if ($("#dlg").open) $("#dlg").close();
   S = { map: null, neighbours: [], pending: [], admins: [], ...next };
-  $("#radius").value = S.me.radius; $("#rval").textContent = S.me.radius; $("#shareadmin").checked = S.me.shareAdmin; $("#reach").hidden = !S.me.pid;
+  $("#radius").value = S.me.radius; $("#rval").textContent = S.me.radius; $("#shareadmin").checked = S.me.shareAdmin; $("#reachbtn").hidden = !S.me.pid; if (!S.me.pid) showReach(false);
   noticeInto($("#ctext"));
   const m = S.me, b = $("#bannertext"), blocked = m.status === "suspended";
   b.textContent = m.mustChange ? "You signed in with a temporary password. Change it in Settings." : blocked ? "Your account is blocked. You can report abuse to the master administrator" + (S.contact ? " (" + S.contact + ")" : "") + " or delete your account." : m.status === "verified" ? (m.pid && !m.since && !m.master ? "You are verified. Add the date you moved in to see your neighbours." : "") : !m.pid ? "Start by filling in My details. A neighbour then verifies you." : "Waiting for a nearby neighbour or the Street Admin to verify you.";

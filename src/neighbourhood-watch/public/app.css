@@ -4,9 +4,8 @@
 *{box-sizing:border-box}[hidden]{display:none!important}
 .wrap{max-width:1200px;margin:0 auto;padding:12px}
 .mapbox{position:relative;padding:0;overflow:hidden;height:calc(100dvh - var(--dock-h,110px) - 40px);min-height:320px;background:var(--paper)}
-#areabox{position:absolute;inset:60px 7% 56px;border:2px dashed var(--accent);border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.22);pointer-events:none}
-@media (max-height:500px){#areabox{inset:10px 24px 52px}}
-.picking #reach,.picking #rl,.picking #rr,.picking #nbtn{display:none!important}
+#areabox{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;border:2px dashed var(--accent);border-radius:50%;box-shadow:0 0 0 2000px rgba(0,0,0,.22);pointer-events:none}
+.picking #reach,.picking #reachbtn{display:none!important}
 #map{width:100%;height:100%;touch-action:none;display:block;cursor:grab}
 .parcel{fill:#cfe8c4;stroke:#4d7c3a;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
 .parcel.has{fill:#fbbf24}
@@ -24,7 +23,8 @@
 .street{font-size:8px;font-weight:700;fill:#111;stroke:#fff;stroke-width:2.4px}
 .tools{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap}
 .tools [aria-pressed="true"]{background:var(--accent);color:var(--accent-t)}
-#north{display:inline-block}
+#north{display:block}
+.me-dot{fill:#2563eb;stroke:#fff;stroke-width:3;vector-effect:non-scaling-stroke;pointer-events:none}.me-ring{fill:#2563eb;fill-opacity:.15;pointer-events:none}
 #credit{position:absolute;left:10px;bottom:48px;background:rgba(0,0,0,.55);color:#fff;padding:2px 6px;border-radius:6px;font-size:11px}
 .zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
 .empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
@@ -95,3 +95,14 @@ html.mapmode .mapbox{flex:1;height:auto;min-height:0;touch-action:none;user-sele
 @media (prefers-reduced-motion:reduce){.halo{animation:none}}
 .alertbar{border:2px solid #f59e0b}
 .call{display:block;text-align:center;text-decoration:none;margin:8px 0}
+#reachbtn svg,#satbtn svg{display:block}
+/* Phones and tablets turn the map with two fingers. */
+@media (pointer:coarse){#rl,#rr{display:none}}
+.reach[hidden]{display:none}
+/* The map runs from under the top bar and tabs to the edges of the screen. Banners sit above it with their own margin. */
+html.mapmode .wrap{padding:0!important;max-width:none!important}
+html.mapmode .wrap>.banner,html.mapmode .previewbar{margin:8px}
+html.mapmode .mapbox{margin:0;border:0;border-radius:0;box-shadow:none}
+html.mapmode .tools{left:max(10px,env(safe-area-inset-left,0px))}
+html.mapmode .zoom{right:max(10px,env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+html.mapmode #credit{bottom:calc(48px + env(safe-area-inset-bottom,0px))}
