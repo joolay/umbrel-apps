@@ -314,6 +314,42 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
     for (const b of (await state(admin)).blocklist) await call(admin, "POST", "/api/blocklist/lift", { id: b.id });
   }
 
+  // an owner removes or blocks the tenants and employees of their own house, nobody else's
+  {
+    for (const t of [admin, tokens.Ben, tokens.Cara, tokens.Dan]) await call(t, "POST", "/api/consent", { agree: true, noticeVersion: (await state(t)).notice.version });
+    const v = (await state(admin)).notice.version, home = SEED.parcels.find(p => p.address && p !== at && p !== close && p !== far);
+    const join = async (n, extra) => { const r = await call("", "POST", "/api/register", { ...person(n), noticeVersion: v, pid: home.id, ...extra }, "h" + n); return r; };
+    const owner = (await join("Olive", {})).j.token, ten = (await join("Theo", { tenure: "tenant" })).j.token, emp = (await join("Elsie", { tenure: "employee" })).j.token;
+    const act = (t, target, action) => call(t, "POST", "/api/household", { id: target, action });
+    const theo = await id(ten), elsie = await id(emp);
+    assert.equal((await act(owner, theo, "remove")).status, 403);   // not before the owner is verified
+    for (const t of [owner, ten, emp]) await call(admin, "POST", "/api/verify", { id: await id(t) });
+    assert.deepEqual((await state(owner)).household.map(m => m.name).sort(), ["Elsie", "Theo"]);
+    assert(!(await state(ten)).household);
+    assert.equal((await act(ten, elsie, "remove")).status, 403);
+    assert.equal((await act(emp, await id(owner), "remove")).status, 403);
+    assert.equal((await act(tokens.Ben, theo, "block")).status, 403);
+    assert.equal((await act(owner, theo, "remove")).status, 200);
+    let me = (await state(ten)).me;
+    assert(me.pid === "" && me.status === "pending" && me.movedOut);
+    assert.equal((await profile(ten, "Theo", home.id, { tenure: "tenant" })).status, 200);   // removed is not blocked
+    // becoming the owner needs a neighbour's confirmation again
+    await call(admin, "POST", "/api/verify", { id: theo });
+    await profile(ten, "Theo", home.id, { tenure: "owner" });
+    assert.equal((await state(ten)).me.status, "pending");
+    const barredState = (await act(owner, elsie, "block")).j;
+    assert.equal(barredState.houseBars.length, 1);
+    assert.equal((await profile(emp, "Elsie", home.id, { tenure: "employee" })).status, 400);
+    await call(emp, "DELETE", "/api/account", { password: "password-Elsie" });
+    assert.equal((await join("Elsie", { tenure: "employee" })).status, 400);   // the block outlives the account
+    const bar = barredState.houseBars[0].id;
+    assert.equal((await call(tokens.Ben, "POST", "/api/household/unblock", { id: bar })).status, 403);
+    assert.equal((await call(owner, "POST", "/api/household/unblock", { id: bar })).status, 200);
+    const back = await join("Elsie", { tenure: "employee" });
+    assert.equal(back.status, 200);
+    for (const t of [owner, ten, back.j.token]) await call(admin, "POST", "/api/admin/user", { id: await id(t), action: "remove" });
+  }
+
   // demo, notes and invitations
   {
     for (const t of [admin, tokens.Ben, tokens.Cara, tokens.Dan]) await call(t, "POST", "/api/consent", { agree: true, noticeVersion: (await state(t)).notice.version });

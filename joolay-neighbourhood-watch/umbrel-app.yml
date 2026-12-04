@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-neighbourhood-watch
 category: files
 name: Neighbourhood Watch
-version: "1.3.2"
+version: "1.3.3"
 tagline: Residents of Windmill Road
 description: >-
   A satellite and street map of the properties on Windmill Road, Musgrave, and nearby streets. Neighbours create their own account, accept a POPIA privacy
@@ -19,7 +19,9 @@ defaultUsername: ""
 defaultPassword: ""
 deterministicPassword: true
 releaseNotes: >-
-  Fixes the street map and satellite pictures disappearing on iPhone when you let go of the map. The privacy notice is shorter; everyone is asked to agree to it once more.
+  New resident type: Employee. A verified owner can remove or block tenants and employees from their house. Everyone is asked to agree to the updated privacy notice.
+  Property and house outlines now load as you move the map, and are kept on your device for 30 days.
+  The installed iPhone app now starts below the clock and battery, and fills the screen to the bottom. Remove it from the Home Screen and add it again to get the change.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-neighbourhood-watch/icon.svg

@@ -9,7 +9,7 @@ const sameNameKey = s => String(s || "").normalize("NFKD").replace(/\p{M}/gu, ""
 const phoneKey = s => { const d = String(s || "").replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : ""; };
 // A phone number is compulsory: nine digits or more.
 const phone = s => { const p = str(s, 30).replace(/[^+\d ()-]/g, "").trim(); return phoneKey(p) ? p : ""; };
-const KINDS = ["house", "business", "apartment", "outhouse"], TENURES = ["owner", "tenant"];
+const KINDS = ["house", "business", "apartment", "outhouse"], TENURES = ["owner", "tenant", "employee"];
 const today = () => new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10);   // South African date
 
 function segment(p, a, b) {
@@ -79,6 +79,20 @@ function mayVerify(viewer, target, ctx) {
   // A neighbour must be genuinely close, however wide the applicant set their own distance.
   return (viewer.admin && sameStreet(viewer, target, ctx)) || (lives(viewer, ctx.open(viewer)) && within(viewer, target, Math.min(radiusOf(target), DEFAULT_RADIUS), ctx));
 }
+// One house: the same plot, or plots the municipality gives the same address.
+const sameHouse = (a, b, ctx) => !!a && !!b && (a === b || !!(ctx.parcels.get(a) || {}).address && (ctx.parcels.get(a) || {}).address === (ctx.parcels.get(b) || {}).address);
+// A verified owner living there. Apartments are left out: their owners share one address.
+function ownsHouse(u, pid, ctx) {
+  if (!active(u, ctx.version) || !sameHouse(u.pid, pid, ctx)) return false;
+  const d = ctx.open(u);
+  return d.tenure === "owner" && d.kind !== "apartment" && lives(u, d);
+}
+// May this owner remove or block that person from the house? Tenants and employees only, never an administrator.
+function mayEvict(actor, target, ctx) {
+  if (actor.id === target.id || target.master || target.admin || !agreed(target, ctx.version) || !ownsHouse(actor, target.pid, ctx)) return false;
+  const t = ctx.open(target);
+  return (t.tenure === "tenant" || t.tenure === "employee") && t.kind !== "apartment" && !t.until;
+}
 // Who may invite someone to a property: the master anywhere; a verified resident only close to home.
 function mayInvite(u, pid, ctx) {
   if (!ctx.parcels.has(pid)) return false;
@@ -87,4 +101,4 @@ function mayInvite(u, pid, ctx) {
 }
 // Reports go to the master and to whoever the reporter chose, never to the person they are about.
 const readsReport = (viewer, r) => !!viewer.master || (!!viewer.admin && r.target !== viewer.id && (r.to === "all" || r.to === viewer.id));
-module.exports = { sameNameKey, phoneKey, phone, KINDS, TENURES, mayInvite, streetName, sameStreet, mayManage, str, date, email, today, gap, lineGap, lives, agreed, active, sees, adminReads, mayVerify, readsReport, radiusOf, DEFAULT_RADIUS, MIN_RADIUS, MAX_RADIUS };
+module.exports = { sameHouse, ownsHouse, mayEvict, sameNameKey, phoneKey, phone, KINDS, TENURES, mayInvite, streetName, sameStreet, mayManage, str, date, email, today, gap, lineGap, lives, agreed, active, sees, adminReads, mayVerify, readsReport, radiusOf, DEFAULT_RADIUS, MIN_RADIUS, MAX_RADIUS };

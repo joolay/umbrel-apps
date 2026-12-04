@@ -19,7 +19,7 @@ let toastT; function toast(m) { const t = $("#toast"); t.textContent = m; t.hidd
 const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
 const btn = (text, cls, fn) => { const b = make("button", "btn small " + (cls || ""), text); b.type = "button"; b.onclick = fn; return b; };
 const za = d => (d ? d.split("-").reverse().join("/") : "");
-const KIND_NAMES = { house: "House", business: "Business", apartment: "Apartment", outhouse: "Outhouse" }, TENURE_NAMES = { owner: "Owner", tenant: "Tenant" };
+const KIND_NAMES = { house: "House", business: "Business", apartment: "Apartment", outhouse: "Outhouse" }, TENURE_NAMES = { owner: "Owner", tenant: "Tenant", employee: "Employee" };
 const dwelling = p => [TENURE_NAMES[p.tenure], KIND_NAMES[p.kind]].filter(Boolean).join(" · ");
 const lived = p => !p.since ? "" : p.until ? "Lived here " + za(p.since) + " to " + za(p.until) : "Resident since " + za(p.since);
 
@@ -89,6 +89,56 @@ const tiles = (b, to) => {   // pictures already on the map stay put, so panning
   for (const old of [...to.children]) if (!want.delete(old.getAttribute("href"))) old.remove();
   to.append(...want.values());
 };
+/* ---------- outlines beyond the saved map: fetched by this device as the map moves, kept on it for 30 days, for looking only ---------- */
+const OUTLINES = "https://gis.durban.gov.za/server/rest/services/WebViewers/";
+const CELL = 0.004, KEEP = 30 * 86400000;   // a cell is roughly 390 m by 440 m
+const cells = new Map(), asked = new Map(), queue = []; let extra = null, drawn = new Set(), busy = 0, idb = null;
+const cellStore = mode => {
+  idb = idb || new Promise((ok, bad) => { const r = indexedDB.open("nw-outlines", 1); r.onupgradeneeded = () => r.result.createObjectStore("cells"); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); });
+  return idb.then(db => db.transaction("cells", mode).objectStore("cells"));
+};
+const saved = key => cellStore("readonly").then(s => new Promise(ok => { const r = s.get(key); r.onsuccess = () => ok(r.result); r.onerror = () => ok(); })).catch(() => {});
+const save = (key, v) => cellStore("readwrite").then(s => s.put(v, key)).catch(() => {});
+async function rings(layer, box) {
+  const r = await fetch(OUTLINES + layer + "/query?" + new URLSearchParams({ where: "1=1", geometry: box, geometryType: "esriGeometryEnvelope", spatialRel: "esriSpatialRelIntersects", inSR: "4326", outSR: "4326", outFields: "OBJECTID", geometryPrecision: "6", maxAllowableOffset: "0.000004", f: "json" }), { signal: AbortSignal.timeout(30000) });
+  const j = await r.json(); if (!r.ok || j.error) throw new Error("refused");
+  // Road reserves and the like run for kilometres: only property-sized shapes are kept.
+  return (j.features || []).map(f => f.geometry && f.geometry.rings && f.geometry.rings[0]).filter(g => { if (!g || g.length < 3) return false; const x = g.map(p => p[0]), y = g.map(p => p[1]); return (Math.max(...x) - Math.min(...x)) * K < 500 && (Math.max(...y) - Math.min(...y)) * 110850 < 500; });
+}
+async function loadCell(key) {
+  asked.set(key, Date.now());
+  let v = await saved(key);
+  if (!v || Date.now() - v.at > KEEP) {
+    const [i, j] = key.split(",").map(Number), box = [i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL].map(n => n.toFixed(6)).join(",");
+    try {
+      const [lots, houses] = await Promise.all([rings("EXT_Cadastral_Services/MapServer/17", box), rings("Open_Spaces/MapServer/3", box)]);
+      v = { at: Date.now(), lots, houses }; save(key, v);
+    } catch { if (!v) return; }   // an older copy beats nothing; otherwise ask again in a minute
+  }
+  cells.set(key, v); paintCell(v);
+}
+function nextCells() { while (busy < 2 && queue.length) { busy++; loadCell(queue.shift()).finally(() => { busy--; nextCells(); }); } }
+function outlines(b) {
+  if (!extra || (b.east - b.west) * K > 1200 || (b.north - b.south) * 110850 > 1800) return;   // zoomed too far out to ask
+  const want = [], mid = [(b.west + b.east) / 2 / CELL - .5, (b.south + b.north) / 2 / CELL - .5];
+  for (let i = Math.floor(b.west / CELL); i <= Math.floor(b.east / CELL); i++) for (let j = Math.floor(b.south / CELL); j <= Math.floor(b.north / CELL); j++) want.push([i, j]);
+  want.sort((p, q) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) - Math.hypot(q[0] - mid[0], q[1] - mid[1]));
+  queue.length = 0;   // only what is in view now still matters
+  for (const [i, j] of want.slice(0, 48)) { const key = i + "," + j; if (!cells.has(key) && !(Date.now() - asked.get(key) < 60000)) queue.push(key); }
+  nextCells();
+}
+const within = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+function paintCell(v) {   // anything already on the saved map is left to it
+  if (!extra) return;
+  const known = S.map ? S.map.parcels.concat(street ? street.parcels : []) : [];
+  for (const [list, cls] of [[v.lots, "lot"], [v.houses, "roof"]]) for (const g of list) {
+    const key = cls + g[0] + ":" + g.length; if (drawn.has(key)) continue;
+    drawn.add(key);
+    const c = Geo.centre(g); if (known.some(p => within(c, p.ring))) continue;
+    extra.appendChild(poly(g, cls));
+  }
+}
+
 // Where a point on the screen is, as [longitude, latitude].
 function geoAt(cx, cy) { const p = M.inverse().transformPoint(toMap(cx, cy)); return [(p.x + view.ox) / K, -(p.y + view.oy) / 110850]; }
 
@@ -158,7 +208,8 @@ function sizeArea() {   // as large a circle as fits clear of the buttons
 // The pictures for whatever is on the screen now: all four corners, because the map can be turned.
 function refreshTiles() {
   const r = $("#map").getBoundingClientRect(); if (!base || !r.width || !r.height) return;
-  tiles(bounds([geoAt(r.left, r.top), geoAt(r.right, r.top), geoAt(r.left, r.bottom), geoAt(r.right, r.bottom)], 0), base);
+  const seen = bounds([geoAt(r.left, r.top), geoAt(r.right, r.top), geoAt(r.left, r.bottom), geoAt(r.right, r.bottom)], 0);
+  tiles(seen, base); if (tab === "map") outlines(seen);
 }
 function areaMoved() {   // after every pan, zoom or turn
   if (!areaTimer) areaTimer = setTimeout(() => { areaTimer = 0; refreshTiles(); }, 250);
@@ -178,8 +229,8 @@ function areaMode(on) {
 }
 function credit() {
   const c = $("#credit"); c.textContent = "";
-  if (sat) { c.textContent = "Aerial photos: eThekwini Municipality, 2026"; return; }
-  const a = make("a", "", "© OpenStreetMap contributors"); a.href = "https://www.openstreetmap.org/copyright"; a.target = "_blank"; a.rel = "noopener"; c.appendChild(a);
+  if (sat) { c.textContent = "Aerial photos and outlines: eThekwini Municipality"; return; }
+  const a = make("a", "", "© OpenStreetMap contributors"); a.href = "https://www.openstreetmap.org/copyright"; a.target = "_blank"; a.rel = "noopener"; c.appendChild(a); c.append(" · Outlines: eThekwini");
 }
 function label(text, x, y, cls, along) {
   const t = el("text", { class: cls }); t.textContent = text; t.dataset.x = x; t.dataset.y = y; t.dataset.along = along || 0; t.dataset.road = along === undefined ? "" : "1";
@@ -202,7 +253,7 @@ function rotate(deg, cx, cy) {
 }
 function draw(refit) {
   const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat(street.roads || { name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
-  svg.textContent = ""; world = null; svg.parentNode.classList.toggle("sat", sat); svg.parentNode.classList.toggle("osm", !sat);
+  svg.textContent = ""; world = null; extra = null; drawn = new Set(); svg.parentNode.classList.toggle("sat", sat); svg.parentNode.classList.toggle("osm", !sat);
   credit();
   if (!m || !m.parcels.length) return;
   if (refit || !view) {
@@ -212,6 +263,7 @@ function draw(refit) {
   }
   world = svg.appendChild(el("g", {}));
   base = world.appendChild(el("g", {}));
+  extra = world.appendChild(el("g", { class: "extra" })); for (const v of cells.values()) paintCell(v);
   const reach = el("g", { class: "reachshape" });
   tiles(bounds(m.parcels.flatMap(p => p.ring), 0.0006), base);
   const lived = new Set(S.neighbours.filter(n => !n.until).map(n => n.pid)), fresh = new Set(street ? street.parcels.map(p => p.id) : []), noted = new Set((S.prefills || []).map(n => n.pid));
@@ -594,6 +646,28 @@ $("#party").onsubmit = async e => {
   try { apply(await api("PUT", "api/admin/settings", { name: $("#pname").value, contact: $("#pcontact").value })); show("admin"); toast("Saved."); } catch (x) { $("#perr").textContent = x.message; }
 };
 
+/* ---------- an owner's household ---------- */
+async function houseAct(url, body, done) { try { apply(await api("POST", url, body)); draw(); toast(done); } catch (e) { toast(e.message); } }
+function houseView() {
+  const list = S.household, bars = S.houseBars || [], members = $("#members"), held = $("#bars");
+  $("#house").hidden = !list && !bars.length; members.textContent = ""; held.textContent = "";
+  if (list && !list.length) members.append(make("p", "muted", "No tenants or employees are registered at your address."));
+  for (const m of list || []) {
+    const row = make("div", "person"), acts = make("div", "row");
+    row.append(make("strong", "", m.name), make("div", "muted", TENURE_NAMES[m.tenure] + (m.status === "verified" ? "" : " · not verified yet")));
+    acts.append(sure(btn("Remove", ""), "remove", () => houseAct("api/household", { id: m.id, action: "remove" }, m.name + " removed.")),
+      sure(btn("Block", "danger"), "block", () => houseAct("api/household", { id: m.id, action: "block" }, m.name + " blocked.")));
+    row.append(acts); members.append(row);
+  }
+  for (const b of bars) {
+    const row = make("div", "person"), acts = make("div", "row");
+    row.append(make("strong", "", b.name), make("div", "muted", "Blocked from " + (b.address || "this address") + " on " + za(b.at.slice(0, 10))));
+    acts.append(btn("Unblock", "", () => houseAct("api/household/unblock", { id: b.id }, b.name + " unblocked.")));
+    row.append(acts); held.append(row);
+  }
+  $("#movedout").hidden = !S.me.movedOut;
+}
+
 /* ---------- state, settings and start ---------- */
 function noticeInto(box) { box.textContent = ""; for (const [h, t] of S.notice.sections) box.append(make("h3", "", h), make("p", "", t)); }
 function apply(next, refit) {
@@ -605,7 +679,7 @@ function apply(next, refit) {
   b.textContent = m.mustChange ? "You signed in with a temporary password. Change it in Settings." : blocked ? "Your account is blocked. You can report abuse to the master administrator" + (S.contact ? " (" + S.contact + ")" : "") + " or delete your account." : m.status === "verified" ? (m.pid && !m.since && !m.master ? "You are verified. Add the date you moved in to see your neighbours." : "") : !m.pid ? "Start by filling in My details. A neighbour then verifies you." : "Waiting for a nearby neighbour or the Street Admin to verify you.";
   $("#banner").hidden = !b.textContent || !m.agreed; $("#appeal").hidden = !blocked;
   $("#godetails").hidden = blocked || !(!m.pid || m.status === "verified" && !m.since && !m.master);
-  admin(); mine(); list(); extras(); demo(); alertsView(); $("#anum").value = S.me.armed || ""; $("#anum").oninput();
+  admin(); mine(); list(); extras(); demo(); alertsView(); houseView(); $("#anum").value = S.me.armed || ""; $("#anum").oninput();
   if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#htenure").value ||= S.me.tenure; $("#hsince").value ||= S.me.since; $("#hphone").value ||= S.me.phone; if (S.me.pid && !homeAddress.pid) homeAddress.set(S.me.pid, addressName(S.me.pid)); $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
   show(tab); if (S.map) draw(refit);
 }
