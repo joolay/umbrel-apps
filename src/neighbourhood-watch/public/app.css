@@ -18,6 +18,7 @@
 .sat .parcel.picked{fill:rgba(59,130,246,.5)}
 .sat .house{fill:none;stroke:#67e8f9}
 .aerial{pointer-events:none}
+.extra polygon{fill:none;stroke:#4b5563;stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none;opacity:.75}.extra .roof{opacity:.45}.sat .extra polygon{stroke:#fff}
 .num,.street{text-anchor:middle;dominant-baseline:middle;paint-order:stroke;pointer-events:none}
 .num{font-size:5px;fill:#111;stroke:#fff;stroke-width:1.4px}
 .street{font-size:8px;font-weight:700;fill:#111;stroke:#fff;stroke-width:2.4px}
@@ -35,6 +36,7 @@ label{display:block;margin:8px 0}.check{display:flex;gap:8px;align-items:flex-st
 #rows{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
 #rows .card{cursor:pointer;text-align:left}#rows a{display:inline-block;margin-right:10px;color:inherit}
 dialog{width:min(520px,94vw);max-height:88dvh;overflow:auto;color:var(--text);background:var(--solid)}
+.person strong{display:block}#house{margin-bottom:12px}
 .person{border-bottom:1px solid var(--glass-line);padding-bottom:6px;margin-bottom:8px}
 .parcel.mine{fill:#a78bfa}.sat .parcel.mine{fill:rgba(167,139,250,.5)}
 #v-admin .card,#profile,#askcard,#v-consent,#pending .card{margin-bottom:12px}

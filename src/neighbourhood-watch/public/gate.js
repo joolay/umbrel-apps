@@ -71,7 +71,7 @@
       addr = AddressBox("Address", api); f.appendChild(addr.node);
     }
     const kind = choice(f, "Dwelling type", [["house", "House"], ["business", "Business"], ["apartment", "Apartment"], ["outhouse", "Outhouse"]]);
-    const tenure = choice(f, "Resident type", [["owner", "Owner"], ["tenant", "Tenant"]]);
+    const tenure = choice(f, "Resident type", [["owner", "Owner"], ["tenant", "Tenant"], ["employee", "Employee"]]);
     const since = field(f, "Resident since", "date", "off"); since.max = new Date().toLocaleDateString("en-CA");
     f.append(err, button("Create account", "jz-go")); view.appendChild(f);
     view.appendChild(button("Back", "jz-alt", () => account(extra, who)));

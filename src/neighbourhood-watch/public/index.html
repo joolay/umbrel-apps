@@ -9,7 +9,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Watch">
 <script src="jz.js"></script>
 <link rel="stylesheet" href="notice.css">
@@ -40,11 +40,11 @@
   <div class="card banner alertbar" id="alertbar" role="alert" hidden><span>Suspicious activity reported at your home.</span> <button class="btn small" id="alertwho" type="button">Who asked</button> <button class="btn small primary" id="alertclear" type="button">Clear alert</button></div>
   <section id="v-home" hidden>
     <form class="card" id="homeform">
-      <h2>Where do you live?</h2><p class="muted">Register your home and phone number to use the app.</p>
+      <h2>Where do you live?</h2><p class="err" id="movedout" hidden>An owner removed you from your previous address.</p><p class="muted">Register your home and phone number to use the app.</p>
       <label>Phone<input id="hphone" type="tel" autocomplete="tel" required></label>
       <div id="haddr"></div>
       <label>Dwelling type<select id="hkind" required><option value="">Choose</option><option value="house">House</option><option value="business">Business</option><option value="apartment">Apartment</option><option value="outhouse">Outhouse</option></select></label>
-      <label>Resident type<select id="htenure" required><option value="">Choose</option><option value="owner">Owner</option><option value="tenant">Tenant</option></select></label>
+      <label>Resident type<select id="htenure" required><option value="">Choose</option><option value="owner">Owner</option><option value="tenant">Tenant</option><option value="employee">Employee</option></select></label>
       <label>Resident since<input type="date" id="hsince" required></label>
       <p class="err" id="herr" role="alert"></p>
       <div class="row"><button class="btn primary">Save</button><button class="btn danger" type="button" data-delete>Delete my account</button></div>
@@ -89,13 +89,13 @@
       <label>Full name<input id="mname" required autocomplete="name"></label>
       <div id="maddr"></div>
       <label>Dwelling type<select id="mkind" required><option value="">Choose</option><option value="house">House</option><option value="business">Business</option><option value="apartment">Apartment</option><option value="outhouse">Outhouse</option></select></label>
-      <label>Resident type<select id="mtenure" required><option value="">Choose</option><option value="owner">Owner</option><option value="tenant">Tenant</option></select></label>
+      <label>Resident type<select id="mtenure" required><option value="">Choose</option><option value="owner">Owner</option><option value="tenant">Tenant</option><option value="employee">Employee</option></select></label>
       <label>Resident since<input type="date" id="msince" required></label>
       <label>Until<select id="mnow"><option value="">I still live here</option><option value="date">A date I left</option></select></label>
       <input type="date" id="muntil" aria-label="Date I left" hidden>
       <label>Phone<input id="mphone" type="tel" autocomplete="tel" required></label>
       <p class="muted">Email: <span id="memail"></span></p>
-      <p class="muted">Changing your name or property means a neighbour has to verify you again.</p>
+      <p class="muted">Changing your name or property, or becoming the owner, means a neighbour has to verify you again.</p>
       <p class="err" id="merr" role="alert"></p>
       <button class="btn primary">Save</button>
     </form>
@@ -108,6 +108,7 @@
       <button class="btn primary">Save</button>
       <div id="alog"></div>
     </form>
+    <div class="card" id="house" hidden><h2>My household</h2><p class="muted">Remove takes a tenant or employee off your address. Block also stops them registering there again.</p><div id="members"></div><div id="bars"></div></div>
     <div class="card" id="askcard" hidden><h2>Neighbours' saved details</h2><p class="muted">Neighbours may keep private notes about you. This offers them your current name, contact details, property and dates; each one decides whether to update their note. You are not told who they are.</p><button class="btn" id="asknotes" type="button">Ask neighbours to update my details</button></div>
     <div class="card"><h2>Who sees me</h2><p class="muted">Set your distance with the slider on the map.</p><label class="agree"><input type="checkbox" id="shareadmin"> Let Street Admins see my details even if they are further away</label></div>
     <div class="card" id="democard" hidden><h2>Demo</h2><label class="agree"><input type="checkbox" id="demoswitch"> Demo mode</label><p class="muted" id="demohelp"></p><div id="demoinfo"></div></div>
