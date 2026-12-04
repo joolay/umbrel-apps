@@ -150,8 +150,28 @@ html.mapmode .tools{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 .layers{position:absolute;left:calc(72px + env(safe-area-inset-left,0px));top:10px;max-width:calc(100% - 84px);max-height:calc(100% - 44px);overflow:auto;margin:0;padding:8px 14px;z-index:3}
 @media (max-height:500px){.layers{left:calc(130px + env(safe-area-inset-left,0px));max-width:calc(100% - 140px)}}
 .layers[hidden]{display:none}
+#appv{font-size:.66em;font-weight:600;color:var(--muted);flex:none;margin-left:-4px;align-self:flex-end;padding-bottom:3px}#appv:empty{display:none}
 #layers label.layer{display:flex;flex-direction:row;justify-content:flex-start;color:inherit;font-weight:500;align-items:center;gap:10px;margin:0;min-height:36px;font-size:14px;white-space:nowrap;cursor:pointer}
 #layers label.layer input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--accent)}
 .mapbox.hide-parcels .parcel{stroke:transparent}.mapbox.hide-people .parcel.has,.mapbox.hide-people .parcel.mine,.mapbox.hide-people .parcel.noted{fill:transparent;stroke-dasharray:none;stroke-width:1.2}
 .mapbox.hide-parcels.hide-people .parcel{stroke:transparent;fill:transparent}.mapbox.hide-parcels .parcel:not(.has):not(.mine):not(.noted):not(.picked){fill:transparent}
-.mapbox.hide-houses .house,.mapbox.hide-houses .extra .roof,.mapbox.hide-around .extra,.mapbox.hide-labels .num,.mapbox.hide-labels .street,.mapbox.hide-reach .reachshape,.mapbox.hide-outages .outage,.mapbox.hide-outages .outicon,.mapbox.hide-scale #scalekey{display:none}
+.mapbox.hide-houses .house,.mapbox.hide-houses .extra .roof,.mapbox.hide-around .extra,.mapbox.hide-labels .num,.mapbox.hide-labels .street,.mapbox.hide-reach .reachshape,.mapbox.hide-outages .outage,.mapbox.hide-outages .outicon,.mapbox.hide-incidents .incident,.mapbox.hide-incidents .incicon,.mapbox.hide-scale #scalekey{display:none}
+.overlays{opacity:.65;pointer-events:none}
+.units{font-size:5.5px;font-weight:700;text-anchor:middle;dominant-baseline:middle;fill:#111;stroke:#fff;stroke-width:1.6px;paint-order:stroke;pointer-events:none}
+.mapbox.hide-people .units{display:none}
+.unithead{margin:12px 0 0;font-size:14px}
+.layers{width:300px;overscroll-behavior:contain;touch-action:pan-y}
+#layers .overhead{display:block;margin:12px 0 2px;font-size:14px}
+#layers label.layer{white-space:normal}
+#layers label.over{align-items:flex-start;padding:4px 0;line-height:1.25}
+#layers label.over small{display:block;font-weight:400;font-size:12px}
+.outage.internet{fill:#14b8a6;stroke:#14b8a6}
+.incident{fill:#ef4444;fill-opacity:.25;stroke:#dc2626;stroke-width:4;vector-effect:non-scaling-stroke;pointer-events:none}
+.incicon{font-size:9px;text-anchor:middle;dominant-baseline:middle;fill:#b91c1c;stroke:#fff;stroke-width:1px;paint-order:stroke;pointer-events:none}
+.topbar .tb-btn.sos-btn{color:#dc2626;flex:none}
+.topbar .tb-btn.sos-btn[hidden]{display:none}
+.calls{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.call{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;padding:6px 12px;border-radius:12px;border:1px solid rgba(127,127,127,.3);color:inherit;text-decoration:none}
+.call strong{white-space:nowrap}
+.call.mine{border-color:#dc2626;background:rgba(220,38,38,.1)}
+.call span{text-align:left;flex:1}
