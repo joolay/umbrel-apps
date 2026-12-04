@@ -56,7 +56,7 @@ async function findStreet(input, have, get = fetch) {
   }
   return { name: road, parcels, buildings, lines };
 }
-// "Add an area": every street's properties inside a box [west, south, east, north] chosen on the map.
+// "Add an area": every street's properties inside the circle chosen on the map, given as its box [west, south, east, north].
 const MAX_SIDE = 1000, M_LON = Math.cos(29.85 * Math.PI / 180) * 111320, M_LAT = 110850;
 async function findArea(input, have, get = fetch) {
   const [w, s, e, n] = Array.isArray(input) ? input.map(Number) : [];
@@ -65,6 +65,7 @@ async function findArea(input, have, get = fetch) {
   const pts = have.parcels.flatMap(p => p.ring), lon = pts.map(p => p[0]), lat = pts.map(p => p[1]), reach = 3000;
   if (w * M_LON > Math.max(...lon) * M_LON + reach || e * M_LON < Math.min(...lon) * M_LON - reach || s * M_LAT > Math.max(...lat) * M_LAT + reach || n * M_LAT < Math.min(...lat) * M_LAT - reach) throw fail("Choose an area within 3 km of the current map.");
   const geometry = [w, s, e, n].map(x => x.toFixed(6)).join(",");
+  const radius = Math.min((e - w) * M_LON, (n - s) * M_LAT) / 2, round = c => Math.hypot((c[0] - (w + e) / 2) * M_LON, (c[1] - (s + n) / 2) * M_LAT) <= radius;
   const [roads, lots, houses] = await Promise.all([
     query(get, CADASTRE + "3", { where: "1=1", geometry, outFields: "ROAD_NAME,ROAD_TYPE" }),
     query(get, CADASTRE + "17", { where: "1=1", geometry, outFields: "STRNUM,STRNAME" }),
@@ -81,7 +82,7 @@ async function findArea(input, have, get = fetch) {
   const known = new Set(have.parcels.map(p => p.id));
   for (const f of lots.features || []) {
     const ring = f.geometry && f.geometry.rings && f.geometry.rings[0]; if (!ring || ring.length < 3) continue;
-    const c = centre(ring); if (c[0] < w || c[0] > e || c[1] < s || c[1] > n) continue;
+    const c = centre(ring); if (!round(c)) continue;
     const id = ringId(ring); if (known.has(id) || isOnMap(ring, id, have)) continue;
     const at = f.attributes || {};
     let street = streets.get(String(at.STRNAME || "").toUpperCase().trim()), near = Infinity;
