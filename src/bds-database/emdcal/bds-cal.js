@@ -315,7 +315,22 @@
       e = e.parentElement;
     }
   }
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); widen(); }, 60); }
+  /* phone: the Event detail window must fit the screen without scrolling. Status buttons share one line, tick boxes two columns; if it is still too tall, the whole window is drawn a little smaller */
+  function sheet() {
+    var m = doc.querySelector("app-event-detail"), mod = m && (m.closest(".modal") || m.querySelector(".modal")), dlg = mod && mod.querySelector(".modal-dialog"), body = dlg && dlg.querySelector(".modal-body");
+    if (!body || !P.matchMedia("(max-width:700px) and (orientation:portrait)").matches) return;
+    function line(els, cls) {   /* the pieces of the shared container that hold these elements sit side by side */
+      if (els.length < 2) return;
+      var a = els[0].parentElement; while (a && a !== body && !els.every(function (e) { return a.contains(e); })) a = a.parentElement;
+      if (a) els.forEach(function (e) { while (e.parentElement !== a) e = e.parentElement; if (!e.classList.contains(cls)) e.classList.add(cls); });
+    }
+    line([].filter.call(body.querySelectorAll("button"), function (b) { return QA.some(function (q) { return q[2].test(b.textContent.trim()); }); }), "bds-third");
+    line([].slice.call(body.querySelectorAll("input[type=checkbox]")), "bds-half");
+    dlg.style.removeProperty("zoom");
+    var have = mod.clientHeight, need = mod.scrollHeight;
+    if (have > 0 && need > have + 1) dlg.style.setProperty("zoom", "calc(" + Math.max(0.65, Math.floor((have - 4) / need * 100) / 100) + " / var(--bdsz,1))", "important");
+  }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); widen(); sheet(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { close: closeall, bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
