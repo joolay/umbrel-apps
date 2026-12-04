@@ -30,10 +30,21 @@
     [].forEach.call(m.querySelectorAll("textarea"), function (t) { if (/primary complaint/i.test(t.getAttribute("placeholder") || "") || t.id === "complaint") mark("complaint", t.closest(".col-12") || t.parentElement); });
     [].forEach.call(m.querySelectorAll("label"), function (l) { var t = l.textContent.trim().toLowerCase(), k = t === "location" ? "loc" : t === "procedure" ? "proc" : t === "auth number" ? "auth" : ""; if (k && l.parentElement && l.parentElement.querySelectorAll("label").length === 1) mark(k, l.parentElement); });
   }
+  /* phone and tablet: the Online Bookings window can be put away into the top bar's bell; the style sheet shows the button only there */
+  function setmin(on) { if (P) P.BDS_OBMIN = !!on; root.classList.toggle("bds-obmin", !!on); }
+  function obmin(ob) {
+    if (!ob || !P) return;   /* without the top bar's bell there would be no way back */
+    root.classList.toggle("bds-obmin", !!P.BDS_OBMIN);
+    if (ob.querySelector(".bds-min")) return;
+    var b = doc.createElement("button"); b.type = "button"; b.className = "bds-min"; b.textContent = "\u2013"; b.title = "Minimise to the top bar"; b.setAttribute("aria-label", b.title);
+    b.addEventListener("click", function (e) { e.stopPropagation(); setmin(true); });
+    ob.appendChild(b);
+  }
   function fix() {
     var ex = excl(), ng = window.ng;
     var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
     if (ob && ob.parentElement && !ob.parentElement.classList.contains("bds-ob-col")) { ob.parentElement.classList.add("bds-ob-col"); if (ob.parentElement.previousElementSibling) ob.parentElement.previousElementSibling.classList.add("bds-cal-col"); }
+    obmin(ob);
     top(); dlg();
     if (!ng || !ng.probe) return;
     notes(); vsw();
@@ -58,10 +69,16 @@
   }
   var PAT = {};
   /* the booking carries no ID number: ask BDS for the patient's age and gender (found through the patient record), once per patient */
-  var ASKED = {};
+  var ASKED = {}, WAIT = [], asking = false;
   function lookup(x) {
     var u = String(x.pat_refunid).toUpperCase(), q = String(x.patient_lastname || x.patient_name || "").trim(); if (!/^[0-9A-F]{32}$/.test(u) || q.length < 3 || ASKED[u]) return; ASKED[u] = 1;
-    try { fetch("/api/patage?unid=" + u + "&q=" + encodeURIComponent(q), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { if (j && typeof j.age === "number") { PAT[u] = { age: j.age, sex: j.gender === "Male" ? "m" : j.gender === "Female" ? "f" : "" }; DEMO[String(x.id)] = PAT[u]; soon(); } }).catch(function () { delete ASKED[u]; }); } catch (e) { delete ASKED[u]; }
+    WAIT.push({ u: u, q: q, x: x }); nextAge();
+  }
+  /* one patient at a time with a pause between, so a month full of bookings does not hit eMD all at once */
+  function nextAge() {
+    if (asking || !WAIT.length) return; asking = true;
+    var w = WAIT.shift(), u = w.u, q = w.q, x = w.x, done = function () { setTimeout(function () { asking = false; nextAge(); }, 1500); };
+    try { fetch("/api/patage?unid=" + u + "&q=" + encodeURIComponent(q), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { if (j && typeof j.age === "number") { PAT[u] = { age: j.age, sex: j.gender === "Male" ? "m" : j.gender === "Female" ? "f" : "" }; DEMO[String(x.id)] = PAT[u]; soon(); } }).catch(function () { delete ASKED[u]; }).then(done); } catch (e) { delete ASKED[u]; done(); }
   }
   function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm; else if (x.pat_refunid) { var pu = String(x.pat_refunid).toUpperCase(); if (PAT[pu]) DEMO[String(x.id)] = PAT[pu]; else lookup(x); }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
@@ -304,6 +321,15 @@
     old.style.left = "0"; old.style.width = "100%";
   }
   setInterval(nowline, 30000);
+  /* a cell enlarged under the mouse stays inside the calendar's frame: it grows only as far as there is room, and towards the side that has it */
+  doc.addEventListener("mouseover", function (e) {
+    var el = e.target && e.target.closest && e.target.closest(".cal-week-view .cal-event,.cal-day-view .cal-event");
+    if (!el || (e.relatedTarget && el.contains(e.relatedTarget))) return;
+    var w = el.closest(".cal-week-view,.cal-day-view").getBoundingClientRect(), r = el.getBoundingClientRect(), ih = window.innerHeight / (parseFloat(root.getAttribute("data-bdsz")) || 1);
+    var l = Math.max(0, r.left - w.left - 6), rt = Math.max(0, w.right - r.right - 6), t = Math.max(0, r.top - Math.max(0, w.top) - 14), b = Math.max(0, Math.min(w.bottom, Math.max(ih, r.bottom)) - r.bottom - 26);
+    el.style.setProperty("--hs", String(Math.max(1, Math.min(1.16, 1 + (l + rt) / r.width, 1 + (t + b) / r.height))));
+    el.style.transformOrigin = (l + rt ? l / (l + rt) * 100 : 50) + "% " + (t + b ? t / (t + b) * 100 : 50) + "%";
+  });
   /* landscape phones: eMD's page sits in a fixed-width centred container (about 720px) leaving dead bands left and right; open every wrapper above the calendar to the full width */
   function widen() {
     if (!P.matchMedia("(max-height:520px)").matches) return;
@@ -318,7 +344,14 @@
   /* phone: the Event detail window must fit the screen without scrolling. Status buttons share one line, tick boxes two columns; if it is still too tall, the whole window is drawn a little smaller */
   function sheet() {
     var m = doc.querySelector("app-event-detail"), mod = m && (m.closest(".modal") || m.querySelector(".modal")), dlg = mod && mod.querySelector(".modal-dialog"), body = dlg && dlg.querySelector(".modal-body");
-    if (!body || !P.matchMedia("(max-width:700px) and (orientation:portrait)").matches) return;
+    if (!body) return;
+    [].forEach.call(body.querySelectorAll("button"), function (b) { if (/^save$/i.test(b.textContent.trim())) b.classList.add("bds-save"); });
+    function squeeze() {   /* still taller than the screen: draw the whole window a little smaller */
+      dlg.style.removeProperty("zoom");
+      var have = mod.clientHeight, need = mod.scrollHeight;
+      if (have > 0 && need > have + 1) dlg.style.setProperty("zoom", "calc(" + Math.max(0.65, Math.floor((have - 4) / need * 100) / 100) + " / var(--bdsz,1))", "important");
+    }
+    if (!P.matchMedia("(max-width:700px) and (orientation:portrait)").matches) { squeeze(); return; }
     function line(els, cls) {   /* the pieces of the shared container that hold these elements sit side by side */
       if (els.length < 2) return;
       var a = els[0].parentElement; while (a && a !== body && !els.every(function (e) { return a.contains(e); })) a = a.parentElement;
@@ -344,12 +377,10 @@
     var rb = body.querySelector(".btn-floating");
     if (rb) { var pr = rb.parentElement; while (pr !== body && !pr.querySelector("input:not([type=checkbox])")) pr = pr.parentElement; if (pr !== body && pr.querySelectorAll("input:not([type=checkbox]),textarea,select").length === 1) { pr.classList.add("bds-prow"); [].forEach.call(pr.children, function (c) { if (c.querySelector("input") || c.tagName === "INPUT") c.classList.add("bds-grow"); }); } }
     [].forEach.call(body.querySelectorAll(".bds-half"), function (h) { if (h.textContent.trim().length > 24) h.classList.add("bds-wide"); });
-    dlg.style.removeProperty("zoom");
-    var have = mod.clientHeight, need = mod.scrollHeight;
-    if (have > 0 && need > have + 1) dlg.style.setProperty("zoom", "calc(" + Math.max(0.65, Math.floor((have - 4) / need * 100) / 100) + " / var(--bdsz,1))", "important");
+    squeeze();
   }
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); widen(); sheet(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
-  window.BDSCal = { close: closeall, bookings: function (n) { root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
+  window.BDSCal = { close: closeall, openBookings: function () { setmin(false); }, bookings: function (n) { if (P) { if (n > (P.BDS_OBN || 0)) setmin(false); P.BDS_OBN = n; } root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
 })();

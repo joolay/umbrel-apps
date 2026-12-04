@@ -26,11 +26,16 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
   }
   const pad = n => (n < 10 ? "0" : "") + n;
   const wall = (iso, shiftH) => { const d = new Date(new Date(iso).getTime() + shiftH * 3600e3); return isNaN(d) ? "" : d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()) + "T" + pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()); };
+  const flying = new Map();
   async function events(from, to) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw fail(400, "Pick a valid date.");
     const a = Date.parse(from + "T00:00:00Z"), b = Date.parse(to + "T00:00:00Z");
     if (!(b >= a) || b - a > 62 * 86400e3) throw fail(400, "Pick a range of up to two months.");
-    const key = from + "/" + to, hit = cache.get(key); if (hit && Date.now() - hit.t < 30e3) return hit.v;
+    const key = from + "/" + to, hit = cache.get(key); if (hit && Date.now() - hit.t < 60e3) return hit.v;
+    if (flying.has(key)) return flying.get(key);   // the same range asked for twice at once goes to eMD once
+    const job = fetchEvents(from, to, a, b, key).finally(() => flying.delete(key)); flying.set(key, job); return job;
+  }
+  async function fetchEvents(from, to, a, b, key) {
     const c = cfg(), shift = shiftOf(c), out = [];
     for (const d of await doctors()) {
       const s = new Date(a).toDateString(), e = new Date(b + 86400e3).toDateString();      // toDateString() of the UTC dates is how eMD's own calendar asks

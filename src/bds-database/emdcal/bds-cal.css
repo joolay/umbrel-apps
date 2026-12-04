@@ -156,7 +156,7 @@ html[data-hk] .cal-week-view,html[data-hk] .cal-day-view,html[data-hk] .cal-week
 /* mouse over an appointment: the cell grows and lifts, and its quick icons (Present, Cancelled, Not kept) get bigger and easier to hit */
 @media (hover:hover){
 .cal-week-view .cal-event,.cal-day-view .cal-event{transition:transform .15s ease,box-shadow .15s ease}
-.cal-week-view .cal-event:hover,.cal-day-view .cal-event:hover{z-index:30!important;transform:scale(1.16);transform-origin:50% 50%;clip-path:none!important;box-shadow:0 12px 30px rgba(31,42,68,.34)!important}
+.cal-week-view .cal-event:hover,.cal-day-view .cal-event:hover{z-index:30!important;transform:scale(var(--hs,1.16));transform-origin:50% 50%;clip-path:none!important;box-shadow:0 12px 30px rgba(31,42,68,.34)!important}
 .cal-week-view .cal-event:hover .bds-qa,.cal-day-view .cal-event:hover .bds-qa{bottom:-23px;gap:8px}
 .cal-week-view .cal-event:hover .bds-q,.cal-day-view .cal-event:hover .bds-q{width:44px;height:44px}
 .cal-week-view .cal-event:hover .bds-q svg,.cal-day-view .cal-event:hover .bds-q svg{width:27px;height:27px}
@@ -232,4 +232,117 @@ html .modal-content .modal-body .bds-half{min-height:32px;margin:0 0 4px!importa
 html .modal-content .modal-body .bds-half label{font-size:12.5px!important;line-height:1.35!important}
 html .modal-content .modal-body .bds-half input[type=checkbox]+label{padding-left:26px!important}
 html .modal-content .modal-body .bds-half.bds-wide{width:100%!important}
+}
+/* Event detail on computers, tablets and sideways phones: drawn at real size (not shrunk with the calendar) with a proper layout */
+@media (min-width:701px),(orientation:landscape){
+html .modal-dialog:has(app-eventdetailmodal){zoom:calc(1 / var(--bdsz,1));width:620px!important;max-width:calc(100vw - 24px)!important;margin:16px auto!important}
+html app-eventdetailmodal .modal-header{padding:14px 20px!important;margin:0!important;align-items:center}
+html app-eventdetailmodal .modal-title{font-size:20px!important;margin:0!important}
+html app-eventdetailmodal .close{font-size:28px!important;padding:0 4px!important}
+html app-eventdetailmodal .modal-body{padding:14px 20px 18px!important;margin:0!important;font-size:15px}
+html app-eventdetailmodal .row{margin-left:-6px!important;margin-right:-6px!important}
+html app-eventdetailmodal .row>[class*=col]{padding-left:6px!important;padding-right:6px!important;min-width:0}
+html app-eventdetailmodal .md-form,html app-eventdetailmodal .form-group{margin:0!important;padding-top:0!important}
+html app-eventdetailmodal input.form-control:not(#_),html app-eventdetailmodal mdb-select div.single:not(#_){box-sizing:border-box!important;width:100%!important;height:42px!important;min-height:0!important;margin:0 0 10px!important;padding:8px 12px!important;font-size:15px!important;border-radius:12px!important;border:1px solid var(--line,#e1e5ee)!important;background-color:var(--chip,#eef1f8)!important}
+html app-eventdetailmodal mdb-select div.single:not(#_){display:flex!important;align-items:center;justify-content:space-between}
+html app-eventdetailmodal mdb-select .value,html app-eventdetailmodal mdb-select .mdb-select-toggle{position:static!important;height:auto!important;margin:0!important;transform:none!important;align-self:center;line-height:24px!important;padding:0!important;border:0!important;font-size:15px!important}
+html app-eventdetailmodal mdb-select,html app-eventdetailmodal mdb-select>div,html app-eventdetailmodal app-autocomplete{display:block!important;height:auto!important;margin:0!important}
+html app-eventdetailmodal .md-form>.row{align-items:center;flex-wrap:nowrap}
+html app-eventdetailmodal .md-form>.row>.col-7{flex:1 1 auto!important;max-width:none!important}
+html app-eventdetailmodal .md-form>.row>.col-5{flex:0 0 auto!important;width:auto!important;max-width:none!important;display:flex;gap:8px;margin-bottom:10px}
+html app-eventdetailmodal .btn-floating{width:42px!important;height:42px!important;margin:0!important;padding:0!important}
+html app-eventdetailmodal .btn-floating i{line-height:42px!important;font-size:16px!important}
+html app-eventdetailmodal app-datetimepicker .row .col>div{display:flex;gap:8px}
+html app-eventdetailmodal app-datetimepicker input[type=date]{flex:3 1 0;min-width:0}
+html app-eventdetailmodal app-datetimepicker input[type=time]{flex:2 1 0;min-width:0}
+html app-eventdetailmodal textarea.form-control:not(#_){box-sizing:border-box!important;width:100%!important;height:76px!important;margin:0 0 10px!important;padding:10px 12px!important;font-size:15px!important;border-radius:12px!important}
+html app-eventdetailmodal div:has(>mdb-checkbox){display:inline-block;width:50%;vertical-align:top}
+html app-eventdetailmodal .form-check{margin:0!important;padding-top:4px!important;padding-bottom:4px!important;min-height:30px}
+html app-eventdetailmodal .form-check-label:not(#_){font-size:14px!important;line-height:22px!important;color:var(--text,#1b2233)!important}
+html app-eventdetailmodal .modal-body .btn:not(.btn-floating):not(#_){font-size:13px!important;padding:10px 22px!important;margin:0 0 10px!important;border-radius:999px!important}
+html app-eventdetailmodal .modal-body button.float-right:not(#_){margin:12px 0 0 10px!important;min-width:110px;box-shadow:0 2px 8px rgba(31,42,68,.14)!important;background:var(--chip,#eef1f8)!important;color:var(--text,#1b2233)!important}
+html app-eventdetailmodal .modal-body button.bds-save:not(#_){background:linear-gradient(135deg,var(--accent,#1d7f99),var(--accent-2,#3cc3e0))!important;color:#fff!important}
+html app-eventdetailmodal .modal-body button.btn-danger:not(#_){background:linear-gradient(135deg,#ec5b5b,#cf3b3b)!important;color:#fff!important}
+html app-eventdetailmodal .modal-body button.btn-success:not(.btn-outline-success):not(#_){background:linear-gradient(135deg,#34c26b,#1f9d55)!important;color:#fff!important}
+}
+/* computer and tablet day view: readable text, given in real screen pixels because the calendar page is shrunk */
+@media (min-width:701px) and (min-height:521px){
+html .cal-day-view .cal-event,html .cal-day-view .cal-event mwl-calendar-event-title,html .cal-day-view .cal-event mwl-calendar-event-title *{font-size:calc(14px / var(--bdsz,1))!important;line-height:1.15!important}
+html .cal-day-view .bds-phone,html .cal-day-view .bds-note{font-size:calc(12px / var(--bdsz,1))!important;line-height:1.15!important;margin-top:0!important}
+html .cal-day-view .bds-ma{font-size:calc(11px / var(--bdsz,1))!important;line-height:1.15!important;margin-top:0!important}
+html .cal-day-view .cal-time,html .cal-day-view .cal-time-label-column{font-size:calc(13px / var(--bdsz,1))!important;white-space:nowrap!important}
+html .cal-day-view .cal-event{padding-top:calc(3px / var(--bdsz,1))!important;padding-bottom:0!important}
+}
+/* computer and tablet day view: age on the right with the phone number under it; note and medical aid keep the left */
+@media (min-width:701px) and (min-height:521px){
+html .cal-day-view .cal-event .bds-phone{float:right;display:flex;flex-direction:column-reverse;align-items:flex-end;justify-content:flex-end;gap:0;max-width:45%;margin-left:12px}
+html .cal-day-view .cal-event .bds-phone .bds-sx{margin-left:0}
+}
+/* online bookings float over the calendar's top right corner; the calendar keeps its full size whether or not any are waiting */
+html .bds-cal-col{flex:0 0 100%!important;max-width:100%!important;width:100%!important}
+html .bds-ob-col{position:fixed!important;zoom:calc(1 / var(--bdsz,1));top:8px;right:8px;z-index:900;flex:none!important;width:300px!important;max-width:calc(100% - 16px)!important;max-height:80vh;overflow:auto;border-radius:var(--r,18px);padding:0!important;margin:0!important}
+/* the notice itself: one card per request, readable, with wide Accept and Decline buttons */
+html .bds-ob-col app-onlinebookings{background:var(--solid,#fbfcfe)!important;box-shadow:0 14px 40px rgba(20,28,48,.28)!important;padding:12px!important;text-align:left}
+html .bds-ob-col app-onlinebookings h5{font-size:15px!important;font-weight:700;margin:0 0 10px!important;text-align:left}
+html .bds-ob-col app-onlinebookings hr{display:none}
+html .bds-ob-col app-onlinebookings .container{padding:0!important;margin:0!important;max-width:none!important;width:100%!important}
+html .bds-ob-col app-onlinebookings .row{margin:0!important}
+html .bds-ob-col app-onlinebookings .row>div{padding:0!important;margin:0 0 8px!important;max-width:100%!important}
+html .bds-ob-col app-onlinebookings .row>div.bg-warning{background:#fff6e3!important;border:1px solid #f3d595!important;border-left:5px solid #f0a020!important;border-radius:12px!important;box-shadow:none!important;height:auto!important;padding:10px 12px!important;color:#1b2233!important}
+html .bds-ob-col app-onlinebookings h6{font-size:16px!important;line-height:1.3!important;margin:0 0 6px!important;color:#1b2233!important;overflow-wrap:anywhere}
+html .bds-ob-col app-onlinebookings ul{list-style:none;padding:0!important;margin:0!important;font-size:14px!important;line-height:1.5!important;color:#3b445a}
+html .bds-ob-col app-onlinebookings li:first-child{font-weight:700;color:#1b2233}
+html .bds-ob-col app-onlinebookings .row>div:not(.bg-warning){display:flex;gap:8px}
+html .bds-ob-col app-onlinebookings button.btn{flex:1 1 0;height:40px;margin:0!important;padding:0!important;font-size:14px!important;font-weight:700;border-radius:999px!important;box-shadow:0 2px 8px rgba(31,42,68,.14)!important}
+html .bds-ob-col app-onlinebookings button.btn-success{background:linear-gradient(135deg,#34c26b,#1f9d55)!important;color:#fff!important}
+html .bds-ob-col app-onlinebookings button.btn-danger{background:#fff!important;border:2px solid #e04848!important;color:#cf3b3b!important}
+/* minimise button: phone and tablet only */
+.bds-min{display:none}
+@media (max-width:1023px),(pointer:coarse){
+html .bds-ob-col app-onlinebookings{position:relative}
+html .bds-ob-col app-onlinebookings h5{padding-right:44px;min-height:24px}
+html .bds-ob-col .bds-min{display:flex;align-items:center;justify-content:center;position:absolute;top:6px;right:8px;width:34px;height:34px;border-radius:50%;border:1px solid var(--line,#e1e5ee);background:var(--chip,#eef1f8);color:var(--text,#1b2233);font:700 20px/1 system-ui,sans-serif;padding:0}
+html.bds-obmin .bds-ob-col{display:none!important}
+}
+/* Appointment Search: real screen size, tidy search fields, results as a table (cards when narrow) */
+html .modal-dialog:has(app-patient-search){zoom:calc(1 / var(--bdsz,1));width:960px!important;max-width:calc(100vw - 20px)!important;margin:10px auto!important}
+html app-patient-search .modal-header{padding:12px 18px!important;margin:0!important;align-items:center}
+html app-patient-search .modal-title{font-size:20px!important;margin:0!important}
+html app-patient-search .close{font-size:30px!important;padding:0 4px!important}
+html app-patient-search .modal-body{padding:12px 16px 16px!important;margin:0!important}
+html app-patient-search .modal-body>.row:first-child{display:flex;flex-wrap:nowrap;align-items:flex-end;gap:10px;margin:0!important}
+html app-patient-search .modal-body>.row:first-child>div{flex:0 0 auto!important;width:auto!important;max-width:none!important;padding:0!important}
+html app-patient-search .modal-body>.row:first-child>div:first-child{flex:1 1 auto!important;min-width:0}
+html app-patient-search .row.m-1{display:grid!important;grid-template-columns:70px minmax(0,1fr) 34px minmax(0,1fr);gap:8px;align-items:center;margin:0 0 8px!important}
+html app-patient-search .row.m-1>div{width:auto!important;max-width:none!important;padding:0!important;font-size:14px;font-weight:600;text-align:left!important}
+html app-patient-search .row.m-1>.col-9{grid-column:2 / -1}
+html app-patient-search .row.m-1 input:not(#_){box-sizing:border-box!important;width:100%!important;height:40px!important;margin:0!important;padding:6px 10px!important;font-size:15px!important;border-radius:12px!important;border:1px solid var(--line,#e1e5ee)!important;background-color:var(--chip,#eef1f8)!important;color:var(--text,#1b2233)!important}
+html app-patient-search .modal-body>.row:first-child .btn:not(#_){float:none!important;height:40px;margin:0 0 8px!important;padding:0 22px!important;font-size:14px!important;border-radius:999px!important}
+html app-patient-search .modal-body .container{max-width:none!important;width:100%!important;padding:0!important;margin-top:6px!important;max-height:55vh;overflow:auto}
+html app-patient-search .container>.row{display:grid!important;grid-template-columns:minmax(0,1.8fr) minmax(0,1.2fr) minmax(0,.95fr) minmax(0,1fr) minmax(0,1.05fr) 154px 136px;gap:8px;align-items:center;margin:0!important;padding:8px 6px;border-bottom:1px solid var(--line,#e1e5ee);font-size:13px;line-height:1.35;text-align:left}
+html app-patient-search .container>.row>.col{padding:0!important;min-width:0;max-width:none!important;overflow-wrap:anywhere}
+html app-patient-search .container>.row:not(.sticky-top)>.col:last-child{white-space:nowrap}
+html app-patient-search .container>.row.sticky-top:not(#_){top:0;z-index:2;background:var(--solid,#fbfcfe)!important;font-weight:700;color:var(--muted,#6b7488)}
+html app-patient-search .container>.row .col .row{margin:0!important}
+html app-patient-search .container>.row .col .row .col{padding:0!important}
+html app-patient-search .container>.row .icon_link{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;margin:0 2px 0 0}
+html app-patient-search .container>.row .icon_link i{margin:0!important;font-size:16px}
+html app-patient-search .eMDpills{display:inline-block;white-space:nowrap;margin:2px 0!important;padding:3px 8px!important;font-size:12px!important;line-height:1.4!important;border-radius:999px!important}
+html app-patient-search .eMDpills u{text-decoration:none}
+@media (max-width:760px){
+html app-patient-search .modal-body>.row:first-child{flex-wrap:wrap}
+html app-patient-search .modal-body>.row:first-child>div:last-child{flex:1 1 100%!important}
+html app-patient-search .modal-body>.row:first-child .btn:not(#_){width:100%}
+html app-patient-search .row.m-1{grid-template-columns:62px minmax(0,1fr)}
+html app-patient-search .row.m-1>.col-9{grid-column:2}
+html app-patient-search .row.m-1>.col-1{text-align:left!important}
+html app-patient-search .container>.row.sticky-top{display:none!important}
+html app-patient-search .container>.row{grid-template-columns:1fr 1fr;border:1px solid var(--line,#e1e5ee);border-radius:12px;margin:0 0 8px!important;padding:10px 12px;font-size:14px}
+html app-patient-search .container>.row>.col:first-child{grid-column:1 / -1;font-size:16px;font-weight:700}
+html app-patient-search .container>.row>.col:last-child{grid-column:1 / -1}
+html app-patient-search .container>.row .icon_link{width:44px;height:36px}
+html app-patient-search .container>.row:not(.sticky-top)>.col:nth-child(2)::before{content:"Contact: ";color:var(--muted,#6b7488)}
+html app-patient-search .container>.row:not(.sticky-top)>.col:nth-child(3)::before{content:"Account: ";color:var(--muted,#6b7488)}
+html app-patient-search .container>.row:not(.sticky-top)>.col:nth-child(4)::before{content:"ID: ";color:var(--muted,#6b7488)}
+html app-patient-search .container>.row:not(.sticky-top)>.col:nth-child(5)::before{content:"Med aid: ";color:var(--muted,#6b7488)}
 }

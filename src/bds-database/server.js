@@ -9,7 +9,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data
 const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-data"));   // the practice's JoolzApp Biz people (read-write: sign-in counters live there)
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
-const AGE = new Map();
+const AGE = new Map(), PENDING = { t: 0, v: null }, QUEUE = { t: 0, rows: null, job: null };
 const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
 
 const calProxy = require("./calproxy")({ config: () => cal.config() });
@@ -18,6 +18,10 @@ const off = require("./offline")({ dataDir: DATA_DIR, cal, emd });
 
 const PORT = +process.env.PORT || 3931;
 const PUBLIC_DIR = path.join(__dirname, "public");
+const AGE_FILE = () => path.join(DATA_DIR, "ages.json");
+let agesRead = false;
+function ages() { if (agesRead) return; agesRead = true; try { for (const [k, x] of Object.entries(JSON.parse(fs.readFileSync(AGE_FILE(), "utf8")))) AGE.set(k, x); } catch { /* none saved yet */ } }
+function keepAge(unid, v, ttl) { AGE.set(unid, { t: Date.now(), ttl, v }); if (AGE.size > 5000) AGE.clear(); try { fs.writeFileSync(AGE_FILE(), JSON.stringify(Object.fromEntries(AGE)), { mode: 0o600 }); } catch { /* memory only */ } }
 const MAX_BODY = 256 * 1024, MAX_IMAGE = 40 * 1024 * 1024;
 
 /* ---------- sessions: a signed token, sent as a header by the page and kept as a cookie too ---------- */
@@ -186,9 +190,9 @@ async function api(req, res, p, user, url) {
   if (p === "/api/patage" && m === "GET") {    // age and gender for a calendar appointment whose booking carries no ID number: found through the patient record (cached)
     need(user, "search"); const unid = String(url.searchParams.get("unid") || "").toUpperCase(), q = String(url.searchParams.get("q") || "").trim().slice(0, 60);
     if (!/^[0-9A-F]{32}$/.test(unid)) return send(res, 400, { code: "bad_id", message: "That is not a valid eMD record ID." });
-    const hit = AGE.get(unid); if (hit && Date.now() - hit.t < 6 * 3600e3) return send(res, 200, hit.v);
-    let v = {}; try { const row = (await emd.search(q)).find(r => String(r.unid).toUpperCase() === unid); v = (row && idInfo(row.id)) || {}; if (!row) return send(res, 200, {}); } catch (e) { return send(res, 200, {}); }
-    AGE.set(unid, { t: Date.now(), v }); if (AGE.size > 2000) AGE.clear(); return send(res, 200, v);
+    ages(); const hit = AGE.get(unid); if (hit && Date.now() - hit.t < hit.ttl) return send(res, 200, hit.v);
+    let v = {}; try { const row = (await emd.search(q)).find(r => String(r.unid).toUpperCase() === unid); v = (row && idInfo(row.id)) || {}; } catch (e) { keepAge(unid, {}, 600e3); return send(res, 200, {}); }
+    keepAge(unid, v, v.age === undefined ? 86400e3 : 7 * 86400e3); return send(res, 200, v);
   }
   if (p === "/api/search" && m === "GET") {
     need(user, "search"); const q = url.searchParams.get("q") || "", rows = await emd.search(q); remember(rows); audit(user, "search");
@@ -197,24 +201,28 @@ async function api(req, res, p, user, url) {
   }
   if (p === "/api/calendar" && m === "GET") { need(user, "calendar"); audit(user, "calendar"); const qf = url.searchParams.get("from") || "", qt = url.searchParams.get("to") || ""; let cr, stale = false; if (off.isDown()) { cr = off.cached(qf, qt); stale = true; } else { try { cr = await cal.events(qf, qt); off.mark(true); } catch (e) { if (e.status !== 502) throw e; off.mark(false, e.message); cr = off.cached(qf, qt); stale = true; } } remember(cr.events.filter(x => x.unid).map(x => ({ unid: x.unid, name: x.title, id: x.id13, plan: x.plan, acc: x.acc, file: "" }))); return send(res, 200, { stale, at: stale ? cr.at : Date.now(), doctors: cr.doctors, events: cr.events.map(x => { const { id13, ...o } = x; return o; }), emdUrl: emd.publicSettings().base + "/emd/dr76/emdd7680a.nsf/cloud?OpenForm" }); }
   if (p === "/api/medaids" && m === "GET") { need(user, "patients.create"); const l = await emd.schemes(url.searchParams.get("doctor") || ""); return send(res, 200, { schemes: l }); }
-  if (p === "/api/queue/missed" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.guard("notkept", user, b, () => cal.markMissed(b)); audit(user, "appointment.missed", b.unid && String(b.unid).slice(0, 40), { date: String(b.date || "").slice(0, 10), time: String(b.time || "").slice(0, 5), told: !!r.told }); return send(res, 200, r); }
+  if (p === "/api/queue/missed" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.guard("notkept", user, b, () => cal.markMissed(b)); off.stale(); PENDING.v = null; QUEUE.t = 0; audit(user, "appointment.missed", b.unid && String(b.unid).slice(0, 40), { date: String(b.date || "").slice(0, 10), time: String(b.time || "").slice(0, 5), told: !!r.told }); return send(res, 200, r); }
   if (p === "/api/calendar/embed" && m === "GET") { need(user, "calendar"); if (off.isDown()) return send(res, 200, { ok: false, offline: true }); return send(res, 200, await calProxy.status()); }   // can eMD's own calendar be shown inside BDS right now?
   if (p === "/api/calendar/action" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.relay(b); audit(user, "emdcal." + String(b.cmd).slice(0, 30), String(b.patrefunid || "").slice(0, 40), { told: r.told }); return send(res, 200, r); }   // eMD's own calendar changed an appointment: tell eMD the way its page does
-  if (p === "/api/calendar/cancel" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.guard("cancel", user, b, () => cal.cancel(b.id, b)); audit(user, "appointment.cancel", undefined, { event: String(b.id).slice(0, 60), texted: r.texted }); return send(res, 200, r); }
-  if (p === "/api/calendar/move" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.guard("move", user, b, () => cal.move(b.id, b)); audit(user, "appointment.move", undefined, { event: String(b.id).slice(0, 60), to: String(b.date || "") + " " + String(b.time || ""), texted: r.texted }); return send(res, 200, r); }
-  if (p === "/api/calendar/booking" && m === "POST") { need(user, "calendar.book"); const b = await J(); const r = await off.guard("booking", user, b, () => cal.respond(b.id, b.action)); audit(user, "booking." + b.action, undefined, { event: String(b.id).slice(0, 60) }); return send(res, 200, r); }
+  if (p === "/api/calendar/cancel" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.guard("cancel", user, b, () => cal.cancel(b.id, b)); off.stale(); PENDING.v = null; QUEUE.t = 0; audit(user, "appointment.cancel", undefined, { event: String(b.id).slice(0, 60), texted: r.texted }); return send(res, 200, r); }
+  if (p === "/api/calendar/move" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.guard("move", user, b, () => cal.move(b.id, b)); off.stale(); PENDING.v = null; QUEUE.t = 0; audit(user, "appointment.move", undefined, { event: String(b.id).slice(0, 60), to: String(b.date || "") + " " + String(b.time || ""), texted: r.texted }); return send(res, 200, r); }
+  if (p === "/api/calendar/booking" && m === "POST") { need(user, "calendar.book"); const b = await J(); const r = await off.guard("booking", user, b, () => cal.respond(b.id, b.action)); PENDING.v = null; off.stale(); audit(user, "booking." + b.action, undefined, { event: String(b.id).slice(0, 60) }); return send(res, 200, r); }
   if (p === "/api/calendar/pending" && m === "GET") {      // online booking requests still waiting for an answer (today and the next two months), for the badge in the top bar
-    need(user, "calendar"); const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), a = new Date(Date.now() - 86400e3), z = new Date(Date.now() + 58 * 86400e3);
-    let j; try { j = off.isDown() ? off.cached(iso(a), iso(z)) : await cal.events(iso(a), iso(z)); } catch (e) { if (e.status !== 502) throw e; off.mark(false, e.message); j = off.cached(iso(a), iso(z)); }
+    need(user, "calendar"); if (PENDING.v && !off.isDown() && Date.now() - PENDING.t < 180e3) return send(res, 200, PENDING.v);   // eMD is asked at most every 3 minutes, however many screens are open
+    const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), a = new Date(Date.now() - 86400e3), z = new Date(Date.now() + 54 * 86400e3);
+    let j; try { const saved = off.isDown() ? null : off.recent(iso(a), iso(z), 360e3); j = off.isDown() ? off.cached(iso(a), iso(z)) : saved ? { ...saved, stale: false } : await cal.events(iso(a), iso(z)); } catch (e) { if (e.status !== 502) throw e; off.mark(false, e.message); j = off.cached(iso(a), iso(z)); }
     const items = j.events.filter(e => /^pending$/i.test(e.status || "")).map(e => ({ id: e.id, title: e.title, start: e.start, doctor: e.doctor }));
-    return send(res, 200, { count: items.length, items: items.slice(0, 20) });
+    const out = { count: items.length, items: items.slice(0, 20) }; if (!j.stale) { PENDING.t = Date.now(); PENDING.v = out; }
+    return send(res, 200, out);
   }
   if (p === "/api/emd/status" && m === "GET") return send(res, 200, off.state());   // the dot on the eMD icon: up, how long, saved copy age, waiting changes
   if (p === "/api/offline/upcoming" && m === "GET") { need(user, "calendar"); return send(res, 200, off.upcoming()); }
   if (p === "/api/offline/queue" && m === "GET") { need(user, "calendar"); return send(res, 200, { items: off.list(), ...off.state() }); }
   if (p.startsWith("/api/offline/queue/") && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.resolve(p.slice(19), b.action); audit(user, "offline." + String(b.action).slice(0, 10), p.slice(19, 40)); return send(res, 200, r); }
   if (p === "/api/emd/top" && m === "GET") { need(user, "search"); let rows = [], warn = "", stale = false; try { if (off.isDown()) throw new Error("eMD is offline."); rows = await emd.top(); } catch (e) { warn = e.message || "eMD did not answer."; const t = off.top(); if (t.rows.length) { rows = t.rows; stale = true; } } return send(res, 200, { rows, warn, stale, at: Date.now() }); }   // eMD's Patients tab "Top 10 Last created / modified"
-  if (p === "/api/queue" && m === "GET") { need(user, "queue"); const rows = await emd.queue(); remember(rows); audit(user, "queue"); return send(res, 200, { rows, at: Date.now() }); }
+  if (p === "/api/queue" && m === "GET") { need(user, "queue");   // one eMD request a minute at most, shared by every screen
+    if (!QUEUE.rows || Date.now() - QUEUE.t > 60e3) { if (!QUEUE.job) QUEUE.job = emd.queue().then(r => { QUEUE.rows = r; QUEUE.t = Date.now(); }).finally(() => { QUEUE.job = null; }); await QUEUE.job; }
+    remember(QUEUE.rows); audit(user, "queue"); return send(res, 200, { rows: QUEUE.rows, at: QUEUE.t }); }
   if (p === "/api/automember/schemes" && m === "GET") { need(user, "patients.create"); return send(res, 200, { schemes: await emd.autoSchemes(url.searchParams.get("q") || "") }); }
   if (p === "/api/automember/lookup" && m === "POST") {      // ask the scheme: the members are kept here and the page only sends back which ones to create
     need(user, "patients.create"); const b = await J(), r = await emd.autoLookup(b, cal.doctorLabel(String(b.doctorId || ""))), token = require("crypto").randomBytes(12).toString("hex");
@@ -244,7 +252,7 @@ async function api(req, res, p, user, url) {
       if (found.length !== 1) throw Object.assign(new Error("The patient was saved in eMD, but I could not tell which record is new. Book the appointment in eMD, and do not add the patient again."), { status: 502 });
       remember(found); unid = String(found[0].unid || "").toUpperCase(); try { store.upsertPatient(found[0]); store.setAddress(unid, np.address); } catch {}      // so the ID and medical aid card photos can be filed straight away
     }
-    let r; try { r = await off.guard("create", user, { ...b, unid }, () => cal.create({ ...b, unid })); } catch (e) { if (b.auto) throw Object.assign(new Error("The patient was created in eMD, but the appointment was not saved (" + e.message + "). Find them in the patient search and book again; do not create them twice."), { status: e.status || 502 }); throw e; }
+    let r; try { r = await off.guard("create", user, { ...b, unid }, () => cal.create({ ...b, unid })); off.stale(); PENDING.v = null; QUEUE.t = 0; } catch (e) { if (b.auto) throw Object.assign(new Error("The patient was created in eMD, but the appointment was not saved (" + e.message + "). Find them in the patient search and book again; do not create them twice."), { status: e.status || 502 }); throw e; }
     audit(user, "appointment.new", unid, { when: String(b.date || "") + " " + String(b.time || "") }); return send(res, 200, { ...r, unid });
   }
   if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })), recent: store.recentList().map(x => ({ unid: x.unid, name: String(x.name || ""), id: String(x.id || ""), plan: String(x.plan || ""), at: Number(x.at) || 0, by: String(x.by || "") })) }); }

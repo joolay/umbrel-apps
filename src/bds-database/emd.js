@@ -147,7 +147,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
       const url = baseOf(c) + DB + "/(LoadData)?OpenAgent&WF_Params=" + encodeURIComponent("CRUD=create $$ PATUNID= $$ WindowWidth=689 $$ GridContainer=SaveInclusiveLightPatResp $$ userLNFull=" + c.username + "/Doctor/eMD $$ ") + "&lookuptype=LoadInclusivePatientMain&lookupkey=" + unid + "&shortname=&" + encodeURIComponent(new Date().toString());
       const res = await req(url, { timeout: 40000 }), t = res.status < 300 ? await res.text() : "";
       if (!/Patient record saved/i.test(t)) throw fail(502, "eMD did not confirm saving the patient. Check eMD before trying again, so the patient is not entered twice.");
-      cache.clear(); return { ok: true };
+      cache.clear(); topCache.t = 0; return { ok: true };
     });
   }
   // Auto Member (eMD's "New Patient Search From Scheme"): ask the medical scheme about a membership number and let eMD create the patient(s) it finds. Same agent calls eMD's own page makes (read from UIScripts.js 30/11/2026).
@@ -239,7 +239,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     if (!values.length || values.length > 12) throw fail(400, "Pick who to create.");
     const t = await agent("createPatList=" + values.map(v => v + "$|$").join("") + " $$ destSource=MeanCalendarAutoMem $$ MEANCalstartdatetime=" + startWall + " $$ MEANCalenddatetime=" + endWall + " $$ ", "MemberValidationCreatePat", "", 90000);
     for (const part of t.trim().split("$|$")) { const v = part.split("$~$"); if (v.length > 1 && /MEAN_AUTOMEMBER_PATIENT/.test(v[1])) { let j; try { j = JSON.parse(v[0]); } catch { continue; } const pl = j && j.payload || {}, ids = [].concat(pl.patunid || []), fn = [].concat(pl.firstname || []), ln = [].concat(pl.lastname || []);
-      const out = ids.map((u, i) => ({ unid: String(u).toUpperCase(), name: ((fn[i] || "") + " " + (ln[i] || "")).trim() })).filter(x => /^[0-9A-F]{32}$/.test(x.unid)); if (out.length) { cache.clear(); return out; } } }
+      const out = ids.map((u, i) => ({ unid: String(u).toUpperCase(), name: ((fn[i] || "") + " " + (ln[i] || "")).trim() })).filter(x => /^[0-9A-F]{32}$/.test(x.unid)); if (out.length) { cache.clear(); topCache.t = 0; return out; } } }
     throw fail(502, "eMD did not confirm creating the patient. Check eMD before trying again, so nobody is entered twice.");
   }
   // eMD's Visit Queue page (menu "Visit Queue"): the open visits per doctor. Read-only: the same list agent the page loads (LoadVisitQueue), parsed into rows.
@@ -271,9 +271,12 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     }
     return out;
   }
-  let topCache = { t: 0, v: [] };
-  async function top() {
-    if (Date.now() - topCache.t < 15000) return topCache.v;
+  let topCache = { t: 0, v: [] }, topJob = null;
+  function top() {
+    if (Date.now() - topCache.t < 120e3) return Promise.resolve(topCache.v);
+    return topJob || (topJob = freshTop().finally(() => { topJob = null; }));
+  }
+  async function freshTop() {
     const c = load(), v = parseTop(await agent("ACLUserRoles=$$WebClient; [v3 Rollout] $$ userLNFull=" + c.username + "/Doctor/eMD $$ ", "LoadLastModifiedPatients", "", 40000));
     topCache = { t: Date.now(), v }; return v;
   }
