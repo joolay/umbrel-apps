@@ -84,8 +84,10 @@ function streetMap(b, to) {
 const bounds = (points, pad) => ({ west: Math.min(...points.map(p => p[0])) - pad, east: Math.max(...points.map(p => p[0])) + pad, south: Math.min(...points.map(p => p[1])) - pad, north: Math.max(...points.map(p => p[1])) + pad });
 const tiles = (b, to) => {   // pictures already on the map stay put, so panning does not flash
   const next = el("g", {}); (sat ? aerial : streetMap)(b, next);
-  const have = new Map([...to.children].map(i => [i.getAttribute("href"), i]));
-  to.replaceChildren(...[...next.children].map(i => have.get(i.getAttribute("href")) || i));
+  const want = new Map([...next.children].map(i => [i.getAttribute("href"), i]));
+  // A picture that stays is never taken out and put back: the iPhone then stops drawing it.
+  for (const old of [...to.children]) if (!want.delete(old.getAttribute("href"))) old.remove();
+  to.append(...want.values());
 };
 // Where a point on the screen is, as [longitude, latitude].
 function geoAt(cx, cy) { const p = M.inverse().transformPoint(toMap(cx, cy)); return [(p.x + view.ox) / K, -(p.y + view.oy) / 110850]; }
