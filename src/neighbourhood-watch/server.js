@@ -526,7 +526,7 @@ async function api(req, p, body, session) {
   if (dev && method === "DELETE") { account.devices = account.devices.filter(d => d.id !== dev[1]); save(); return { ok: true }; }
   if (route === "PUT /api/prefs") {
     if (["light", "dark", ""].includes(body.theme)) account.prefs.theme = body.theme;
-    if (["council", "osm", "satellite"].includes(body.map)) account.prefs.map = body.map;
+    if (["council", "satellite"].includes(body.map)) account.prefs.map = body.map;
     if (Array.isArray(body.hide)) account.prefs.hide = ["parcels", "houses", "around", "labels", "people", "reach", "outages", "incidents", "scale"].filter(k => body.hide.includes(k));
     if (Array.isArray(body.over)) account.prefs.over = [...new Set(body.over.filter(k => typeof k === "string" && /^[a-z]{2,12}$/.test(k)))].slice(0, 40);
     save(); return { ok: true };

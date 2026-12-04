@@ -81,9 +81,7 @@ dialog{width:min(520px,94vw);max-height:88dvh;overflow:auto;color:var(--text);ba
 .topbar .tb-btn.demo-btn[hidden]{display:none}
 .demo-dot{width:9px;height:9px;border-radius:50%;background:#9ca3af;flex:none}
 .demo-btn.on .demo-dot{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.25)}
-/* OpenStreetMap underneath: see-through outlines so its detail shows */
-.osm .parcel{fill:rgba(255,255,255,.08)}.osm .parcel.has{fill:rgba(251,191,36,.55)}.osm .parcel.picked{fill:rgba(59,130,246,.5)}.osm .parcel.mine{fill:rgba(167,139,250,.65)}.osm .parcel.noted{fill:rgba(236,72,153,.4)}
-.osm .house{fill:rgba(217,130,91,.35)}
+
 #credit a{color:inherit}
 /* Map tab: the page itself never scrolls. The map fills what is left and its buttons stay where they are. */
 html.mapmode,html.mapmode body{overflow:hidden;overscroll-behavior:none}

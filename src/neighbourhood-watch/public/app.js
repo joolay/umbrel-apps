@@ -69,24 +69,18 @@ function aerial(b, to) {   // the municipality's 2026 aerial photos, loaded by t
     to.appendChild(el("image", { href: `${AERIAL}?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=768,768&format=jpg&f=image`, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
   }
 }
-// OpenStreetMap's standard tiles, loaded by the browser for what is being looked at only (their usage policy forbids bulk loading).
-const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-function streetMap(b, to) {
-  const rad = Math.PI / 180;
-  let z = 18, x0, x1, y0, y1;
-  const tx = lon => Math.floor((lon + 180) / 360 * 2 ** z), ty = lat => Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * 2 ** z);
-  do { x0 = tx(b.west); x1 = tx(b.east); y0 = ty(b.north); y1 = ty(b.south); } while ((x1 - x0 + 1) * (y1 - y0 + 1) > 60 && --z > 3);
-  const lon = x => x / 2 ** z * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) / rad;
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-    const a = local([lon(x), lat(y)]), c = local([lon(x + 1), lat(y + 1)]);
-    to.appendChild(el("image", { href: OSM_TILES.replace("{z}", z).replace("{x}", x).replace("{y}", y), x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
-  }
-}
 // eThekwini's own street map: roads, parcels and street numbers, drawn by the municipality's server for the tiles in view.
 const COUNCIL = "https://gis.durban.gov.za/server/rest/services/WebViewers/";
 const pixelsPerMetre = () => { const c = $("#map").getScreenCTM(); return c ? Math.hypot(c.a, c.b) : 0; };
 // Layer 18 is the municipality's boundary lines with their lengths: drawn only if ticked under Layers.
 const councilMap = (b, to) => municipal(b, to, "EXT_Cadastral_Services", shown.has("measure") && overlaysFit() ? "1,3,18" : "1,3", "aerial");
+// The base map keeps the municipality's road names but not its solid black road lines: layer 3 is asked to draw its line as nothing.
+function noRoadLines(service, layers) {
+  if (service !== "EXT_Cadastral_Services" || !layers.startsWith("1,3")) return "";
+  const none = { showLabels: true, renderer: { type: "simple", symbol: { type: "esriSLS", style: "esriSLSNull", color: [0, 0, 0, 0], width: 0 } } };
+  return "&dynamicLayers=" + encodeURIComponent(JSON.stringify(layers.split(",").map(Number).map(id => ({ id, source: { type: "mapLayer", mapLayerId: id }, ...(id === 3 ? { drawingInfo: none } : {}) }))));
+}
+const tileUrl = (service, layers, T, i, j) => `${COUNCIL}${service}/MapServer/export?bbox=${[i * T, j * T, (i + 1) * T, (j + 1) * T].map(n => n.toFixed(6)).join(",")}&bboxSR=4326&imageSR=3857&size=768,885&dpi=192&layers=show:${layers}${noRoadLines(service, layers)}&format=png32&transparent=true&f=image`;
 function municipal(b, to, service, layers, cls) {   // square-ish pictures drawn by the municipality's server for what is in view
   const ppm = pixelsPerMetre(); if (!ppm) return;
   let T = 0.0005;
@@ -95,12 +89,11 @@ function municipal(b, to, service, layers, cls) {   // square-ish pictures drawn
   while ((lo(b.east) - lo(b.west) + 1) * (lo(b.north) - lo(b.south) + 1) > 48) T *= 2;
   for (let i = lo(b.west); i <= lo(b.east); i++) for (let j = lo(b.south); j <= lo(b.north); j++) {
     const a = local([i * T, (j + 1) * T]), c = local([(i + 1) * T, j * T]);
-    const bbox = [i * T, j * T, (i + 1) * T, (j + 1) * T].map(n => n.toFixed(6)).join(",");
-    to.appendChild(el("image", { href: `${COUNCIL}${service}/MapServer/export?bbox=${bbox}&bboxSR=4326&imageSR=3857&size=768,885&dpi=192&layers=show:${layers}&format=png32&transparent=true&f=image`, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: cls }));
+    to.appendChild(el("image", { href: tileUrl(service, layers, T, i, j), x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: cls }));
   }
 }
-const BASES = { council: councilMap, osm: streetMap, satellite: aerial };
-const MAP_NAMES = { council: "eThekwini map", osm: "OpenStreetMap", satellite: "Satellite" };
+const BASES = { council: councilMap, satellite: aerial };
+const MAP_NAMES = { council: "eThekwini map", satellite: "Satellite" };
 // The distance key: the longest round length that fits in about a hundred pixels.
 function scaleKey() {
   const ppm = pixelsPerMetre(), key = $("#scalekey");
@@ -112,44 +105,33 @@ function scaleKey() {
 const CAD = "EXT_Cadastral_Services", MOB = "Mobile_Services", OPEN = "Open_Spaces", ELEC = "Electrical_Services";
 const OVERLAYS = {
   zoning: ["Zoning", "What each property may be used for under the town planning scheme.", CAD, "28"],
-  landuse: ["Land use plan", "The 2021 long-term plan for how areas should be used.", CAD, "29"],
-  planning: ["Town planning", "Town planning scheme areas and controls.", CAD, "22"],
   erf: ["Erf numbers", "Registered property (erf and portion) numbers. Zoom in.", CAD, "17"],
   wards: ["Wards", "2026 municipal ward boundaries and numbers.", CAD, "36"],
   suburbs: ["Suburbs", "Suburb boundaries and names.", CAD, "19"],
   servitudes: ["Servitudes", "Strips where others have a right of use, such as for pipes or access.", CAD, "14"],
   leases: ["Leases", "Municipal land that is leased out.", CAD, "16"],
-  proposed: ["Proposed changes", "Proposed property and road changes.", CAD, "15"],
   muni: ["Municipal land", "Land the municipality owns.", OPEN, "2"],
   open: ["Open spaces", "Parks and public open space.", OPEN, "5"],
   moss: ["Nature areas", "The Metropolitan Open Space System: protected natural land.", MOB, "40"],
-  contours: ["Contours", "Height lines every 2 m, to show slopes.", CAD, "6"],
-  flood: ["Flood plain", "Land within the 1 in 100 year flood line.", MOB, "39"],
-  catch: ["Water catchments", "Which stream or river system rain drains into.", MOB, "37,38"],
   water: ["Water mains", "Municipal water pipes. Zoom in.", MOB, "44"],
-  sewer: ["Sewers", "Sewer pipes and manholes. Zoom in.", MOB, "45,46"],
-  storm: ["Stormwater", "Stormwater pipes, manholes and culverts. Zoom in.", MOB, "41,42,43"],
   lines: ["Power lines", "Overhead lines and underground cables.", ELEC, "3,4,5,6,7,8"],
   lights: ["Streetlights", "Streetlight positions. Zoom right in.", ELEC, "0"],
   subs: ["Substations", "Substations and switch pillars. Zoom right in.", ELEC, "11,12"],
-  roadclass: ["Road classes", "Whether a road is a local street or a larger route.", CAD, "2"],
-  roadowner: ["Road ownership", "Who is responsible for each road.", CAD, "4"],
-  survey: ["Survey marks", "Surveyors' benchmarks and reference points.", CAD, "7,8,9,10,11,12"],
   beacons: ["Boundary beacons", "Surveyed corner pegs of properties. Zoom right in.", CAD, "13"],
   student: ["Student accommodation", "Areas recorded for student housing.", CAD, "23"],
-  billboards: ["Billboards", "Approved advertising billboards.", CAD, "24"],
-  signage: ["Signage controls", "Which outdoor advertising rules apply where.", CAD, "30"],
-  udz: ["Development zone", "The Urban Development Zone, where building tax incentives apply.", CAD, "25"],
-  lap: ["Inner city plan", "The Inner City local area plan.", CAD, "26"],
-  cbd: ["CBD districts", "Districts of the central business area.", CAD, "27"]
+  billboards: ["Billboards", "Approved advertising billboards.", CAD, "24"]
 };
 let shown = new Set(), above = null;
 function overlayTiles(b) {   // one picture set per municipal service, whatever is ticked on it
   if (!above) return;
   if (!overlaysFit()) { above.textContent = ""; return; }
+  const by = overlayGroups();
+  tiles(b, above, (box, to) => { for (const [service, layers] of by) municipal(box, to, service, layers.join(","), "aerial"); });
+}
+function overlayGroups() {
   const by = new Map();
   for (const k of shown) { const o = OVERLAYS[k]; if (o) by.set(o[2], [...(by.get(o[2]) || []), o[3]]); }
-  tiles(b, above, (box, to) => { for (const [service, layers] of by) municipal(box, to, service, layers.join(","), "aerial"); });
+  return by;
 }
 const bounds = (points, pad) => ({ west: Math.min(...points.map(p => p[0])) - pad, east: Math.max(...points.map(p => p[0])) + pad, south: Math.min(...points.map(p => p[1])) - pad, north: Math.max(...points.map(p => p[1])) + pad });
 const tiles = (b, to, make_ = BASES[mapMode]) => {   // pictures already on the map stay put, so panning does not flash
@@ -177,15 +159,19 @@ async function rings(layer, box) {
 }
 async function loadCell(key) {
   asked.set(key, Date.now());
+  const v = await cellData(key); if (!v) return;
+  cells.set(key, v); paintCell(v);
+}
+async function cellData(key) {   // from the device if it is fresh, otherwise from the municipality
   let v = await saved(key);
   if (!v || Date.now() - v.at > KEEP) {
     const [i, j] = key.split(",").map(Number), box = [i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL].map(n => n.toFixed(6)).join(",");
     try {
       const [lots, houses] = await Promise.all([rings("EXT_Cadastral_Services/MapServer/17", box), rings("Open_Spaces/MapServer/3", box)]);
       v = { at: Date.now(), lots, houses }; save(key, v);
-    } catch { if (!v) return; }   // an older copy beats nothing; otherwise ask again in a minute
+    } catch { /* an older copy beats nothing; otherwise ask again later */ }
   }
-  cells.set(key, v); paintCell(v);
+  return v;
 }
 function nextCells() { while (busy < 2 && queue.length) { busy++; loadCell(queue.shift()).finally(() => { busy--; nextCells(); }); } }
 function outlines(b) {
@@ -211,6 +197,54 @@ function paintCell(v) {   // anything already on the saved map is left to it
 
 // Where a point on the screen is, as [longitude, latitude].
 function geoAt(cx, cy) { const p = M.inverse().transformPoint(toMap(cx, cy)); return [(p.x + view.ox) / K, -(p.y + view.oy) / 110850]; }
+
+/* ---------- the area around the person, saved ahead on this device: their GPS spot while that is on, otherwise their home ---------- */
+const AROUND = 1200;   // metres
+let cacheTimer = 0, caching = "";
+function cacheSoon() { clearTimeout(cacheTimer); cacheTimer = setTimeout(cacheAround, 4000); }
+function around(T, c, radius) {   // the picture squares of one size that come within the radius
+  const out = [], dx = radius / K, dy = radius / 110850, lo = v => Math.floor(v / T);
+  for (let i = lo(c[0] - dx); i <= lo(c[0] + dx); i++) for (let j = lo(c[1] - dy); j <= lo(c[1] + dy); j++) {
+    const x = Math.max(i * T, Math.min(c[0], (i + 1) * T)), y = Math.max(j * T, Math.min(c[1], (j + 1) * T));
+    if (Math.hypot((x - c[0]) * K, (y - c[1]) * 110850) <= radius) out.push([i, j]);
+  }
+  return out;
+}
+async function cacheAround() {
+  try { if (!navigator.serviceWorker.controller) return; } catch { return; }
+  if (document.hidden || (navigator.connection && navigator.connection.saveData)) return;
+  const home = S.map && S.me && S.map.parcels.find(p => p.id === S.me.pid), c = (gps && gps.at) || (home && Geo.centre(home.ring));
+  if (!c) return;
+  const base = shown.has("measure") ? "1,3,18" : "1,3", over = [...overlayGroups()].map(([service, layers]) => [service, layers.join(",")]);
+  const key = [Math.round(c[0] * K / 300), Math.round(c[1] * 110850 / 300), base, over.join(";")].join("|");
+  let done = {}; try { done = JSON.parse(localStorage.getItem("nw.cached")) || {}; } catch { /* start again */ }
+  if (caching === key || Date.now() - done[key] < KEEP / 2) return;
+  caching = key;
+  const jobs = [], add = (service, layers, T, radius) => { for (const [i, j] of around(T, c, radius)) jobs.push(tileUrl(service, layers, T, i, j)); };
+  for (const T of [0.008, 0.004, 0.002, 0.001]) add("EXT_Cadastral_Services", base, T, AROUND);
+  for (const T of [0.004, 0.002]) for (const [service, layers] of over) add(service, layers, T, AROUND);
+  add("EXT_Cadastral_Services", base, 0.0005, 300);   // the closest zoom only near by: there are very many of these
+  const cellsNear = around(CELL, c, AROUND).map(([i, j]) => i + "," + j);
+  let failed = 0;
+  const worker = async () => {   // two at a time, and it stops if the app is put away or the area changes
+    while (caching === key && !document.hidden && failed < 10) {
+      if (jobs.length) { try { const r = await fetch(jobs.shift(), { mode: "cors", credentials: "omit" }); await r.blob(); if (!r.ok) failed++; } catch { failed++; } }
+      else if (cellsNear.length) { if (!await cellData(cellsNear.shift())) failed++; }
+      else return;
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  if (caching !== key) return;
+  caching = "";
+  if (!jobs.length && !cellsNear.length && !failed) { done[key] = Date.now(); try { localStorage.setItem("nw.cached", JSON.stringify(done)); } catch { /* it will simply check again */ } }
+}
+try {   // only on https; a sandboxed frame refuses even to be asked
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+    navigator.serviceWorker.addEventListener("controllerchange", cacheSoon);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) cacheSoon(); });
+  }
+} catch { /* the map still loads as before */ }
 
 /* ---------- phone GPS and compass: asked for on a tap, used on this device only, never sent anywhere ---------- */
 let gps = null;   // { watch, follow, at, accuracy, heading }
@@ -253,7 +287,7 @@ async function startMe() {
     if (!gps) return;
     gps.at = [pos.coords.longitude, pos.coords.latitude]; gps.accuracy = pos.coords.accuracy;
     if (first && gps.follow && view) { first = false; zoom(Math.min(1, 250 / view.w)); }
-    drawMe(); followMe();
+    drawMe(); followMe(); if (!caching) cacheSoon();
   }, err => { toast(err.code === 1 ? "Location not allowed. Allow it in your browser's settings." : "Your position could not be found."); if (err.code === 1) stopMe(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
 }
 function compassTap() {
@@ -300,8 +334,7 @@ function areaMode(on) {
 function credit() {
   const c = $("#credit"), mode = baseMode(), hint = shown.size && view && !overlaysFit() ? " · Zoom in for overlays" : ""; c.textContent = "";
   if (mode === "satellite") { c.textContent = "Aerial photos and outlines: eThekwini Municipality" + hint; return; }
-  if (mode === "council") { c.textContent = "Map: eThekwini Municipality" + hint; return; }
-  const a = make("a", "", "© OpenStreetMap contributors"); a.href = "https://www.openstreetmap.org/copyright"; a.target = "_blank"; a.rel = "noopener"; c.appendChild(a); c.append(" · Outlines: eThekwini" + hint);
+  c.textContent = "Map: eThekwini Municipality" + hint;
 }
 function label(text, x, y, cls, along) {
   const t = el("text", { class: cls }); t.textContent = text; t.dataset.x = x; t.dataset.y = y; t.dataset.along = along || 0; t.dataset.road = along === undefined ? "" : "1";
@@ -324,7 +357,7 @@ function rotate(deg, cx, cy) {
 }
 function draw(refit) {
   const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat(street.roads || { name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
-  svg.textContent = ""; world = null; extra = null; drawn = new Set(); for (const [cls, mode] of [["sat", "satellite"], ["osm", "osm"], ["council", "council"]]) svg.parentNode.classList.toggle(cls, mapMode === mode);
+  svg.textContent = ""; world = null; extra = null; drawn = new Set(); for (const [cls, mode] of [["sat", "satellite"], ["council", "council"]]) svg.parentNode.classList.toggle(cls, mapMode === mode);
   credit();
   if (!m || !m.parcels.length) return;
   if (refit || !view) {
@@ -375,10 +408,10 @@ function draw(refit) {
   areaMoved();
 }
 // Zooming out is not limited in practice. Municipal overlays and measurements are drawn only close enough to be read (metres across the
-// shorter side of the screen), and beyond COUNCIL_FAR the eThekwini map leaves its roads off, so OpenStreetMap stands in. MOST only keeps the sums sane.
+// shorter side of the screen), and beyond COUNCIL_FAR the eThekwini map comes out blank, so its aerial photos stand in. MOST only keeps the sums sane.
 const OVERLAY_FAR = 1200, COUNCIL_FAR = 3000, MOST = 100000;
 const overlaysFit = () => shortSide() <= OVERLAY_FAR + 1;
-const baseMode = () => mapMode === "council" && shortSide() > COUNCIL_FAR ? "osm" : mapMode;
+const baseMode = () => mapMode === "council" && shortSide() > COUNCIL_FAR ? "satellite" : mapMode;
 const shortSide = () => { const r = $("#map").getBoundingClientRect(), ppm = pixelsPerMetre(); return ppm ? Math.min(r.width, r.height) / ppm : 0; };
 function zoom(f, cx, cy) {
   if (!view) return;
@@ -460,7 +493,7 @@ for (const [key, name] of Object.entries(LAYERS)) {
 {   // off unless ticked, so it is saved with the overlays
   const row = make("label", "layer over"), box = make("input", ""), text = make("span", "", "Boundary measurements"); box.type = "checkbox"; box.dataset.over = "measure";
   text.appendChild(make("small", "muted", "Municipal boundary lines with their lengths (eThekwini map)."));
-  box.onchange = () => { box.checked ? shown.add("measure") : shown.delete("measure"); refreshTiles(); api("PUT", "api/prefs", { over: [...shown] }).catch(() => {}); };
+  box.onchange = () => { box.checked ? shown.add("measure") : shown.delete("measure"); refreshTiles(); cacheSoon(); api("PUT", "api/prefs", { over: [...shown] }).catch(() => {}); };
   row.append(box, text); $("#layers").appendChild(row);
 }
 $("#layers").appendChild(make("small", "muted", "Security alerts always show."));
@@ -468,7 +501,7 @@ $("#layers").appendChild(make("strong", "overhead", "Municipal overlays"));
 for (const [key, [name, about]] of Object.entries(OVERLAYS)) {
   const row = make("label", "layer over"), box = make("input", ""), text = make("span", "", name); box.type = "checkbox"; box.dataset.over = key;
   text.appendChild(make("small", "muted", about));
-  box.onchange = () => { box.checked ? shown.add(key) : shown.delete(key); refreshTiles(); api("PUT", "api/prefs", { over: [...shown] }).catch(() => {}); };
+  box.onchange = () => { box.checked ? shown.add(key) : shown.delete(key); refreshTiles(); cacheSoon(); api("PUT", "api/prefs", { over: [...shown] }).catch(() => {}); };
   row.append(box, text); $("#layers").appendChild(row);
 }
 $("#layerbtn").onclick = () => { for (const box of $("#layers").querySelectorAll("input")) box.checked = box.dataset.over ? shown.has(box.dataset.over) : !hidden.has(box.dataset.layer); showLayers($("#layers").hidden); };
@@ -481,7 +514,7 @@ $("#map").addEventListener("pointerdown", () => { showReach(false); showLayers(f
 $("#radius").oninput = () => { $("#rval").textContent = $("#radius").value; const z = document.querySelector(".reachshape polygon"); if (z) z.setAttribute("stroke-width", 2 * +$("#radius").value); };
 $("#radius").onchange = () => act("PUT", "api/sharing", { radius: +$("#radius").value }, "Distance saved.");
 $("#shareadmin").onchange = () => act("PUT", "api/sharing", { shareAdmin: $("#shareadmin").checked }, "Saved.");
-$("#satbtn").onclick = () => {   // one button, round the three maps
+$("#satbtn").onclick = () => {   // one button, between the two maps
   const all = Object.keys(BASES); mapMode = all[(all.indexOf(mapMode) + 1) % all.length];
   draw(); toast(MAP_NAMES[mapMode]); api("PUT", "api/prefs", { map: mapMode }).catch(() => {});
 };
@@ -1113,7 +1146,7 @@ addEventListener("jz-theme", () => { if (ready) setTimeout(() => api("PUT", "api
     if (window.JZBar) JZBar.setUser({ name: first.me.name });
     if (prefs.theme && window.JZTheme) JZTheme.set(prefs.theme, true);
     store("nw.known", "1");
-    apply(first, true); ready = true;
+    apply(first, true); ready = true; cacheSoon();
     if (QA && first.me.agreed && !first.demoUser) QA.offer();
   } catch (e) { toast(e.message); }
 })();
