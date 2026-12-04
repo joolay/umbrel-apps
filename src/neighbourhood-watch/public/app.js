@@ -85,7 +85,8 @@ function streetMap(b, to) {
 // eThekwini's own street map: roads, parcels and street numbers, drawn by the municipality's server for the tiles in view.
 const COUNCIL = "https://gis.durban.gov.za/server/rest/services/WebViewers/";
 const pixelsPerMetre = () => { const c = $("#map").getScreenCTM(); return c ? Math.hypot(c.a, c.b) : 0; };
-const councilMap = (b, to) => municipal(b, to, "EXT_Cadastral_Services", "1,3,18", "aerial");
+// Layer 18 is the municipality's boundary lines with their lengths: drawn only if ticked under Layers.
+const councilMap = (b, to) => municipal(b, to, "EXT_Cadastral_Services", shown.has("measure") ? "1,3,18" : "1,3", "aerial");
 function municipal(b, to, service, layers, cls) {   // square-ish pictures drawn by the municipality's server for what is in view
   const ppm = pixelsPerMetre(); if (!ppm) return;
   let T = 0.0005;
@@ -387,20 +388,27 @@ function zoom(f, cx, cy) {
 }
 function toMap(cx, cy) { const s = $("#map"), p = s.createSVGPoint(); p.x = cx; p.y = cy; return p.matrixTransform(s.getScreenCTM().inverse()); }
 const pointers = new Map(); let moved = 0, downOn = null;
-$("#map").addEventListener("pointerdown", e => { if (!pointers.size) { moved = 0; downOn = e.target.dataset.id || null; } else downOn = null; pointers.set(e.pointerId, [e.clientX, e.clientY]); $("#map").setPointerCapture(e.pointerId); });
+const TWIST = 15; let twist = 0, turning = false;   // two fingers turn the map only after a deliberate twist
+$("#map").addEventListener("pointerdown", e => { if (e.isPrimary) pointers.clear();   // a first finger: anything still listed was never seen to lift
+  twist = 0; turning = false;
+  if (!pointers.size) { moved = 0; downOn = e.target.dataset.id || null; } else downOn = null; pointers.set(e.pointerId, [e.clientX, e.clientY]); $("#map").setPointerCapture(e.pointerId); });
 $("#map").addEventListener("pointermove", e => {
   const old = pointers.get(e.pointerId); if (!old || !view) return;
   const other = [...pointers].find(([i]) => i !== e.pointerId);
   const a = toMap(...old), b = toMap(e.clientX, e.clientY);
-  if (other) { const d0 = Math.hypot(old[0] - other[1][0], old[1] - other[1][1]), d1 = Math.hypot(e.clientX - other[1][0], e.clientY - other[1][1]); if (d0 && d1) { const mx = (e.clientX + other[1][0]) / 2, my = (e.clientY + other[1][1]) / 2; zoom(d0 / d1, mx, my);
+  if (other) { const d0 = Math.hypot(old[0] - other[1][0], old[1] - other[1][1]), d1 = Math.hypot(e.clientX - other[1][0], e.clientY - other[1][1]); if (d0 && d1) { const mx = (e.clientX + other[1][0]) / 2, my = (e.clientY + other[1][1]) / 2;
+    const was = toMap((old[0] + other[1][0]) / 2, (old[1] + other[1][1]) / 2), now = toMap(mx, my);   // two fingers drag the map too
+    view.x -= now.x - was.x; view.y -= now.y - was.y; setBox(); zoom(d0 / d1, mx, my);
     let da = (Math.atan2(e.clientY - other[1][1], e.clientX - other[1][0]) - Math.atan2(old[1] - other[1][1], old[0] - other[1][0])) * 180 / Math.PI;
-    da = ((da + 540) % 360) - 180; rotate(da, mx, my); } }
+    da = ((da + 540) % 360) - 180;
+    if (turning) rotate(da, mx, my); else { twist += da; turning = Math.abs(twist) > TWIST; } } }
   else { view.x -= b.x - a.x; view.y -= b.y - a.y; setBox(); areaMoved(); }
   moved += Math.hypot(e.clientX - old[0], e.clientY - old[1]);
   if (gps && gps.follow && moved > 8) { gps.follow = false; $("#nbtn").setAttribute("aria-pressed", "false"); } pointers.set(e.pointerId, [e.clientX, e.clientY]);
 });
 $("#map").addEventListener("pointerup", e => { pointers.delete(e.pointerId); if (!pointers.size && downOn && moved < 8) tap(downOn); });
 $("#map").addEventListener("pointercancel", e => pointers.delete(e.pointerId));
+$("#map").addEventListener("lostpointercapture", e => { if (e.target === $("#map")) pointers.delete(e.pointerId); });
 addEventListener("resize", areaMoved);
 // Gestures on the map move only the map: never the page, never the browser's own zoom (iPhone ignores CSS for that).
 for (const type of ["gesturestart", "gesturechange", "touchmove", "wheel"]) $(".mapbox").addEventListener(type, e => { if (e.target.type !== "range" && !e.target.closest("#layers")) e.preventDefault(); }, { passive: false });
@@ -447,6 +455,12 @@ for (const [key, name] of Object.entries(LAYERS)) {
   const row = make("label", "layer"), box = make("input", ""); box.type = "checkbox"; box.dataset.layer = key;
   box.onchange = () => { box.checked ? hidden.delete(key) : hidden.add(key); applyLayers(); api("PUT", "api/prefs", { hide: [...hidden] }).catch(() => {}); };
   row.append(box, " " + name); $("#layers").appendChild(row);
+}
+{   // off unless ticked, so it is saved with the overlays
+  const row = make("label", "layer over"), box = make("input", ""), text = make("span", "", "Boundary measurements"); box.type = "checkbox"; box.dataset.over = "measure";
+  text.appendChild(make("small", "muted", "Municipal boundary lines with their lengths (eThekwini map)."));
+  box.onchange = () => { box.checked ? shown.add("measure") : shown.delete("measure"); refreshTiles(); api("PUT", "api/prefs", { over: [...shown] }).catch(() => {}); };
+  row.append(box, text); $("#layers").appendChild(row);
 }
 $("#layers").appendChild(make("small", "muted", "Security alerts always show."));
 $("#layers").appendChild(make("strong", "overhead", "Municipal overlays"));
@@ -1094,7 +1108,7 @@ addEventListener("jz-theme", () => { if (ready) setTimeout(() => api("PUT", "api
   try {
     const first = await api("GET", "api/state"), prefs = first.me.prefs || {};
     mapMode = BASES[prefs.map] ? prefs.map : "council";
-    hidden = new Set((prefs.hide || []).filter(k => LAYERS[k])); applyLayers(); shown = new Set((prefs.over || []).filter(k => OVERLAYS[k]));
+    hidden = new Set((prefs.hide || []).filter(k => LAYERS[k])); applyLayers(); shown = new Set((prefs.over || []).filter(k => k === "measure" || OVERLAYS[k]));
     if (window.JZBar) JZBar.setUser({ name: first.me.name });
     if (prefs.theme && window.JZTheme) JZTheme.set(prefs.theme, true);
     store("nw.known", "1");
