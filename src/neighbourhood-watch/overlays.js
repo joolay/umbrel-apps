@@ -3,7 +3,7 @@
 "use strict";
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 
-const KEYS = ["zoning", "erf", "wards", "suburbs", "servitudes", "leases", "muni", "open", "moss", "water", "lines", "lights", "subs", "beacons", "student", "billboards"];
+const KEYS = ["zoning", "erf", "wards", "suburbs", "leases", "muni", "open", "moss", "water", "lines", "lights", "subs", "beacons", "student", "billboards"];
 const LEVELS = ["0.002", "0.004", "0.008"];   // picture sizes, in degrees
 const TILE = /^-?\d{1,6}_-?\d{1,6}$/, KINDS = ["street", "suburb", "ward"], PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_PICTURE = 900e3, MAX_AREAS = 40, MAX_BYTES = 1.5e9;

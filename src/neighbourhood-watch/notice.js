@@ -1,5 +1,5 @@
 // The POPIA welcome notice (section 18 of the Protection of Personal Information Act 4 of 2013).
-// Its version is a hash of the text: if the responsible party or the sharing distance changes, everyone is asked to agree again.
+// Its version is a hash of the text, recorded with each agreement. It is shown only when an account is created.
 "use strict";
 const crypto = require("crypto");
 

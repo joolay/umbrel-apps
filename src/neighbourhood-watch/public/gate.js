@@ -1,4 +1,4 @@
-// Welcome, POPIA notice, create account and sign in. Accounts belong to this app only.
+// Sign in, or create an account (POPIA notice first). Accounts belong to this app only.
 (function () {
   "use strict";
   document.body.classList.add("jz-gate");
@@ -124,8 +124,7 @@
       const pub = await api("GET", "api/public");
       if (pub.first) return setup();
       if (QA && QA.has()) { const r = await QA.signIn(); if (r) return enter(r.token); }
-      let known = false; try { known = localStorage.getItem("nw.known") === "1"; } catch (e) {}
-      return known ? signIn() : welcome();
+      return signIn();   // the privacy notice appears only when creating an account
     } catch (e) { page(e.message); }
   })();
 })();
