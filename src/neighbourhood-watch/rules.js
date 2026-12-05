@@ -36,7 +36,8 @@ const lineGap = (ring, line) => toLine(metres(ring), metres(line));
 const DEFAULT_RADIUS = 100, MIN_RADIUS = 10, MAX_RADIUS = 500;
 const radiusOf = u => u.radius || DEFAULT_RADIUS;
 const lives = (u, d) => !!u.pid && !!d.since && (!d.until || d.until >= today());
-const agreed = (u, version) => !!u.consent && u.consent.version === version;
+// The notice is shown only when an account is created (owner, 5/12/2026): a later change to its wording does not ask again.
+const agreed = u => !!u.consent;
 const active = (u, version) => u.status === "verified" && agreed(u, version);
 // ctx = { version, parcels: Map(id -> parcel), open(user) -> details }
 function within(a, b, metresApart, ctx) {

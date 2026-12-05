@@ -214,12 +214,14 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
     assert.equal((await call(tokens.Ben, "POST", "/api/alert", { pid })).status, 404);
   }
 
-  // changing the notice hides everyone until they agree again
+  // changing the notice does not ask existing accounts to agree again
+  const seen = await names(tokens.Cara);
   await call(admin, "PUT", "/api/admin/settings", { ...party, contact: "new@example.test" });
   const stale = await state(tokens.Cara);
-  assert(!stale.me.agreed && !stale.neighbours && !stale.map);
-  assert.equal((await call(tokens.Cara, "PUT", "/api/profile", {})).status, 403);
-  await call(tokens.Cara, "POST", "/api/consent", { agree: true, noticeVersion: stale.notice.version });
+  assert(stale.me.agreed && stale.map);
+  assert.deepEqual(await names(tokens.Cara), seen);
+  // a new account still has to agree to the current wording
+  assert.equal((await call("", "POST", "/api/register", { ...person("Olive"), noticeVersion: notice.version }, "olive")).status, 400);
   // buildings: only one on my own property can be chosen
   const Geo = require("./public/geo"), seedMap = require("./seed.json");
   {
@@ -233,7 +235,6 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   assert.equal((await call(tokens.Cara, "GET", "/api/overlays")).status, 200);
   for (const what of ["start", "pictures", "finish", "remove"]) assert.equal((await call(tokens.Cara, "POST", "/api/overlays/" + what, { name: "Ward 27", kind: "ward", overlays: ["erf"] })).status, 403);
   assert.equal((await call("", "GET", "/api/overlays")).status, 401);
-  assert.deepEqual(await names(tokens.Cara), []);   // the others have not agreed again yet
 
   // streets: a Street Admin acts only on ordinary users of their own street
   {
