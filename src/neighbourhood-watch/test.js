@@ -220,6 +220,19 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   assert(!stale.me.agreed && !stale.neighbours && !stale.map);
   assert.equal((await call(tokens.Cara, "PUT", "/api/profile", {})).status, 403);
   await call(tokens.Cara, "POST", "/api/consent", { agree: true, noticeVersion: stale.notice.version });
+  // buildings: only one on my own property can be chosen
+  const Geo = require("./public/geo"), seedMap = require("./seed.json");
+  {
+    const mine = (await call(tokens.Cara, "GET", "/api/state")).j.me, lot = seedMap.parcels.find(p => p.id === mine.pid), here = Geo.buildingsOn(lot, seedMap.buildings).map(Geo.buildingKey);
+    const elsewhere = seedMap.buildings.map(Geo.buildingKey).find(k => !here.includes(k));
+    assert.equal((await call(tokens.Cara, "PUT", "/api/building", { bld: elsewhere })).status, 400);
+    if (here.length) assert.equal((await call(tokens.Cara, "PUT", "/api/building", { bld: here[0] })).j.me.bld, here[0]);
+    assert.equal((await call(tokens.Cara, "PUT", "/api/building", { bld: "" })).j.me.bld, "");
+  }
+  // saved overlays: anyone signed in may look, only the master may fetch or remove
+  assert.equal((await call(tokens.Cara, "GET", "/api/overlays")).status, 200);
+  for (const what of ["start", "pictures", "finish", "remove"]) assert.equal((await call(tokens.Cara, "POST", "/api/overlays/" + what, { name: "Ward 27", kind: "ward", overlays: ["erf"] })).status, 403);
+  assert.equal((await call("", "GET", "/api/overlays")).status, 401);
   assert.deepEqual(await names(tokens.Cara), []);   // the others have not agreed again yet
 
   // streets: a Street Admin acts only on ordinary users of their own street
@@ -568,5 +581,18 @@ const { server } = require("./server"), streets = require("./streets"), R = requ
   assert.equal(address.locate(centreOf[1], centreOf[0], parcels).results[0].pid, home.id);
   assert.deepEqual(address.locate(-33.9, 18.4, parcels).results, []);
   assert.throws(() => address.locate("x", 1, parcels), /did not come through/);
+  // saved overlays: names and pictures are checked, areas share pictures, removing keeps what another area uses
+  const odir = fs.mkdtempSync(path.join(require("os").tmpdir(), "ov-")), open = require("./overlays"), ov = open(odir);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]).toString("base64");
+  const one = ov.start({ name: "Ward 27", kind: "ward", overlays: ["erf", "nonsense"] }), two = ov.start({ name: "Musgrave", kind: "suburb", overlays: ["erf"] });
+  ov.add(one, { "erf/0.002/15500_-14925": png }); ov.add(two, { "erf/0.002/15500_-14925": png });
+  for (const bad of ["../x/0.002/1_1", "erf/0.002/../../x", "zoning/0.002/1_1", "erf/0.003/1_1", "erf/0.002/1_1/x"]) assert.throws(() => ov.add(one, { [bad]: png }), /name/);
+  assert.throws(() => ov.add(one, { "erf/0.002/1_1": Buffer.from("<svg/>").toString("base64") }), /not a map picture/);
+  assert.deepEqual(ov.index().have, { "erf/0.002": ["15500_-14925"] });
+  assert(ov.picture("/overlays/erf/0.002/15500_-14925.png") && !ov.picture("/overlays/erf/0.002/..%2f.png") && !ov.picture("/overlays/index.json"));
+  ov.remove(one); assert(ov.picture("/overlays/erf/0.002/15500_-14925.png"));
+  assert.equal(open(odir).index().areas.length, 1);
+  ov.remove(two); assert(!ov.picture("/overlays/erf/0.002/15500_-14925.png"));
+  fs.rmSync(odir, { recursive: true, force: true });
   server.close(); fs.rmSync(dir, { recursive: true, force: true });
 })().catch(e => { console.error(e); process.exit(1); });

@@ -48,7 +48,7 @@ dialog{width:min(520px,94vw);max-height:88dvh;overflow:auto;color:var(--text);ba
 #pending h2{margin:0 0 8px}#pending{display:grid;gap:8px;margin-bottom:12px}
 .reach{position:absolute;left:10px;right:10px;top:60px;max-width:320px;margin:0;padding:6px 10px;font-size:13px}
 .reach input{width:100%;margin:2px 0 0}
-.reachshape{opacity:.2;pointer-events:none}.reachshape polygon{fill:#8b5cf6;stroke:#8b5cf6;stroke-linejoin:round}
+.reachshape{pointer-events:none}.reachshape path{fill:none;stroke:#8b5cf6;stroke-width:3;vector-effect:non-scaling-stroke}
 #dbody select{width:100%}
 .temp{font:700 1.2rem ui-monospace,monospace;user-select:all}
 .banner{margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
@@ -173,3 +173,19 @@ html.mapmode .tools{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 .call strong{white-space:nowrap}
 .call.mine{border-color:#dc2626;background:rgba(220,38,38,.1)}
 .call span{text-align:left;flex:1}
+/* the property window leaves the map showing: along the bottom when upright, down the right when sideways */
+#dlg.prop{margin:auto auto 0;width:min(520px,100vw);max-width:100vw;max-height:52dvh;border-bottom-left-radius:0;border-bottom-right-radius:0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+@media (orientation:landscape){#dlg.prop{margin:auto 12px auto auto;width:min(380px,46vw);max-height:92dvh;border-radius:18px}}
+/* map view and layers sit top right; the panels beside them make room */
+.tools.right,html.mapmode .tools.right{left:auto;right:max(10px,env(safe-area-inset-right,0px));bottom:auto}
+.layers,html.mapmode .layers{left:auto;right:calc(72px + env(safe-area-inset-right,0px));max-width:calc(100% - 84px)}
+.reach,html.mapmode .reach{right:calc(72px + env(safe-area-inset-right,0px))}
+/* people are shown on the building they chose */
+#map .house.has:not(.found){fill:#fbbf24;fill-opacity:.8}
+#map .house.mine:not(.found){fill:#8b5cf6;fill-opacity:.75}
+.mapbox #map .parcel.mine.inbld:not(.found){fill:rgba(167,139,250,.16)}
+.mapbox.hide-people #map .house.has:not(.found),.mapbox.hide-people #map .house.mine:not(.found){fill:rgba(217,130,91,.28)}
+#mbld{margin:8px 0 12px}#mbld[hidden]{display:none}#mbldplan svg{display:block;width:100%;height:220px}
+#mbld .lot{fill:none;stroke:currentColor;stroke-width:1;vector-effect:non-scaling-stroke}
+#mbld .bldg{fill:rgba(217,130,91,.35);stroke:#8a4527;stroke-width:1.5;vector-effect:non-scaling-stroke;cursor:pointer}
+#mbld .bldg[aria-pressed=true]{fill:#8b5cf6;stroke:#5b21b6;stroke-width:3}

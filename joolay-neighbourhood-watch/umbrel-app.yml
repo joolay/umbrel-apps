@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-neighbourhood-watch
 category: files
 name: Neighbourly
-version: "1.4.3"
+version: "1.5.0"
 tagline: Residents of Windmill Road
 description: >-
   A satellite and street map of the properties on Windmill Road, Musgrave, and nearby streets. Neighbours create their own account, accept a POPIA privacy
@@ -19,13 +19,23 @@ defaultUsername: ""
 defaultPassword: ""
 deterministicPassword: true
 releaseNotes: >-
-  The eThekwini map shows road names without the solid road lines.
+  Fixes the white blank blocks on the satellite map: where the municipality's 2026 aerial photos have gaps, they are now filled from its 2022 photos.
 
-  The map button now switches between the eThekwini map and satellite photos; the OpenStreetMap view is removed.
+  Detailed overlays (erf numbers, boundary measurements, beacons, streetlights, servitudes, power lines, substations) now hide as you zoom out, before they become unreadable.
 
-  A shorter list of municipal overlays.
+  The master administrator can fetch municipal overlays by street, suburb or ward (Street Admin tab). Everyone else now sees overlays from those saved copies only.
 
-  The eThekwini map within 1.2 km of you is saved on your device in the background, so it loads faster.
+  Tapping a property now turns and zooms the map so it sits in the middle with a little of each neighbour showing, and its window moves to the bottom or side.
+
+  Property outlines, buildings, and street names and numbers are ticked every time the app opens.
+
+  The map view and layers buttons moved to the top right; the view button now pictures the map you are looking at.
+
+  The app always opens on the eThekwini map, centred on your home and 1 km across.
+
+  Where a property has more than one building, you can say which one is yours (tap it, or use My details). People are then shown on their building.
+
+  Who can see you is now drawn as a ring instead of a filled circle.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-neighbourhood-watch/icon.svg
