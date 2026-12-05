@@ -10,7 +10,7 @@ const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-da
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
 const AGE = new Map(), PENDING = { t: 0, v: null }, QUEUE = { t: 0, rows: null, job: null };
-const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v) }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
+const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v), firstFile: require("path").join(DATA_DIR, "first-visit.json") }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
 
 const calProxy = require("./calproxy")({ config: () => cal.config() });
 const lp = require("./lpproxy")({ emd });
@@ -193,6 +193,10 @@ async function api(req, res, p, user, url) {
     ages(); const hit = AGE.get(unid); if (hit && Date.now() - hit.t < hit.ttl) return send(res, 200, hit.v);
     let v = {}; try { const row = (await emd.search(q)).find(r => String(r.unid).toUpperCase() === unid); v = (row && idInfo(row.id)) || {}; } catch (e) { keepAge(unid, {}, 600e3); return send(res, 200, {}); }
     keepAge(unid, v, v.age === undefined ? 86400e3 : 7 * 86400e3); return send(res, 200, v);
+  }
+  if (p === "/api/patfirst" && m === "GET") {   // history dates only, for the calendar's "New" and "Recent" bubbles
+    need(user, "calendar"); if (off.isDown()) return send(res, 503, { code: "offline" });
+    return send(res, 200, await visits.first(String(url.searchParams.get("unid") || "").toUpperCase()));
   }
   if (p === "/api/search" && m === "GET") {
     need(user, "search"); const q = url.searchParams.get("q") || "", rows = await emd.search(q); remember(rows); audit(user, "search");

@@ -365,7 +365,14 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   }
   /* the embedded calendar hides its Online Bookings panel unless some are waiting, and hides Sundays unless the person turned them on */
   function calShowList() { var v = ((S.me && S.me.prefs) || {}).calShow; return v ? v.split(",") : []; }
-  function pushBk(n) { window.BDS_SHOW = calShowList(); if (n != null) PEND.n = n; var f = document.getElementById("ecal"); window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; try { if (f && f.contentWindow && f.contentWindow.BDSCal) { f.contentWindow.BDSCal.bookings(PEND.n || 0); f.contentWindow.BDSCal.fix(); } } catch (e) {} }
+  function pushBk(n) { window.BDS_SHOW = calShowList(); if (n != null) PEND.n = n; var f = document.getElementById("ecal"); window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; try { if (f && f.contentWindow && f.contentWindow.BDSCal) { f.contentWindow.BDSCal.bookings(PEND.n || 0, PEND.items, can("calendar.book")); f.contentWindow.BDSCal.fix(); } } catch (e) {} }
+  /* Accept / Decline from BDS's own list in the embedded calendar's Online Bookings window (used when eMD draws its panel empty) */
+  window.BDS_ANSWER = function (id, action) {
+    return api("api/calendar/booking", "POST", { id: id, action: action }).then(function (r) {
+      toast(r && r.queued ? r.message : r && r.ok === false ? r.message || "eMD did not accept it." : action === "accept" ? "Booking accepted." : "Booking declined.", !!(r && r.ok === false));
+      pollPending(); if (r && r.ok !== false && !r.queued) { var f = document.getElementById("ecal"); if (f) f.contentWindow.location.reload(); }
+    }, function (e) { fail(e); pollPending(); });
+  };
   function startPending() { clearInterval(PEND.t); pollPending(); PEND.t = setInterval(function () { if (!document.hidden) pollPending(); }, 60000); }
   document.addEventListener("visibilitychange", function () { if (!document.hidden) pollPending(); });
   document.addEventListener("click", function (e) { if (!e.target.closest("#pend")) return; var f = PEND.items[0]; S.cal.date = f ? f.start.slice(0, 10) : (S.cal.date || iso(new Date())); S.cal.mode = "day"; window.BDS_OBMIN = false; go("calendar"); var ef = document.getElementById("ecal"); try { ef.contentWindow.BDSCal.openBookings(); } catch (x) { /* calendar still loading: it opens with the window showing */ } });

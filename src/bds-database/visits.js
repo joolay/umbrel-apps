@@ -10,7 +10,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const z = n => (n < 10 ? "0" : "") + n;
 const strip = s => String(s == null ? "" : s).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-module.exports = function makeVisits({ fetchImpl, detail }) {
+module.exports = function makeVisits({ fetchImpl, detail, firstFile }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a)); let last = 0, chain = Promise.resolve(); const cache = new Map();
   async function get(url, headers) {
     const gap = 800 - (Date.now() - last); if (gap > 0) await new Promise(r => setTimeout(r, gap)); last = Date.now();
@@ -97,7 +97,29 @@ module.exports = function makeVisits({ fetchImpl, detail }) {
     });
     chain = p.catch(() => {}); return p;
   }
+  // For the calendar's "New" and "Recent" bubbles: the date of a patient's earliest entry in eMD's timeline ("" = no history at all) and the dates of their visits.
+  // Its own queue, so it never holds up an opened patient. Kept (in firstFile) for 6 hours; "no history yet" for 1 hour.
+  let known = {}; try { known = JSON.parse(require("fs").readFileSync(firstFile, "utf8")) || {}; } catch { /* nothing kept yet */ }
+  let fchain = Promise.resolve();
+  function first(unid) {
+    if (!/^[0-9A-F]{32}$/.test(unid)) throw fail(400, "That is not a valid eMD record ID.");
+    const have = () => { const k = known[unid]; return k && Date.now() - k.t < (k.first ? 6 : 1) * 3600e3 ? { first: k.first, visits: k.visits } : null; };
+    if (have()) return Promise.resolve(have());
+    const p = fchain.then(async () => {
+      if (have()) return have();
+      const t = await get(HOST + "/api/auth/token/" + unid); if (!t || !t.token) throw fail(502, "eMD did not give a read token for that patient.");
+      const tl = await get(HOST + "/api/patients/timeline/" + encodeURIComponent(DBPATH) + "/" + unid + "/mem", { "x-access-token": String(t.token) });
+      if (!Array.isArray(tl)) throw fail(502, "eMD's visit history sent something unexpected.");
+      const dates = tl.map(g => isoOf(g && g.date)).filter(Boolean).sort();
+      if (tl.length && !dates.length) throw fail(502, "eMD's visit history has dates that could not be read.");   // unknown is not "new"
+      const seen = tl.filter(g => g && Array.isArray(g.entries) && g.entries.some(e => /^visit$/i.test(strip(e && e.enttype)))).map(g => isoOf(g.date)).filter(Boolean);
+      known[unid] = { t: Date.now(), first: dates[0] || "", visits: [...new Set(seen)].sort() };
+      try { if (firstFile) require("fs").writeFileSync(firstFile, JSON.stringify(known)); } catch { /* kept in memory only */ }
+      return have();
+    });
+    fchain = p.catch(() => {}); return p;
+  }
   // the treatment line a correction is about (so the server, not the browser, decides how many surfaces the code allows)
   async function line(unid, date, code, tooth) { const r = await visits(unid); for (const v of r.visits) if (v.date === date) for (const e of v.entries) if (e.kind === "treatment" && e.code === code && e.teeth.includes(tooth)) return e; return null; }
-  return { visits, shape, line, surfaceLimit };
+  return { visits, first, shape, line, surfaceLimit };
 };

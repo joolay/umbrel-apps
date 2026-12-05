@@ -40,11 +40,36 @@
     b.addEventListener("click", function (e) { e.stopPropagation(); setmin(true); });
     ob.appendChild(b);
   }
+  /* eMD sometimes draws its Online Bookings panel empty although bookings are waiting (the bell counts today and the weeks ahead): BDS then lists them itself, and steps aside as soon as eMD shows its own */
+  var PENDING = [], MAYBOOK = false;
+  function obfill(ob) {
+    if (!ob) return;
+    var mine = ob.querySelector(".bds-obf"), theirs = [].some.call(ob.childNodes, function (c) { return !(c.classList && (c.classList.contains("bds-obf") || c.classList.contains("bds-min"))) && c.nodeType !== 8 && String(c.textContent || "").trim(); });
+    if (theirs || !PENDING.length) { if (mine) mine.remove(); return; }
+    var p2 = function (n) { return ("0" + n).slice(-2); };
+    var rows = PENDING.map(function (b) { var d = new Date(b.start); return [String(b.title || "Online booking"), p2(d.getDate()) + "/" + p2(d.getMonth() + 1) + "/" + d.getFullYear() + " at " + p2(d.getHours()) + ":" + p2(d.getMinutes()) + (b.doctor ? ", " + b.doctor : ""), String(b.id)]; }), key = JSON.stringify([rows, MAYBOOK]);
+    if (!mine) { mine = doc.createElement("div"); mine.className = "bds-obf"; ob.appendChild(mine); }
+    if (mine.getAttribute("data-k") === key) return;
+    mine.setAttribute("data-k", key); mine.textContent = ""; mine.appendChild(doc.createElement("h5")).textContent = "Online Bookings";
+    rows.forEach(function (r) { var c = mine.appendChild(doc.createElement("div")); c.className = "bds-obf-card"; c.appendChild(doc.createElement("b")).textContent = r[0]; c.appendChild(doc.createElement("span")).textContent = r[1];
+      if (!MAYBOOK) { c.appendChild(doc.createElement("small")).textContent = "Your role cannot accept or decline bookings."; return; }
+      var act = c.appendChild(doc.createElement("div")); act.className = "bds-obf-act";
+      [["accept", "Accept"], ["decline", "Decline"]].forEach(function (a) { var btn = act.appendChild(doc.createElement("button")); btn.type = "button"; btn.className = "bds-obf-" + a[0]; btn.textContent = a[1]; btn.addEventListener("click", function (e) { e.stopPropagation(); answer(btn, r[2], a[0], a[1]); }); });
+    });
+  }
+  /* answering texts the patient, so it takes a second tap */
+  function answer(btn, id, action, label) {
+    if (!P || !P.BDS_ANSWER) return;
+    if (btn.getAttribute("data-sure") !== "1") { btn.setAttribute("data-sure", "1"); btn.textContent = "Tap to " + action; setTimeout(function () { if (btn.isConnected && !btn.disabled) { btn.removeAttribute("data-sure"); btn.textContent = label; } }, 3500); return; }
+    var all = btn.parentElement.querySelectorAll("button"); [].forEach.call(all, function (x) { x.disabled = true; }); btn.textContent = "Sending...";
+    var back = function () { [].forEach.call(all, function (x) { x.disabled = false; }); btn.removeAttribute("data-sure"); btn.textContent = label; };
+    P.BDS_ANSWER(id, action).then(back, back);
+  }
   function fix() {
     var ex = excl(), ng = window.ng;
     var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
     if (ob && ob.parentElement && !ob.parentElement.classList.contains("bds-ob-col")) { ob.parentElement.classList.add("bds-ob-col"); if (ob.parentElement.previousElementSibling) ob.parentElement.previousElementSibling.classList.add("bds-cal-col"); }
-    obmin(ob);
+    obmin(ob); obfill(ob);
     top(); dlg();
     if (!ng || !ng.probe) return;
     notes(); vsw();
@@ -79,6 +104,33 @@
     if (asking || !WAIT.length) return; asking = true;
     var w = WAIT.shift(), u = w.u, q = w.q, x = w.x, done = function () { setTimeout(function () { asking = false; nextAge(); }, 1500); };
     try { fetch("/api/patage?unid=" + u + "&q=" + encodeURIComponent(q), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { if (j && typeof j.age === "number") { PAT[u] = { age: j.age, sex: j.gender === "Male" ? "m" : j.gender === "Female" ? "f" : "" }; DEMO[String(x.id)] = PAT[u]; soon(); } }).catch(function () { delete ASKED[u]; }).then(done); } catch (e) { delete ASKED[u]; done(); }
+  }
+  /* "New" bubble: no history in eMD before the day of the booking. "Recent" bubble: a visit in the 2 months before that day. FIRST holds each patient's dates; until they are known nothing is marked */
+  var FIRST = {}, SEEN = {}, FQ = [], fbusy = false;
+  function history(u) { u = String(u || "").toUpperCase(); if (!/^[0-9A-F]{32}$/.test(u) || SEEN[u]) return; SEEN[u] = 1; FQ.push(u); nextFirst(); }
+  function nextFirst() {
+    if (fbusy || !FQ.length) return; fbusy = true;
+    var u = FQ.shift(), done = function () { setTimeout(function () { fbusy = false; nextFirst(); }, 300); }, retry = function () { setTimeout(function () { delete SEEN[u]; }, 60000); };
+    try { fetch("/api/patfirst?unid=" + u, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && typeof j.first === "string") { FIRST[u] = j; soon(); } else retry(); }).catch(retry).then(done); } catch (e) { retry(); done(); }
+  }
+  function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  /* "New", "Recent" or "" for a booking */
+  function mark(ev) {
+    var u = String(ev && ev.pat_refunid || "").toUpperCase(); if (!u) return "";
+    if (!(u in FIRST)) { history(u); return ""; }
+    var d = new Date(ev.start), day = iso(d), h = FIRST[u];
+    if (!h.first || h.first >= day) return "New";
+    var from = new Date(d.getFullYear(), d.getMonth() - 2, 1); from.setDate(Math.min(d.getDate(), new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate()));   /* 2 calendar months back; 30 April goes to 28/29 February */
+    var lo = iso(from);
+    return (h.visits || []).some(function (v) { return v >= lo && v < day; }) ? "Recent" : "";
+  }
+  /* the bubble sits on the top border, just left of eMD's status icons */
+  function bubble(box, ev) {
+    var old = box.querySelector(".bds-new"), m = mark(ev);
+    if (!m) { if (old) old.remove(); return; }
+    if (!old) { old = doc.createElement("span"); box.appendChild(old); }
+    if (old.textContent !== m) { old.className = "bds-new" + (m === "Recent" ? " bds-recent" : ""); old.textContent = m; old.title = m === "New" ? "New patient: no previous history" : "Visited in the 2 months before this booking"; }
+    var a = box.querySelector("mwl-calendar-event-actions"), r = (a && a.offsetWidth ? a.offsetWidth + 13 : 10) + "px"; if (old.style.right !== r) old.style.right = r;
   }
   function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm; else if (x.pat_refunid) { var pu = String(x.pat_refunid).toUpperCase(); if (PAT[pu]) DEMO[String(x.id)] = PAT[pu]; else lookup(x); }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
@@ -136,6 +188,7 @@
         if (!box) return; box.classList.toggle("bds-plain", !!ev && !ev.pat_refunid);   /* an event (Lunch, Jumuah...) has no patient; an appointment does */
         if (ev && ev.pat_refunid) qa(box, ev);   /* status buttons only on appointments, not on events like Lunch */
         meta(box, ev);
+        bubble(box, ev);
         var old = box.querySelector(".bds-note");
         if (!n) { if (old) old.remove(); return; }
         if (old) { if (old.textContent !== n) old.textContent = n; return; }
@@ -192,7 +245,7 @@
         var day = window.ng.probe(el).componentInstance.day, evs = (day && day.events || []).slice().sort(function (a, b) { return new Date(a.start) - new Date(b.start); }), cell = el.querySelector(".cal-day-cell") || el;
         var top = el.querySelector(".cal-cell-top"), old = el.querySelector(".bds-mlist"); if (!top) return;
         var rows = Math.max(1, Math.floor(((cell.offsetHeight || 100) - (top.offsetHeight || 24) - 6) / (window.matchMedia && window.matchMedia("(min-width:1024px)").matches ? 22 : 17))), show = evs.length > rows ? Math.max(1, rows - 1) : evs.length;
-        var key = rows + "|" + evs.map(function (e) { return e.id + e.title + e.start + (NOTES[String(e.id)] ? "n" : ""); }).join(",");
+        var key = rows + "|" + evs.map(function (e) { return e.id + e.title + e.start + (NOTES[String(e.id)] ? "n" : "") + mark(e); }).join(",");
         if (old && old.getAttribute("data-k") === key) return;
         if (!evs.length) { if (old) old.remove(); return; }
         if (!old) { old = doc.createElement("div"); old.className = "bds-mlist"; top.insertAdjacentElement("afterend", old); }
@@ -200,7 +253,7 @@
         evs.slice(0, show).forEach(function (e) {
           var d = new Date(e.start), t = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2), s = doc.createElement("span"), col = e.color || {};
           s.className = "bds-mp" + (e.pat_refunid ? "" : " bds-plain"); if (e.pat_refunid && col.primary) { s.style.setProperty("--mp", col.primary); s.style.setProperty("--ms", col.secondary || col.primary); }
-          s.textContent = t + " " + String(e.title || "").replace(/\s+/g, " ").trim() + (NOTES[String(e.id)] ? " \u270E" : ""); s.title = s.textContent; old.appendChild(s);
+          s.textContent = t + " " + String(e.title || "").replace(/\s+/g, " ").trim() + (NOTES[String(e.id)] ? " \u270E" : ""); s.title = s.textContent; var mk = mark(e); if (mk) { var nw = doc.createElement("b"); nw.className = "bds-new-m" + (mk === "Recent" ? " bds-recent" : ""); nw.textContent = mk; s.insertBefore(nw, s.firstChild); } old.appendChild(s);
         });
         if (evs.length > show) { var m = doc.createElement("span"); m.className = "bds-more"; m.textContent = "+" + (evs.length - show) + " more"; old.appendChild(m); }
       } catch (e) { /* leave this day as eMD draws it */ }
@@ -382,5 +435,5 @@
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); widen(); sheet(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
-  window.BDSCal = { close: closeall, openBookings: function () { setmin(false); }, bookings: function (n) { if (P) { if (n > (P.BDS_OBN || 0)) setmin(false); P.BDS_OBN = n; } root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
+  window.BDSCal = { close: closeall, openBookings: function () { setmin(false); }, bookings: function (n, items, may) { if (items) { PENDING = items; MAYBOOK = !!may; } if (P) { if (n > (P.BDS_OBN || 0)) setmin(false); P.BDS_OBN = n; } root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
 })();
