@@ -354,6 +354,8 @@ function emdLpAsset(req, res, url) {
   const f = url.pathname.slice("/emdlp/".length); if (f !== "bds-lp.js" && f !== "bds-lp.css") { res.writeHead(404); return res.end(); }
   res.writeHead(200, { "content-type": f.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8", "cache-control": "no-cache" }); return res.end(fs.readFileSync(path.join(__dirname, "emdlp", f)));
 }
+// Open calendars look for changes once a minute and when they are opened. Screens asking for the same appointments within 5 seconds share one answer, so eMD is not asked once per screen.
+const LOOK = new Map();
 async function emdCal(req, res, url) {
   const user = currentUser(req);
   if (!user || user.disabled || !can(user, "calendar")) { res.writeHead(user ? 403 : 401, { "content-type": "text/plain" }); return res.end(user ? "Your role cannot see the calendar." : "Sign in first."); }
@@ -367,7 +369,13 @@ async function emdCal(req, res, url) {
       audit(user, "emdcal." + method.toLowerCase(), undefined, { path: ("p" + api[1] + "/" + api[2]).slice(0, 90) });
     }
     const body = method === "GET" ? undefined : await rawBody(req, 2 * 1024 * 1024);
-    const r = await calProxy.forward(api[1], api[2], { method, search: url.search, headers: req.headers, body: body && body.length ? body : undefined });
+    const ask = () => calProxy.forward(api[1], api[2], { method, search: url.search, headers: req.headers, body: body && body.length ? body : undefined });
+    let r;
+    if (method === "GET" && req.headers["x-bds-poll"] && /\/calevents\//.test("/" + api[2])) {
+      const key = api[1] + "/" + api[2] + url.search.replace(/([?&])ts=\d+/, "$1") + "|" + (req.headers.authorization || ""); let hit = LOOK.get(key);
+      if (!hit || Date.now() - hit.t > 5000) { hit = { t: Date.now(), p: ask() }; if (LOOK.size > 200) LOOK.clear(); LOOK.set(key, hit); hit.p.catch(() => LOOK.delete(key)); }
+      r = await hit.p;
+    } else { if (method !== "GET") LOOK.clear(); r = await ask(); if (method !== "GET") LOOK.clear(); }
     res.writeHead(r.status, { "content-type": r.type, "cache-control": "no-store" }); return res.end(r.buf);
   }
   if (req.method !== "GET") { res.writeHead(405); return res.end(); }

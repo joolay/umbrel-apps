@@ -65,6 +65,76 @@
     var back = function () { [].forEach.call(all, function (x) { x.disabled = false; }); btn.removeAttribute("data-sure"); btn.textContent = label; };
     P.BDS_ANSWER(id, action).then(back, back);
   }
+  /* live calendar: once a minute, when the calendar is opened or returned to, and 2 seconds after a save, ask again for exactly what eMD's calendar last asked for; if an appointment differs, have eMD's calendar fetch it again (no page reload) */
+  var LIVE = {}, RANGE = "", asked = 0, answered = 0, looking = false, redrawing = false, nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  function sig(txt) {
+    try {
+      var a = JSON.parse(txt); if (!Array.isArray(a)) return null;
+      var F = ["id", "start", "end", "title", "patient_name", "appointment_status", "type", "notes", "complaint", "deleted", "color", "online_booking_ind", "mycustomvalue", "MVResponseValid", "pat_refunid"];
+      return JSON.stringify(a.map(function (x) { return F.map(function (k) { return x && x[k] != null ? x[k] : ""; }); }).sort(function (p, q) { return String(p[0]) < String(q[0]) ? -1 : 1; }));
+    } catch (e) { return null; }
+  }
+  try {
+    var X = XMLHttpRequest.prototype, open0 = X.open, head0 = X.setRequestHeader, send0 = X.send;
+    X.open = function (m, u) { this.bdsM = String(m).toUpperCase(); this.bdsU = String(u); this.bdsH = {}; return open0.apply(this, arguments); };
+    X.setRequestHeader = function (k, v) { if (this.bdsH) this.bdsH[k] = v; return head0.apply(this, arguments); };
+    X.send = function () {
+      var me = this, u = me.bdsU || "";
+      if (me.bdsM === "GET" && /\/calevents\//.test(u)) {
+        var range = (/[?&]start=[^&]*&end=[^&]*/.exec(u) || [""])[0].slice(1), key = u.split("?")[0];
+        if (range !== RANGE) { RANGE = range; LIVE = {}; }
+        asked++; var it = LIVE[key] = { url: u, head: me.bdsH, sig: null };
+        me.addEventListener("loadend", function () { answered++; if (me.status === 200) it.sig = sig(me.responseText); });
+      } else if (me.bdsM && me.bdsM !== "GET" && /calevents/.test(u)) me.addEventListener("loadend", afterSave);   /* saved on this screen: give eMD 2 seconds, then look */
+      return send0.apply(this, arguments);
+    };
+  } catch (e) { /* no live updates, the calendar works as before */ }
+  function quiet() {   /* never redraw under someone's hands, or on a calendar nobody can see */
+    var fr = window.frameElement;
+    return !!P && !document.hidden && !P.document.hidden && !(fr && !fr.getClientRects().length) && !busy && !redrawing && !doc.querySelector("app-event-detail, app-eventdetailmodal, .modal.show, .modal.in");
+  }
+  var saveTimer = 0;
+  function afterSave(e, tries) {   /* an appointment window may still be closing: try a few more times */
+    var n = typeof tries === "number" ? tries : 0; clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { if ((looking || !quiet()) && n < 5) afterSave(null, n + 1); else look(); }, 2000);
+  }
+  function look() {
+    if (looking || !nativeFetch || !quiet()) return; var list = Object.keys(LIVE).map(function (k) { return LIVE[k]; }).filter(function (i) { return i.sig !== null; }); if (!list.length) return;
+    looking = true; var seen = asked;
+    Promise.all(list.map(function (i) {
+      var h = {}, k; for (k in i.head) h[k] = i.head[k]; h["x-bds-poll"] = "1";
+      return nativeFetch(i.url.replace(/([?&]ts=)\d+/, "$1" + Date.now()), { credentials: "same-origin", headers: h }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) { var s = sig(t); return s !== null && s !== i.sig ? { item: i, sig: s } : null; });
+    })).then(function (found) {
+      var changed = found.filter(Boolean); if (!changed.length || asked !== seen || !quiet()) return;
+      redraw(function (did) { if (!did) changed.forEach(function (c) { c.item.sig = c.sig; }); });   /* if eMD's calendar could not be made to fetch, do not keep trying for the same change */
+      try { if (P.BDS_CHANGED) P.BDS_CHANGED(); } catch (e) { /* parent gone */ }
+    }).catch(function () { /* eMD or the network is away: try again next time */ }).then(function () { looking = false; });
+  }
+  /* make eMD's own calendar fetch again: its own fetch method if it can be found, otherwise the way a person would (step to the next day / week / month and back) */
+  function redraw(cb) {
+    if (redrawing) return; redrawing = true; var from = asked;
+    var done = function () { redrawing = false; soon(); if (cb) cb(asked > from); };
+    try {
+      var el = doc.querySelector("mwl-calendar-week-view,mwl-calendar-day-view,mwl-calendar-month-view");
+      for (; el && el !== doc.body && asked === from && window.ng; el = el.parentElement) {
+        var probe = window.ng.probe(el), inst = [probe && probe.componentInstance, probe && probe.context];
+        inst.forEach(function (c) {
+          if (!c || asked !== from) return; var proto = Object.getPrototypeOf(c);
+          Object.getOwnPropertyNames(proto || {}).forEach(function (n) {
+            if (asked === from && /^(fetch|get|load|refresh|reload)\w*(events?|appointments?|calendar)$/i.test(n)) { var f = Object.getOwnPropertyDescriptor(proto, n).value; if (typeof f === "function" && !f.length) try { f.call(c); } catch (e) { /* not that one */ } }
+          });
+        });
+      }
+    } catch (e) { /* fall through to the buttons */ }
+    setTimeout(function () {
+      if (asked !== from) return done();
+      var before = answered, n = 0; if (!nav("next")) return done();
+      (function back() { if (answered > before || ++n > 40) { nav("prev"); return setTimeout(done, 300); } setTimeout(back, 100); })();
+    }, 250);
+  }
+  setInterval(look, 60000);
+  window.addEventListener("focus", look); try { P.addEventListener("focus", look); } catch (e) { /* no parent */ }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) look(); });
   function fix() {
     var ex = excl(), ng = window.ng;
     var ob = doc.querySelector("app-onlinebookings");   // the panel and the calendar column beside it (marked so the style sheet can hide / widen them)
@@ -130,7 +200,7 @@
     if (!m) { if (old) old.remove(); return; }
     if (!old) { old = doc.createElement("span"); box.appendChild(old); }
     if (old.textContent !== m) { old.className = "bds-new" + (m === "Recent" ? " bds-recent" : ""); old.textContent = m; old.title = m === "New" ? "New patient: no previous history" : "Visited in the 2 months before this booking"; }
-    var a = box.querySelector("mwl-calendar-event-actions"), r = (a && a.offsetWidth ? a.offsetWidth + 13 : 10) + "px"; if (old.style.right !== r) old.style.right = r;
+    var wk = !!(box.closest && box.closest(".cal-week-view")), a = box.querySelector("mwl-calendar-event-actions"), r = (a && a.offsetWidth ? a.offsetWidth + (wk ? 8 : 13) : (wk ? 6 : 10)) + "px"; if (old.style.right !== r) old.style.right = r;
   }
   function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm; else if (x.pat_refunid) { var pu = String(x.pat_refunid).toUpperCase(); if (PAT[pu]) DEMO[String(x.id)] = PAT[pu]; else lookup(x); }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
@@ -435,5 +505,5 @@
   var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); widen(); sheet(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
-  window.BDSCal = { close: closeall, openBookings: function () { setmin(false); }, bookings: function (n, items, may) { if (items) { PENDING = items; MAYBOOK = !!may; } if (P) { if (n > (P.BDS_OBN || 0)) setmin(false); P.BDS_OBN = n; } root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
+  window.BDSCal = { refresh: function () { setTimeout(function () { redraw(); }, 2000); }, look: look, close: closeall, openBookings: function () { setmin(false); }, bookings: function (n, items, may) { if (items) { PENDING = items; MAYBOOK = !!may; } if (P) { if (n > (P.BDS_OBN || 0)) setmin(false); P.BDS_OBN = n; } root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
 })();

@@ -356,3 +356,16 @@ html app-patient-search .container>.row:not(.sticky-top)>.col:nth-child(3)::befo
 html app-patient-search .container>.row:not(.sticky-top)>.col:nth-child(4)::before{content:"ID: ";color:var(--muted,#6b7488)}
 html app-patient-search .container>.row:not(.sticky-top)>.col:nth-child(5)::before{content:"Med aid: ";color:var(--muted,#6b7488)}
 }
+
+/* week view: the columns are narrow, so the status badges, New / Recent bubble and quick buttons are smaller, sit higher / lower on the border, and the text gets more width (day view and the hover sizes stay as they were) */
+html .cal-week-view .cal-event{padding:9px 6px 6px!important}
+html .cal-week-view .cal-event mwl-calendar-event-actions{top:-10px;right:6px}
+html .cal-week-view .cal-event .cal-event-actions{gap:2px}
+html .cal-week-view .cal-event .cal-event-action{width:18px;height:18px;border-width:1px;box-shadow:0 1px 4px rgba(31,42,68,.3)}
+html .cal-week-view .cal-event img.icons{width:12px;height:12px}
+html .cal-week-view .cal-event .bds-new{top:-10px;height:18px;padding:0 5px;border-radius:9px;border-width:1px;font-size:9px;box-shadow:0 1px 4px rgba(31,42,68,.3)}
+html .cal-week-view .cal-event .bds-qa{right:6px;bottom:-10px;gap:2px}
+/* quick buttons are the same size as the status icons until the pointer is over the cell (week 18px, day 26px) */
+html .cal-week-view .cal-event .bds-q{width:18px;height:18px;box-shadow:0 1px 4px rgba(31,42,68,.3)}
+html .cal-week-view .cal-event .bds-q svg{width:12px;height:12px}
+html .cal-day-view .cal-event .bds-q{width:26px;height:26px}
