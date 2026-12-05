@@ -57,6 +57,9 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
   async function respond(id, action) {
     id = String(id || ""); if (!/^[\w\-]{1,60}$/.test(id)) throw fail(400, "That booking is not valid.");
     if (action !== "accept" && action !== "decline") throw fail(400, "Choose accept or decline.");
+    if (!raw.get(id)) {   // BDS has not read this booking from eMD since it started: read the bell's range once
+      const day = t => new Date(t).toISOString().slice(0, 10); cache.clear(); await events(day(Date.now() - 86400e3), day(Date.now() + 54 * 86400e3));
+    }
     const hit = raw.get(id); if (!hit) throw fail(409, "Reload the calendar first, then try again.");
     const c = cfg(), d = (await doctors()).find(z => z.id === hit.doc) || {};
     // read the appointment fresh from eMD: it must still be a pending online booking (someone may have answered it in eMD already)

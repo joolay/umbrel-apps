@@ -62,6 +62,10 @@ html .bds-wrap{height:auto!important;min-height:0!important}
 .cal-week-view .cal-event .cal-event-actions,.cal-day-view .cal-event .cal-event-actions{display:flex;gap:3px}
 .cal-week-view .cal-event .cal-event-action,.cal-day-view .cal-event .cal-event-action{display:flex;align-items:center;justify-content:center;width:26px;height:26px;margin:0!important;padding:0;border-radius:50%;background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35)}
 .cal-week-view .cal-event img.icons,.cal-day-view .cal-event img.icons{width:16px;height:16px;object-fit:contain;margin:0}
+/* "New" patient bubble: same white badge, height and shadow as the status icons */
+.bds-new{position:absolute;top:-11px;right:10px;z-index:4;display:flex;align-items:center;height:26px;box-sizing:border-box;padding:0 8px;border-radius:13px;background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35);color:#d62f2f;font-size:11px;font-weight:800;line-height:1;pointer-events:none}
+.bds-new-m{display:inline-block;margin-right:4px;padding:0 5px;border-radius:7px;background:#fff;box-shadow:0 1px 3px rgba(31,42,68,.35);color:#d62f2f;font-size:.8em;font-weight:800}
+.bds-new.bds-recent,.bds-new-m.bds-recent{color:#1f7a45}
 html body{padding-left:6px!important;padding-right:10px!important;box-sizing:border-box}
 /* eMD's wrapper clipped 15px off each side of the grid (bootstrap row margins): the Saturday cell and its icon were cut off */
 html .bds-wrap{overflow:visible!important}
@@ -297,6 +301,12 @@ html .bds-ob-col app-onlinebookings button.btn{flex:1 1 0;height:40px;margin:0!i
 html .bds-ob-col app-onlinebookings button.btn-success{background:linear-gradient(135deg,#34c26b,#1f9d55)!important;color:#fff!important}
 html .bds-ob-col app-onlinebookings button.btn-danger{background:#fff!important;border:2px solid #e04848!important;color:#cf3b3b!important}
 /* minimise button: phone and tablet only */
+.bds-obf-card{display:flex;flex-direction:column;gap:2px;margin:0 0 8px;padding:10px 12px;background:#fff6e3;border:1px solid #f3d595;border-left:5px solid #f0a020;border-radius:12px;color:#1b2233;font-size:14px;overflow-wrap:anywhere}
+.bds-obf-card b{font-size:16px}
+.bds-obf-act{display:flex;gap:8px;margin-top:8px}
+.bds-obf-act button{flex:1 1 0;height:40px;font-size:14px;font-weight:700;border-radius:999px;box-shadow:0 2px 8px rgba(31,42,68,.14);cursor:pointer}
+.bds-obf-accept{border:0;background:linear-gradient(135deg,#34c26b,#1f9d55);color:#fff}
+.bds-obf-decline{border:2px solid #e04848;background:#fff;color:#cf3b3b}
 .bds-min{display:none}
 @media (max-width:1023px),(pointer:coarse){
 html .bds-ob-col app-onlinebookings{position:relative}
