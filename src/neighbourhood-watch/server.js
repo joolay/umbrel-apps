@@ -4,6 +4,8 @@
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
 const openStore = require("./store"), noticeFor = require("./notice"), R = require("./rules"), streets = require("./streets"), address = require("./address");
 const services = require("./services");
+const Geo = require("./public/geo");
+const openOverlays = require("./overlays");
 const SEED = require("./seed.json");   // Windmill Road outlines from eThekwini Municipality GIS
 
 const PORT = +process.env.PORT || 3935;
@@ -11,6 +13,7 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const store = openStore(DATA_DIR, process.env.APP_SEED);
 const { db, save, seal, unseal, mac } = store;
+const saved = openOverlays(DATA_DIR);
 
 // The first account (the Street Admin) needs this: Umbrel shows it as the app's default password.
 let SETUP_CODE = process.env.SETUP_CODE || "";
@@ -71,8 +74,11 @@ function mapData(w = db) {
 }
 function context(w = db) {
   const cache = new Map(), streetCache = new Map(), map = mapData(w), parcels = new Map(map.parcels.map(p => [p.id, p]));
+  const lots = new Map();
   return {
     version: noticeFor(db.settings).version, parcels,
+    // the building a person says they are in, only while it stands on their property
+    building: u => { if (!u.bld) return ""; if (!lots.has(u.pid)) lots.set(u.pid, Geo.buildingsOn(parcels.get(u.pid), map.buildings).map(Geo.buildingKey)); return lots.get(u.pid).includes(u.bld) ? u.bld : ""; },
     street: pid => { if (!streetCache.has(pid)) streetCache.set(pid, R.streetName(parcels.get(pid), map.roads)); return streetCache.get(pid); },
     open: u => { if (!cache.has(u.id)) cache.set(u.id, unseal(u.sealed)); return cache.get(u.id); }
   };
@@ -81,7 +87,7 @@ const addressOf = (pid, ctx) => (ctx.parcels.get(pid) || {}).address || (pid ? "
 
 function me(u, ctx) {
   const d = ctx.open(u);
-  return { id: u.id, name: d.name, email: d.email, phone: d.phone || "", pid: u.pid || "", kind: d.kind || "", tenure: d.tenure || "", unit: d.unit || "", use: d.use || "", since: d.since || "", until: d.until || "", status: u.status, admin: !!u.admin, master: !!u.master, street: ctx.street(u.pid), radius: R.radiusOf(u), shareAdmin: !!u.shareAdmin,
+  return { id: u.id, name: d.name, email: d.email, phone: d.phone || "", pid: u.pid || "", bld: ctx.building(u), kind: d.kind || "", tenure: d.tenure || "", unit: d.unit || "", use: d.use || "", since: d.since || "", until: d.until || "", status: u.status, admin: !!u.admin, master: !!u.master, street: ctx.street(u.pid), radius: R.radiusOf(u), shareAdmin: !!u.shareAdmin,
     agreed: R.agreed(u, ctx.version), mustChange: !!u.mustChange, movedOut: !!u.movedOut, prefs: u.prefs || {} };
 }
 // What the signed-in administrator may do to an account (the server checks the same list before acting).
@@ -304,7 +310,7 @@ function state(u, w) {
     const level = t.id === u.id ? "" : R.sees(u, t, ctx);
     if (!level) continue;
     const d = ctx.open(t);
-    out.neighbours.push({ id: t.id, pid: t.pid, address: addressOf(t.pid, ctx), name: d.name, kind: d.kind || "", tenure: d.tenure || "", unit: d.unit || "", use: d.use || "", since: d.since, until: d.until || "", ...(level === "full" ? { phone: d.phone || "", email: d.email } : {}) });
+    out.neighbours.push({ id: t.id, pid: t.pid, bld: ctx.building(t), address: addressOf(t.pid, ctx), name: d.name, kind: d.kind || "", tenure: d.tenure || "", unit: d.unit || "", use: d.use || "", since: d.since, until: d.until || "", ...(level === "full" ? { phone: d.phone || "", email: d.email } : {}) });
   }
   out.admins = w.users.filter(t => t.admin).map(t => ({ id: t.id, name: ctx.open(t).name, master: !!t.master }));
   out.pending = w.users.filter(t => R.mayVerify(u, t, ctx)).map(t => { const d = ctx.open(t); return { id: t.id, name: d.name, address: addressOf(t.pid, ctx), since: d.since, kind: d.kind || "", tenure: d.tenure || "", unit: d.unit || "", use: d.use || "", ...(u.master && t.hold ? { hold: t.hold.fields } : {}) }; });
@@ -665,6 +671,13 @@ async function api(req, p, body, session) {
     if (typeof body.shareAdmin === "boolean") u.shareAdmin = body.shareAdmin;
     save(); return state(u, w);
   }
+  // Which building on my property I am in (optional). It changes only where I am drawn, never who may see whom.
+  if (route === "PUT /api/building") {
+    const bld = String(body.bld || "").slice(0, 40);
+    if (bld && !ctx.building({ pid: u.pid, bld })) throw fail(400, "That building is not on your property.", "bad_building");
+    if (bld) u.bld = bld; else delete u.bld;
+    save(); return state(u, w);
+  }
   if (route === "PUT /api/profile") {
     const old = ctx.open(u);
     const next = { name: R.str(body.name, 80), email: old.email, kind: R.KINDS.includes(body.kind) ? body.kind : "", tenure: R.TENURES.includes(body.tenure) ? body.tenure : "", phone: R.phone(body.phone), since: R.date(body.since), until: R.date(body.until) };
@@ -682,7 +695,7 @@ async function api(req, p, body, session) {
     if (u.admin && !u.master && u.pid && ctx.street(pid) !== ctx.street(u.pid)) u.admin = false;   // Street Admin of the street they live on
     // Moving, or no longer being the owner, ends a spouse link and any open offer.
     if (moved || next.tenure !== "owner" && old.tenure === "owner" || next.until) { unlink(u, w); dropOffers(u, w); }
-    if (pid !== u.pid) delete u.noEvict;
+    if (pid !== u.pid) { delete u.noEvict; delete u.bld; }
     u.pid = pid; u.sealed = seal(next); delete u.movedOut;
     // The master's first address and phone number count for the real account even when given in Demo.
     if (u.shadow) {
@@ -719,6 +732,16 @@ async function api(req, p, body, session) {
     const i = (w.incidents || []).find(x => x.id === body.id);
     if (!i || !(u.master || i.by === u.id)) throw fail(404, "That report can't be removed.");
     w.incidents.splice(w.incidents.indexOf(i), 1); save(); return state(u, w);
+  }
+  /* municipal overlays saved on this server: everyone reads them, only the master fetches or removes them */
+  if (route === "GET /api/overlays") return saved.index();
+  if (route.startsWith("POST /api/overlays/")) {
+    if (!account.master) throw fail(403, "Only the master administrator can do that.");
+    if (route.endsWith("/start")) return { id: saved.start(body) };
+    if (route.endsWith("/pictures")) { saved.add(body.id, body.pictures); return { ok: true }; }
+    if (route.endsWith("/finish")) { saved.finish(body.id); return saved.index(); }
+    if (route.endsWith("/remove")) { saved.remove(body.id); return saved.index(); }
+    throw fail(404, "Not found.", "not_found");
   }
   /* emergency numbers the master adds for the street, and the EskomSePush feed */
   if (route === "GET /api/services") {
@@ -870,8 +893,14 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/")) {
       const session = userOf(req);
       // Only the master may send the larger map data a street search needs.
-      const body = req.method === "GET" ? {} : await readBody(req, (p === "/api/admin/street/find" || p === "/api/admin/area/find") && session && session.u.master ? 6e6 : 0);
+      const body = req.method === "GET" ? {} : await readBody(req, (p === "/api/admin/street/find" || p === "/api/admin/area/find" || p === "/api/overlays/pictures") && session && session.u.master ? 6e6 : 0);
       return send(res, 200, await api(req, p, body, session));
+    }
+    if (p.startsWith("/overlays/")) {
+      const pic = saved.picture(p);
+      if (!pic) { res.writeHead(404); return res.end("Not found"); }
+      res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=3600", "x-content-type-options": "nosniff" });
+      return fs.createReadStream(pic).pipe(res);
     }
     const f = path.normalize(path.join(PUBLIC_DIR, p === "/" ? "/index.html" : p));
     if (!f.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end("Not found"); }

@@ -56,24 +56,76 @@ function openDetails() { show("set"); scrollTo(0, 0); }
 const K = Math.cos(29.85 * Math.PI / 180) * 111320, xy = p => [p[0] * K, -p[1] * 110850];
 const poly = (ring, cls) => { const e = document.createElementNS(NS, "polygon"); e.setAttribute("points", ring.map(p => { const q = xy(p); return (q[0] - view.ox).toFixed(1) + "," + (q[1] - view.oy).toFixed(1); }).join(" ")); e.setAttribute("class", cls); return e; };
 const setBox = () => { $("#map").setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`); scaleKey(); };
-const AERIAL = "https://gis.durban.gov.za/server/rest/services/AerialPhotography/AerialPhotography2026/ImageServer/exportImage";
+const AERIAL = year => `https://gis.durban.gov.za/server/rest/services/AerialPhotography/AerialPhotography${year}/ImageServer/exportImage`;
 const el = (name, attrs) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const local = pt => { const q = xy(pt); return [q[0] - view.ox, q[1] - view.oy]; };
-function aerial(b, to) {   // the municipality's 2026 aerial photos, loaded by the browser in square tiles
+// The 2026 photos have gaps painted solid white, so each 2026 picture is checked on this device and its gaps are filled from the 2022 set.
+const SIZE = 768, BLOCK = 8, ACROSS = SIZE / BLOCK, GAP = 40;   // a gap is a patch of GAP or more pure-white blocks (4 at a picture's edge), so white roofs stay
+function gaps(p) {   // p: the picture's pixels. Returns the pixel numbers to fill, or null if it has no gap
+  const least = k => Math.min(p[k * 4], p[k * 4 + 1], p[k * 4 + 2]), first = n => Math.floor(n / ACROSS) * BLOCK * SIZE + (n % ACROSS) * BLOCK;
+  const every = (n, ok) => { const at = first(n); for (let y = 0; y < BLOCK; y++) for (let x = 0; x < BLOCK; x++) if (!ok(at + y * SIZE + x)) return false; return true; };
+  const around = (n, diagonal) => {
+    const x = n % ACROSS, y = Math.floor(n / ACROSS), out = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+      if ((dx || dy) && (diagonal || !dx || !dy) && x + dx >= 0 && x + dx < ACROSS && y + dy >= 0 && y + dy < ACROSS) out.push(n + dy * ACROSS + dx);
+    return out;
+  };
+  const white = Array.from({ length: ACROSS * ACROSS }, (_, n) => every(n, k => least(k) >= 254)), seen = new Set(), gap = new Set();
+  white.forEach((w, n) => {
+    if (!w || seen.has(n)) return;
+    const patch = [n]; let edge = false; seen.add(n);
+    for (let i = 0; i < patch.length; i++) {
+      const m = patch[i], x = m % ACROSS, y = Math.floor(m / ACROSS);
+      edge = edge || !x || !y || x === ACROSS - 1 || y === ACROSS - 1;
+      for (const o of around(m)) if (white[o] && !seen.has(o)) { seen.add(o); patch.push(o); }
+    }
+    if (patch.length >= (edge ? 4 : GAP)) patch.forEach(m => gap.add(m));
+  });
+  if (!gap.size) return null;
+  const fill = [], rim = new Set();
+  for (const n of gap) { every(n, k => fill.push(k)); for (const o of around(n, true)) if (!gap.has(o)) rim.add(o); }
+  for (let ring = 0; ring < 2; ring++) for (const n of [...rim]) for (const o of around(n, true)) if (!gap.has(o)) rim.add(o);
+  for (const n of rim) every(n, k => { if (least(k) >= 236) fill.push(k); return true; });   // the gap's slanting edge and its pale fringe
+  return fill;
+}
+const picture = async url => { const r = await fetch(url); if (!r.ok || !(r.headers.get("content-type") || "").startsWith("image/")) throw new Error("no picture"); return r.blob(); };
+const asText = blob => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(blob); });
+let board = null;   // one drawing board for all the pictures: an iPhone allows little canvas memory
+async function stitched(query) {
+  const blob = await picture(AERIAL(2026) + query), now = await createImageBitmap(blob);
+  board = board || Object.assign(document.createElement("canvas"), { width: SIZE, height: SIZE });
+  const g = board.getContext("2d", { willReadFrequently: true });
+  g.drawImage(now, 0, 0, SIZE, SIZE);
+  if (!gaps(g.getImageData(0, 0, SIZE, SIZE).data)) return asText(blob);
+  const old = await createImageBitmap(await picture(AERIAL(2022) + query));
+  // other pictures used the board while we waited: from here to the end nothing waits
+  g.drawImage(now, 0, 0, SIZE, SIZE);
+  const mine = g.getImageData(0, 0, SIZE, SIZE), fill = gaps(mine.data);
+  g.drawImage(old, 0, 0, SIZE, SIZE);
+  const under = g.getImageData(0, 0, SIZE, SIZE).data;
+  for (const k of fill) mine.data.set(under.subarray(k * 4, k * 4 + 4), k * 4);
+  g.putImageData(mine, 0, 0);
+  return board.toDataURL("image/jpeg", .85);
+}
+function aerial(b, to) {   // the municipality's aerial photos, loaded by the browser in square tiles
   let T = 0.002;
   const lo = v => Math.floor(v / T), hi = v => Math.floor(v / T);
   while ((hi(b.east) - lo(b.west) + 1) * (hi(b.north) - lo(b.south) + 1) > 80) T *= 2;   // bigger tiles as the map grows
   for (let i = lo(b.west); i <= hi(b.east); i++) for (let j = lo(b.south); j <= hi(b.north); j++) {
     const a = local([i * T, (j + 1) * T]), c = local([(i + 1) * T, j * T]);
     const bbox = [i * T, j * T, (i + 1) * T, (j + 1) * T].map(n => n.toFixed(6)).join(",");
-    to.appendChild(el("image", { href: `${AERIAL}?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=768,768&format=jpg&f=image`, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+    const query = `?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=${SIZE},${SIZE}&format=jpg&f=image`;
+    const tile = el("image", { "data-key": AERIAL(2026) + query, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" });
+    // loaded only once the tile is put on the map; if the check cannot run, the 2022 picture, which is complete, is shown
+    tile.load = () => stitched(query).catch(() => AERIAL(2022) + query).then(href => tile.setAttribute("href", href));
+    to.appendChild(tile);
   }
 }
 // eThekwini's own street map: roads, parcels and street numbers, drawn by the municipality's server for the tiles in view.
 const COUNCIL = "https://gis.durban.gov.za/server/rest/services/WebViewers/";
 const pixelsPerMetre = () => { const c = $("#map").getScreenCTM(); return c ? Math.hypot(c.a, c.b) : 0; };
 // Layer 18 is the municipality's boundary lines with their lengths: drawn only if ticked under Layers.
-const councilMap = (b, to) => municipal(b, to, "EXT_Cadastral_Services", shown.has("measure") && overlaysFit() ? "1,3,18" : "1,3", "aerial");
+const councilMap = (b, to) => municipal(b, to, "EXT_Cadastral_Services", shown.has("measure") && readable("measure") ? "1,3,18" : "1,3", "aerial");
 // The base map keeps the municipality's road names but not its solid black road lines: layer 3 is asked to draw its line as nothing.
 function noRoadLines(service, layers) {
   if (service !== "EXT_Cadastral_Services" || !layers.startsWith("1,3")) return "";
@@ -124,22 +176,50 @@ const OVERLAYS = {
 let shown = new Set(), above = null;
 function overlayTiles(b) {   // one picture set per municipal service, whatever is ticked on it
   if (!above) return;
-  if (!overlaysFit()) { above.textContent = ""; return; }
-  const by = overlayGroups();
+  if (!liveOverlays()) { tiles(b, above, savedOverlays); credit(); return; }
+  const by = overlayGroups(readable);
   tiles(b, above, (box, to) => { for (const [service, layers] of by) municipal(box, to, service, layers.join(","), "aerial"); });
 }
-function overlayGroups() {
+function overlayGroups(wanted = () => true) {
   const by = new Map();
-  for (const k of shown) { const o = OVERLAYS[k]; if (o) by.set(o[2], [...(by.get(o[2]) || []), o[3]]); }
+  for (const k of shown) { const o = wanted(k) && OVERLAYS[k]; if (o) by.set(o[2], [...(by.get(o[2]) || []), o[3]]); }
   return by;
 }
 const bounds = (points, pad) => ({ west: Math.min(...points.map(p => p[0])) - pad, east: Math.max(...points.map(p => p[0])) + pad, south: Math.min(...points.map(p => p[1])) - pad, north: Math.max(...points.map(p => p[1])) + pad });
+/* ---------- saved overlays: the master administrator fetches an area once, everyone else sees overlays from that copy only ---------- */
+let kept = { areas: [], have: {} }, keptAsked = false;
+const liveOverlays = () => !!(S && S.me && S.me.master);
+const keptHas = key => (kept.sets[key] = kept.sets[key] || new Set(kept.have[key] || [])).size;
+function setKept(next) { kept = { areas: next.areas || [], have: next.have || {}, sets: {} }; savedList(); savedNote(); if (view) refreshTiles(); }
+async function loadKept() { try { setKept(await api("GET", "api/overlays")); } catch { keptAsked = false; /* try again with the next update */ } }
+const levelsFor = k => ((UPTO[k] || OVERLAY_FAR) <= 300 ? [0.002] : (UPTO[k] || OVERLAY_FAR) <= 600 ? [0.002, 0.004] : [0.002, 0.004, 0.008]);
+function savedOverlays(b, to) {
+  const ppm = pixelsPerMetre(); if (!ppm || !kept.sets) return;
+  let want = 0.002; while (want < 0.008 && want * K * ppm < 256) want *= 2;
+  for (const k of Object.keys(OVERLAYS)) {   // in this order, so filled areas lie under lines and points
+    if (!shown.has(k) || !readable(k)) continue;
+    const T = levelsFor(k).filter(t => t <= want).pop(), key = k + "/" + T.toFixed(3);
+    if (!keptHas(key)) continue;
+    const lo = v => Math.floor(v / T);
+    for (let i = lo(b.west); i <= lo(b.east); i++) for (let j = lo(b.south); j <= lo(b.north); j++) {
+      if (!kept.sets[key].has(i + "_" + j)) continue;
+      const a = local([i * T, (j + 1) * T]), c = local([(i + 1) * T, j * T]);
+      to.appendChild(el("image", { href: `overlays/${key}/${i}_${j}.png`, x: a[0], y: a[1], width: c[0] - a[0] + .3, height: c[1] - a[1] + .3, preserveAspectRatio: "none", class: "aerial" }));
+    }
+  }
+}
+function savedNote() {
+  const note = $("#ovnote"); if (!note) return;
+  note.textContent = liveOverlays() ? "" : kept.areas.length ? "Saved for: " + kept.areas.map(a => a.name).join(", ") + "." : "None saved yet. The master administrator saves them by area.";
+}
 const tiles = (b, to, make_ = BASES[mapMode]) => {   // pictures already on the map stay put, so panning does not flash
   const next = el("g", {}); make_(b, next);
-  const want = new Map([...next.children].map(i => [i.getAttribute("href"), i]));
+  const key = i => i.getAttribute("data-key") || i.getAttribute("href");
+  const want = new Map([...next.children].map(i => [key(i), i]));
   // A picture that stays is never taken out and put back: the iPhone then stops drawing it.
-  for (const old of [...to.children]) if (!want.delete(old.getAttribute("href"))) old.remove();
+  for (const old of [...to.children]) if (!want.delete(key(old))) old.remove();
   to.append(...want.values());
+  for (const i of want.values()) if (i.load) i.load();
 };
 /* ---------- outlines beyond the saved map: fetched by this device as the map moves, kept on it for 30 days, for looking only ---------- */
 const OUTLINES = "https://gis.durban.gov.za/server/rest/services/WebViewers/";
@@ -215,14 +295,16 @@ async function cacheAround() {
   if (document.hidden || (navigator.connection && navigator.connection.saveData)) return;
   const home = S.map && S.me && S.map.parcels.find(p => p.id === S.me.pid), c = (gps && gps.at) || (home && Geo.centre(home.ring));
   if (!c) return;
-  const base = shown.has("measure") ? "1,3,18" : "1,3", over = [...overlayGroups()].map(([service, layers]) => [service, layers.join(",")]);
+  const base = shown.has("measure") ? "1,3,18" : "1,3";
+  // only what the map would ask for at each picture size: `at` is a typical view width, in metres, for that size
+  const over = !liveOverlays() ? [] : [[0.004, 400], [0.002, 220]].map(([T, at]) => [T, [...overlayGroups(k => (UPTO[k] || OVERLAY_FAR) >= at)].map(([service, layers]) => [service, layers.join(",")])]);
   const key = [Math.round(c[0] * K / 300), Math.round(c[1] * 110850 / 300), base, over.join(";")].join("|");
   let done = {}; try { done = JSON.parse(localStorage.getItem("nw.cached")) || {}; } catch { /* start again */ }
   if (caching === key || Date.now() - done[key] < KEEP / 2) return;
   caching = key;
   const jobs = [], add = (service, layers, T, radius) => { for (const [i, j] of around(T, c, radius)) jobs.push(tileUrl(service, layers, T, i, j)); };
-  for (const T of [0.008, 0.004, 0.002, 0.001]) add("EXT_Cadastral_Services", base, T, AROUND);
-  for (const T of [0.004, 0.002]) for (const [service, layers] of over) add(service, layers, T, AROUND);
+  for (const T of [0.008, 0.004, 0.002, 0.001]) add("EXT_Cadastral_Services", T > 0.002 ? "1,3" : base, T, AROUND);
+  for (const [T, groups] of over) for (const [service, layers] of groups) add(service, layers, T, AROUND);
   add("EXT_Cadastral_Services", base, 0.0005, 300);   // the closest zoom only near by: there are very many of these
   const cellsNear = around(CELL, c, AROUND).map(([i, j]) => i + "," + j);
   let failed = 0;
@@ -332,7 +414,11 @@ function areaMode(on) {
   }
 }
 function credit() {
-  const c = $("#credit"), mode = baseMode(), hint = shown.size && view && !overlaysFit() ? " · Zoom in for overlays" : ""; c.textContent = "";
+  const c = $("#credit"), mode = baseMode(), ticked = [...shown].filter(k => k !== "measure" || mode === "council");
+  const off = view ? ticked.filter(k => !readable(k)).length : 0;
+  let hint = off ? (off < ticked.length ? " · Zoom in for more overlays" : " · Zoom in for overlays") : "";
+  if (!hint && !liveOverlays() && ticked.some(k => k !== "measure") && above && !above.firstChild) hint = " · No saved overlays here";
+  c.textContent = "";
   if (mode === "satellite") { c.textContent = "Aerial photos and outlines: eThekwini Municipality" + hint; return; }
   c.textContent = "Map: eThekwini Municipality" + hint;
 }
@@ -355,10 +441,38 @@ function rotate(deg, cx, cy) {
   const r = $("#map").getBoundingClientRect(), p = toMap(cx ?? r.left + r.width / 2, cy ?? r.top + r.height / 2);
   M = new DOMMatrix().translate(p.x, p.y).rotate(deg).translate(-p.x, -p.y).multiply(M); angle += deg; turn(); areaMoved();
 }
+// The first sight of the map: my home in the middle, 1 km across the shorter side of the screen.
+const START_ACROSS = 1000; let atStart = true;
+// The outlines of the buildings standing on a property, and the one a person has said is theirs.
+const buildingsOn = pid => (S.map ? Geo.buildingsOn(S.map.parcels.find(p => p.id === pid), S.map.buildings) : []);
+const buildingOf = (pid, key) => (key ? buildingsOn(pid).find(r => Geo.buildingKey(r) === key) : undefined);
+// The building under a tap, where the property has more than one (with one, the property is the building).
+function buildingAt(pid, e) {
+  const lot = buildingsOn(pid); if (lot.length < 2 || !world) return "";
+  const q = toMap(e.clientX, e.clientY), at = M.inverse().transformPoint(new DOMPoint(q.x, q.y)), hit = lot.find(r => Geo.inside([at.x, at.y], r.map(local)));
+  return hit ? Geo.buildingKey(hit) : "";
+}
+const outlineOf = (pid, key) => document.querySelector(key ? '#map polygon[data-bld="' + CSS.escape(key) + '"]' : '#map polygon[data-id="' + CSS.escape(pid) + '"]');
+function startAtHome(m) {
+  zoom(START_ACROSS / shortSide());
+  const home = m.parcels.find(p => p.id === S.me.pid); if (!home) return;
+  const own = buildingOf(S.me.pid, S.me.bld), c = M.transformPoint(new DOMPoint(...local(Geo.centre(own || home.ring))));
+  view.x = c.x - view.w / 2; view.y = c.y - view.h / 2; setBox();
+}
+// The line every point of which is r metres from my property (map units are metres): its corners rounded, its sides pushed out by r.
+let reachOf = null;
+function ringRound(points, r) {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const side = list => list.reduce((h, p) => { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (p[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (p[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(p); return h; }, []).slice(0, -1);
+  const hull = side(sorted).concat(side([...sorted].reverse()));
+  const edges = hull.map((a, i) => { const b = hull[(i + 1) % hull.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [(b[1] - a[1]) / len * r, (a[0] - b[0]) / len * r]; return [[a[0] + n[0], a[1] + n[1]], [b[0] + n[0], b[1] + n[1]]]; });
+  const at = p => p[0].toFixed(1) + " " + p[1].toFixed(1);
+  return "M" + at(edges[0][0]) + edges.map((e, i) => "L" + at(e[1]) + `A${r} ${r} 0 0 1 ` + at(edges[(i + 1) % edges.length][0])).join("") + "Z";
+}
 function draw(refit) {
   const m = !S.map ? null : street ? { parcels: S.map.parcels.concat(street.parcels), buildings: S.map.buildings.concat(street.buildings), roads: S.map.roads.concat(street.roads || { name: street.name, lines: street.lines }) } : S.map, svg = $("#map");
   svg.textContent = ""; world = null; extra = null; drawn = new Set(); for (const [cls, mode] of [["sat", "satellite"], ["council", "council"]]) svg.parentNode.classList.toggle(cls, mapMode === mode);
-  credit();
+  credit(); mapIcon();
   if (!m || !m.parcels.length) return;
   if (refit || !view) {
     let a = 1e12, b = 1e12, c = -1e12, d = -1e12;
@@ -371,17 +485,21 @@ function draw(refit) {
   extra = world.appendChild(el("g", { class: "extra" })); for (const v of cells.values()) paintCell(v);
   const reach = el("g", { class: "reachshape" });
   if (mapMode !== "council") tiles(bounds(m.parcels.flatMap(p => p.ring), 0.0006), base);   // the eThekwini tiles depend on the zoom: loaded for the view below
-  const lived = new Set(S.neighbours.filter(n => !n.until).map(n => n.pid)), fresh = new Set(street ? street.parcels.map(p => p.id) : []), noted = new Set((S.prefills || []).map(n => n.pid));
+  const lived = new Set(S.neighbours.filter(n => !n.until && !n.bld).map(n => n.pid)),   /* the rest are coloured on their building */ fresh = new Set(street ? street.parcels.map(p => p.id) : []), noted = new Set((S.prefills || []).map(n => n.pid));
   for (const p of m.parcels) {
-    const e = poly(p.ring, "parcel" + (fresh.has(p.id) ? " picked" : p.id === S.me.pid ? " mine" : lived.has(p.id) ? " has" : noted.has(p.id) ? " noted" : ""));
+    const e = poly(p.ring, "parcel" + (fresh.has(p.id) ? " picked" : p.id === S.me.pid ? " mine" + (S.me.bld ? " inbld" : "") : lived.has(p.id) ? " has" : noted.has(p.id) ? " noted" : ""));
     e.dataset.id = p.id;
     const t = el("title", {}); t.textContent = p.address || "Property"; e.appendChild(t);
     world.appendChild(e);
   }
-  for (const r of m.buildings) world.appendChild(poly(r, "house"));
+  const taken = new Set(S.neighbours.filter(n => !n.until && n.bld).map(n => n.bld));
+  for (const r of m.buildings) {
+    const key = Geo.buildingKey(r), e = poly(r, "house" + (key === S.me.bld ? " mine" : taken.has(key) ? " has" : ""));
+    e.dataset.bld = key; world.appendChild(e);
+  }
   const home = m.parcels.find(p => p.id === S.me.pid);
   if (home) {   // the area within my chosen distance: the outline thickened by that many metres (map units are metres)
-    const zone = poly(home.ring, ""); zone.setAttribute("stroke-width", 2 * +$("#radius").value); reach.appendChild(zone); world.appendChild(reach);
+    reachOf = home.ring.map(local); reach.appendChild(el("path", { d: ringRound(reachOf, +$("#radius").value) })); world.appendChild(reach);
   }
   for (const p of m.parcels) if ((S.alerts || []).includes(p.id)) world.appendChild(poly(p.ring, "halo"));
   const out = outagesBy();
@@ -404,13 +522,19 @@ function draw(refit) {
     if (best) label(road.name, (best.a[0] + best.b[0]) / 2, (best.a[1] + best.b[1]) / 2, "street", Math.atan2(best.b[1] - best.a[1], best.b[0] - best.a[0]) * 180 / Math.PI);
   }
   drawMe(); turn(); setBox();
-  if (refit) { const wide = shortSide(); if (wide > OVERLAY_FAR) zoom(OVERLAY_FAR / wide); }   // the opening view
+  if (refit) { const wide = shortSide(); if (wide > OVERLAY_FAR) zoom(OVERLAY_FAR / wide); }
+  if (atStart && shortSide()) { atStart = false; startAtHome(m); }
   areaMoved();
 }
 // Zooming out is not limited in practice. Municipal overlays and measurements are drawn only close enough to be read (metres across the
 // shorter side of the screen), and beyond COUNCIL_FAR the eThekwini map comes out blank, so its aerial photos stand in. MOST only keeps the sums sane.
 const OVERLAY_FAR = 1200, COUNCIL_FAR = 3000, MOST = 100000;
 const overlaysFit = () => shortSide() <= OVERLAY_FAR + 1;
+// Some become unreadable much sooner. Metres across a phone-wide (390 pixel) view up to which each is drawn; a bigger screen shows more
+// ground before they go. Anything not listed (areas, boundaries, pipes) stays readable up to OVERLAY_FAR.
+const UPTO = { beacons: 200, erf: 250, measure: 250, lights: 300, servitudes: 500, lines: 600, subs: 600 };
+const across = () => { const ppm = pixelsPerMetre(); return ppm ? 390 / ppm : 0; };
+const readable = k => overlaysFit() && across() <= (UPTO[k] || Infinity) + 1;
 const baseMode = () => mapMode === "council" && shortSide() > COUNCIL_FAR ? "satellite" : mapMode;
 const shortSide = () => { const r = $("#map").getBoundingClientRect(), ppm = pixelsPerMetre(); return ppm ? Math.min(r.width, r.height) / ppm : 0; };
 function zoom(f, cx, cy) {
@@ -440,7 +564,7 @@ $("#map").addEventListener("pointermove", e => {
   moved += Math.hypot(e.clientX - old[0], e.clientY - old[1]);
   if (gps && gps.follow && moved > 8) { gps.follow = false; $("#nbtn").setAttribute("aria-pressed", "false"); } pointers.set(e.pointerId, [e.clientX, e.clientY]);
 });
-$("#map").addEventListener("pointerup", e => { pointers.delete(e.pointerId); if (!pointers.size && downOn && moved < 8) tap(downOn); });
+$("#map").addEventListener("pointerup", e => { pointers.delete(e.pointerId); if (!pointers.size && downOn && moved < 8) tap(downOn, buildingAt(downOn, e)); });
 $("#map").addEventListener("pointercancel", e => pointers.delete(e.pointerId));
 $("#map").addEventListener("lostpointercapture", e => { if (e.target === $("#map")) pointers.delete(e.pointerId); });
 addEventListener("resize", areaMoved);
@@ -449,12 +573,45 @@ for (const type of ["gesturestart", "gesturechange", "touchmove", "wheel"]) $(".
 $("#map").addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
 $("#zfit").onclick = () => draw(true);
 /* ---------- my home and search: bring a property to the middle of the map ---------- */
-function goTo(pid) {
-  const p = view && S.map && S.map.parcels.find(x => x.id === pid); if (!p) return toast("That property is not on the map.");
-  const [x, y] = local(Geo.centre(p.ring)), c = M.transformPoint(new DOMPoint(x, y)), w = Math.min(view.w, 140), k = w / view.w;
-  view.w = w; view.h *= k; view.x = c.x - view.w / 2; view.y = c.y - view.h / 2; setBox(); areaMoved();
+// Turn and zoom so a property sits square in the middle of the free part of the map, with about a quarter of each neighbour round it.
+// "free" is that part in screen pixels (the whole map unless a window covers some of it).
+const NEIGHBOURS = 1.5;   // the property plus a quarter of the same size on every side
+function frame(p, free) {
+  const r = $("#map").getBoundingClientRect(); if (!view || !r.width || !r.height) return;
+  free = free && free.right - free.left > 120 && free.bottom - free.top > 120 ? free : r;
+  const pts = p.ring.map(local), spin = (q, a) => [q[0] * Math.cos(a) - q[1] * Math.sin(a), q[0] * Math.sin(a) + q[1] * Math.cos(a)];
+  let box = null;   // the tightest rectangle round the property, lined up with one of its sides
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1]; if (Math.hypot(dx, dy) < 1) continue;
+    const a = Math.atan2(dy, dx), q = pts.map(v => spin(v, -a)), xs = q.map(v => v[0]), ys = q.map(v => v[1]);
+    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+    if (!box || w * h < box.w * box.h * .98) box = { a, w, h, mid: spin([(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2], a) };
+  }
+  if (!box) return;
+  const fw = free.right - free.left, fh = free.bottom - free.top;
+  const ways = [[0, box.w, box.h], [90, box.h, box.w]].map(([at, w, h]) => {
+    const turnBy = ((((at - box.a * 180 / Math.PI - angle) % 180) + 270) % 180) - 90;
+    return { turnBy, ppm: Math.min(fw / (w * NEIGHBOURS), fh / (h * NEIGHBOURS)) };
+  }).sort((a, b) => b.ppm - a.ppm);
+  const way = ways[1].ppm > ways[0].ppm * .9 && Math.abs(ways[1].turnBy) < Math.abs(ways[0].turnBy) ? ways[1] : ways[0];   // nearly as big: turn less
+  const c = M.transformPoint(new DOMPoint(...box.mid)), ppm = Math.min(way.ppm, r.width / 30);
+  M = new DOMMatrix().translate(c.x, c.y).rotate(way.turnBy).translate(-c.x, -c.y).multiply(M); angle += way.turnBy;
+  view.w = r.width / ppm; view.h = r.height / ppm;
+  view.x = c.x - (free.left + fw / 2 - r.left) / ppm; view.y = c.y - (free.top + fh / 2 - r.top) / ppm;
+  setBox(); turn(); areaMoved();
   if (gps) { gps.follow = false; $("#nbtn").setAttribute("aria-pressed", "false"); }
-  const e = document.querySelector('#map polygon[data-id="' + CSS.escape(pid) + '"]');
+}
+// The property window sits along the bottom (upright) or the right (sideways), and the property is framed in what is left.
+function frameBeside(p) {
+  if (tab !== "map") return;
+  $("#dlg").classList.add("prop"); $("#dlg").scrollTop = 0;
+  const r = $("#map").getBoundingClientRect(), d = $("#dlg").getBoundingClientRect(), side = matchMedia("(orientation: landscape)").matches;
+  frame(p, { left: r.left, top: r.top, right: side ? Math.min(r.right, d.left) : r.right, bottom: side ? r.bottom : Math.min(r.bottom, d.top) });
+}
+function goTo(pid, bld) {
+  const p = view && S.map && S.map.parcels.find(x => x.id === pid); if (!p) return toast("That property is not on the map.");
+  const own = buildingOf(pid, bld); frame(own ? { ring: own } : p);
+  const e = outlineOf(pid, own ? bld : "");
   if (e) { e.classList.add("found"); setTimeout(() => e.classList.remove("found"), 4000); }
 }
 function search() {
@@ -467,19 +624,20 @@ function search() {
     if (t.length < 2) return;
     // only what this person can already see: the map's addresses and their neighbours
     const found = new Map();
-    for (const n of S.neighbours || []) if (n.name.toLowerCase().includes(t)) found.set(n.pid + n.name, [n.pid, n.name + ", " + addressName(n.pid)]);
+    for (const n of S.neighbours || []) if (n.name.toLowerCase().includes(t)) found.set(n.pid + n.name, [n.pid, n.name + ", " + addressName(n.pid), n.bld]);
     for (const p of S.map.parcels) if ((p.address || "").toLowerCase().includes(t)) found.set(p.address, [p.id, p.address]);   // several lots can share one street number
-    for (const [pid, text] of [...found.values()].slice(0, 8)) { const r = btn(text, "", () => { $("#dlg").close(); goTo(pid); }); r.classList.add("addr-item"); list.appendChild(r); }
+    for (const [pid, text, bld] of [...found.values()].slice(0, 8)) { const r = btn(text, "", () => { $("#dlg").close(); goTo(pid, bld); }); r.classList.add("addr-item"); list.appendChild(r); }
     if (!found.size) list.appendChild(make("p", "muted", "Nothing on the map matches."));
   };
   b.append(q, list, closeRow()); q.focus();
 }
-$("#homebtn").onclick = () => S.me.pid ? goTo(S.me.pid) : toast("Add your address in My details first.");
+$("#homebtn").onclick = () => S.me.pid ? goTo(S.me.pid, S.me.bld) : toast("Add your address in My details first.");
 $("#findbtn").onclick = search;
 $("#rl").onclick = () => rotate(-15); $("#rr").onclick = () => rotate(15); $("#nbtn").onclick = compassTap;
 // What is drawn on the map. Security alerts are not on the list: they always show.
-const LAYERS = { parcels: "Property outlines", houses: "Buildings", around: "Surrounding outlines", labels: "Street names and numbers", people: "Resident colours", reach: "Who can see me circle", outages: "Water, power and internet outages", incidents: "Incident reports", scale: "Distance key" };
+const LAYERS = { parcels: "Property outlines", houses: "Buildings", around: "Surrounding outlines", labels: "Street names and numbers", people: "Resident colours", reach: "Who can see me ring", outages: "Water, power and internet outages", incidents: "Incident reports", scale: "Distance key" };
 let hidden = new Set();
+const ALWAYS_ON = ["parcels", "houses", "labels"];   // ticked every time the app opens, even if switched off last time
 function applyLayers() { for (const k in LAYERS) $(".mapbox").classList.toggle("hide-" + k, hidden.has(k)); }
 function showLayers(on) {
   $("#layers").hidden = !on; $("#layerbtn").setAttribute("aria-expanded", on); $("#layerbtn").setAttribute("aria-pressed", on);
@@ -498,6 +656,7 @@ for (const [key, name] of Object.entries(LAYERS)) {
 }
 $("#layers").appendChild(make("small", "muted", "Security alerts always show."));
 $("#layers").appendChild(make("strong", "overhead", "Municipal overlays"));
+$("#layers").appendChild(Object.assign(make("small", "muted"), { id: "ovnote" }));
 for (const [key, [name, about]] of Object.entries(OVERLAYS)) {
   const row = make("label", "layer over"), box = make("input", ""), text = make("span", "", name); box.type = "checkbox"; box.dataset.over = key;
   text.appendChild(make("small", "muted", about));
@@ -511,18 +670,22 @@ function showReach(on) {
 }
 $("#reachbtn").onclick = () => showReach($("#reach").hidden);
 $("#map").addEventListener("pointerdown", () => { showReach(false); showLayers(false); });
-$("#radius").oninput = () => { $("#rval").textContent = $("#radius").value; const z = document.querySelector(".reachshape polygon"); if (z) z.setAttribute("stroke-width", 2 * +$("#radius").value); };
+$("#radius").oninput = () => { $("#rval").textContent = $("#radius").value; const z = document.querySelector(".reachshape path"); if (z) z.setAttribute("d", ringRound(reachOf, +$("#radius").value)); };
 $("#radius").onchange = () => act("PUT", "api/sharing", { radius: +$("#radius").value }, "Distance saved.");
 $("#shareadmin").onchange = () => act("PUT", "api/sharing", { shareAdmin: $("#shareadmin").checked }, "Saved.");
+// The button's picture is of the view on screen: a folded map, or a satellite over the aerial photos.
+const MAP_ICONS = { council: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14", satellite: $("#satbtn path").getAttribute("d") };
+const MAP_HINTS = { council: "Street map shown. Tap for satellite photos", satellite: "Satellite photos shown. Tap for the street map" };
+function mapIcon() { const b = $("#satbtn"); $("#satbtn path").setAttribute("d", MAP_ICONS[mapMode]); b.title = MAP_HINTS[mapMode]; b.setAttribute("aria-label", MAP_HINTS[mapMode]); }
 $("#satbtn").onclick = () => {   // one button, between the two maps
   const all = Object.keys(BASES); mapMode = all[(all.indexOf(mapMode) + 1) % all.length];
   draw(); toast(MAP_NAMES[mapMode]); api("PUT", "api/prefs", { map: mapMode }).catch(() => {});
 };
-function tap(id) { if (!street && !area) property(id); }
+function tap(id, bld) { if (!street && !area) property(id, bld); }
 
 /* ---------- dialogs ---------- */
 function dialog(title) {
-  const b = $("#dbody"); b.textContent = ""; b.appendChild(make("h2", "", title));
+  const b = $("#dbody"); b.textContent = ""; $("#dlg").classList.remove("prop"); b.appendChild(make("h2", "", title));
   if (!$("#dlg").open) $("#dlg").showModal();
   return b;
 }
@@ -560,13 +723,14 @@ const tiles3 = list => { const d = make("div", "tilegrid"); d.append(...list); r
 // The property being looked at stays lit on the map while its window is open.
 const unpick = () => document.querySelectorAll("#map polygon.picked-now").forEach(e => e.classList.remove("found", "picked-now"));
 $("#dlg").addEventListener("close", unpick);
-function property(id) {
+function property(id, bld) {
   const p = S.map.parcels.find(x => x.id === id); if (!p) return;
+  const ring = buildingsOn(id).length > 1 ? buildingOf(id, bld) : undefined; if (!ring) bld = "";
   const title = p.address || "Property without a number", b = dialog(title), here = S.neighbours.filter(n => n.pid === id), mine = id === S.me.pid;
   const head = make("div", "phead"), names = make("div"), x = btn("\u2715", "pclose", () => $("#dlg").close());
   x.setAttribute("aria-label", "Close"); x.title = "Close";
   names.appendChild(b.querySelector("h2"));
-  if (mine) names.appendChild(make("span", "chip", "Your property"));
+  if (mine) names.appendChild(make("span", "chip", bld && bld === S.me.bld ? "Your building" : "Your property"));
   else if (here.length) names.appendChild(make("span", "chip", here.length === 1 ? "1 neighbour" : here.length + " neighbours"));
   head.append(names, x); b.appendChild(head);
   if ((S.alerts || []).includes(id)) {
@@ -577,11 +741,23 @@ function property(id) {
   for (const o of (S.outages || []).filter(o => o.pid === id)) b.appendChild(make("div", "pnote", outageText(o)));
   for (const i of (S.incidents || []).filter(i => i.pid === id)) b.appendChild(incidentCard(i));
   if ((S.armedAt || []).includes(id) && !mine) b.appendChild(btn("Report suspicious activity", "primary wide", () => suspicious(id)));
-  let unit = null;
-  for (const n of [...here].sort((a, b) => (a.unit || "").localeCompare(b.unit || "", undefined, { numeric: true }))) {
-    if (n.unit && n.unit.toUpperCase() !== unit) { unit = n.unit.toUpperCase(); b.appendChild(make("h3", "unithead", "Unit " + n.unit)); }
-    const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d);
-  }
+  const people = list => {
+    let unit = null;
+    for (const n of [...list].sort((a, b) => (a.unit || "").localeCompare(b.unit || "", undefined, { numeric: true }))) {
+      if (n.unit && n.unit.toUpperCase() !== unit) { unit = n.unit.toUpperCase(); b.appendChild(make("h3", "unithead", "Unit " + n.unit)); }
+      const d = person(n); d.appendChild(btn("Report these details", "", () => report(id, n))); b.appendChild(d);
+    }
+  };
+  if (bld) {   // the tapped building first, then everyone else on the property
+    const inside = here.filter(n => n.bld === bld), others = here.filter(n => n.bld !== bld);
+    b.appendChild(make("h3", "unithead", "In this building"));
+    if (inside.length) people(inside); else b.appendChild(make("p", "muted", mine && S.me.bld === bld ? "You are in this building." : "No neighbour you can see has chosen this building."));
+    if (others.length) { b.appendChild(make("h3", "unithead", "Elsewhere on this property")); people(others); }
+    if (mine) b.appendChild(btn(S.me.bld === bld ? "Not my building" : "This is my building", "wide" + (S.me.bld === bld ? "" : " primary"), async () => {
+      const now = S.me.bld === bld ? "" : bld;
+      if (await chooseBuilding(now)) property(id, bld);
+    }));
+  } else people(here);
   if (!mine && !here.length && !(S.prefills || []).some(n => n.pid === id)) b.appendChild(make("p", "muted", "Nothing to show. Details appear only for nearby neighbours who have an account, agreed to the privacy notice and been verified."));
   for (const n of (S.prefills || []).filter(n => n.pid === id)) b.appendChild(noteCard(n));
   if (mine && (S.me.master || verified())) outageButtons(b);
@@ -592,12 +768,36 @@ function property(id) {
   more.push(tile("report", "Report a concern", () => report(id)));
   if (S.me.master || verified()) more.push(tile("alarm", "Incident here", () => incident(id)));
   if (!mine) more.push(tile("home", "I live here", () => { $("#dlg").close(); openDetails(); myAddress.set(id, addressName(id)); }));
-  more.push(tile("street", "Street View", () => window.open(streetView(Geo.centre(p.ring)), "_blank", "noopener,noreferrer")));
+  more.push(tile("street", "Street View", () => window.open(streetView(Geo.centre(ring || p.ring)), "_blank", "noopener,noreferrer")));
   const grid = tiles3(more); if (more.length === 4 || more.length === 2) grid.classList.add("two"); b.appendChild(grid);
   unpick();
-  const e = document.querySelector('#map polygon[data-id="' + CSS.escape(id) + '"]');
+  const e = outlineOf(id, bld);
   if (e) e.classList.add("found", "picked-now");
+  frameBeside(ring ? { ring } : p);
   $("#dlg").focus();   // no button starts out ringed
+}
+async function chooseBuilding(bld) {
+  try {
+    const next = await api("PUT", "api/building", { bld });
+    S.me.bld = next.me.bld; buildingPick(); if (S.map) draw(); toast(S.me.bld ? "Saved: your building." : "Building cleared.");
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+// My details: a small plan of my property to tap my building on. Shown only where there is more than one.
+function buildingPick() {
+  const box = $("#mbld"), lot = S.me.pid ? buildingsOn(S.me.pid) : [], parcel = S.map && S.map.parcels.find(p => p.id === S.me.pid);
+  box.hidden = lot.length < 2 || !parcel; if (box.hidden) return;
+  const all = parcel.ring.map(xy), xs = all.map(q => q[0]), ys = all.map(q => q[1]), ox = Math.min(...xs), oy = Math.min(...ys), w = Math.max(...xs) - ox, h = Math.max(...ys) - oy;
+  const svg = el("svg", { viewBox: `-1 -1 ${w + 2} ${h + 2}`, role: "group", "aria-label": "Buildings on my property" });
+  const shape = (ring, cls) => el("polygon", { points: ring.map(p => { const q = xy(p); return (q[0] - ox).toFixed(1) + "," + (q[1] - oy).toFixed(1); }).join(" "), class: cls });
+  svg.appendChild(shape(parcel.ring, "lot"));
+  lot.forEach((r, i) => {
+    const key = Geo.buildingKey(r), on = key === S.me.bld, e = shape(r, "bldg");
+    for (const [k, v] of Object.entries({ tabindex: 0, role: "button", "aria-pressed": on, "aria-label": "Building " + (i + 1) })) e.setAttribute(k, v);
+    e.onclick = () => chooseBuilding(on ? "" : key); e.onkeydown = k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); e.onclick(); } };
+    svg.appendChild(e);
+  });
+  $("#mbldplan").textContent = ""; $("#mbldplan").appendChild(svg);
 }
 function appeal() {
   const b = dialog("Report abuse"), t = make("textarea"), err = make("p", "err"), who = make("select");
@@ -911,7 +1111,7 @@ function list() {
   for (const n of [...S.neighbours].sort((a, b) => a.address.localeCompare(b.address, undefined, { numeric: true }))) {
     if (q && !(n.name + " " + n.address).toLowerCase().includes(q)) continue;
     const c = make("div", "card"); c.tabIndex = 0; c.appendChild(make("div", "muted", n.address)); c.appendChild(person(n));
-    c.onclick = e => { if (e.target.tagName !== "A") property(n.pid); }; c.onkeydown = e => { if (e.key === "Enter") property(n.pid); };
+    c.onclick = e => { if (e.target.tagName !== "A") property(n.pid, n.bld); }; c.onkeydown = e => { if (e.key === "Enter") property(n.pid, n.bld); };
     box.appendChild(c);
   }
   if (!box.children.length) box.textContent = verified() ? "No neighbours to show yet." : "Neighbours appear after you have been verified.";
@@ -920,18 +1120,155 @@ function list() {
 /* ---------- my details ---------- */
 function mine() {
   const m = S.me;
-  myAddress.set(m.pid, addressName(m.pid));
+  myAddress.set(m.pid, addressName(m.pid)); buildingPick();
   $("#mname").value = m.name; $("#mphone").value = m.phone; $("#msince").value = m.since; $("#muntil").value = m.until; $("#mkind").value = m.kind; $("#munit").value = m.unit || ""; $("#mtenure").value = m.tenure; $("#muse").value = m.use || "live"; useFields("m");
   $("#askcard").hidden = !(verified() && m.since);
   $("#mnow").value = m.until ? "date" : ""; $("#muntil").hidden = !m.until; $("#memail").textContent = m.email;
   $("#msince").max = $("#muntil").max = new Date().toLocaleDateString("en-CA");
 }
 
+/* ---------- fetch overlays for a street, suburb or ward (master administrator only) ---------- */
+const CADASTRAL = COUNCIL + "EXT_Cadastral_Services/MapServer/", MOST_PICTURES = 900;   // 900 of the closest size is about 38 km2
+let fetching = null;
+const words = text => String(text).toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+async function council(url, params) {
+  const r = await fetch(url + "/query?" + new URLSearchParams({ f: "json", ...params }), { signal: AbortSignal.timeout(30000) });
+  const j = await r.json(); if (!r.ok || j.error) throw new Error("The municipal map service did not answer. Try again later.");
+  return j;
+}
+const shape = (layer, where, outFields) => council(CADASTRAL + layer, { where, outFields, returnGeometry: "true", outSR: "4326", geometryPrecision: "6", maxAllowableOffset: "0.00002" });
+// -> [{ name, rings, lines }]
+async function findAreas(kind, text) {
+  if (kind === "ward") {
+    const n = parseInt(String(text).replace(/\D/g, ""), 10); if (!n) throw new Error("Type the ward number, for example 27.");
+    const j = await shape("36", "WardNo = " + n, "WardNo");
+    return (j.features || []).slice(0, 1).map(f => ({ name: "Ward " + n, rings: f.geometry.rings, lines: [] }));
+  }
+  const want = words(kind === "street" ? String(text).replace(/\s+(road|rd|street|st|avenue|ave|av|lane|ln|drive|dr|place|pl|crescent|cres|cr|close|cl|grove|grv|gr|way|terrace|tce)\.?\s*$/i, "") : text);
+  if (want.length < 3) throw new Error("Type at least three letters of the name.");
+  const by = new Map(), j = kind === "suburb" ? await shape("19", `UPPER(SUBURB) LIKE '${want}%'`, "SUBURB") : await shape("3", `UPPER(ROAD_NAME) = '${want}'`, "ROAD_LABEL,SUBURB");
+  for (const f of j.features || []) {
+    const a = f.attributes, title = s => String(s || "").toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+    const name = kind === "suburb" ? title(a.SUBURB) : title(a.ROAD_LABEL) + ", " + title(a.SUBURB);
+    const m = by.get(name) || { name, rings: [], lines: [] }; by.set(name, m);
+    m.rings.push(...(f.geometry.rings || [])); m.lines.push(...(f.geometry.paths || []));
+  }
+  return [...by.values()].slice(0, 12);
+}
+// The picture squares of size T an area touches: its inside, its edge, and 60 m each side of a street.
+function squares(area, T) {
+  const out = new Set(), add = (x, y) => out.add(Math.floor(x / T) + "_" + Math.floor(y / T)), pad = area.lines.length ? 60 : 0, dx = pad / K, dy = pad / 110850;
+  for (const line of [...area.rings, ...area.lines]) for (let n = 1; n < line.length; n++) {
+    const [a, b] = [line[n - 1], line[n]], steps = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / (T / 8)));
+    for (let s = 0; s <= steps; s++) { const x = a[0] + (b[0] - a[0]) * s / steps, y = a[1] + (b[1] - a[1]) * s / steps; for (const i of [-dx, 0, dx]) for (const j of [-dy, 0, dy]) add(x + i, y + j); }
+  }
+  if (area.rings.length) {
+    const all = area.rings.flat(), xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+    const within = (x, y) => area.rings.reduce((inside, r) => { for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) inside = !inside; return inside; }, false);
+    const lox = Math.floor(Math.min(...xs) / T), hix = Math.floor(Math.max(...xs) / T), loy = Math.floor(Math.min(...ys) / T), hiy = Math.floor(Math.max(...ys) / T);
+    if ((hix - lox + 1) * (hiy - loy + 1) > 20000) return null;
+    for (let i = lox; i <= hix; i++) for (let j = loy; j <= hiy; j++) if (!out.has(i + "_" + j) && within((i + .5) * T, (j + .5) * T)) out.add(i + "_" + j);
+  }
+  return [...out];
+}
+const areaBounds = area => { const all = [...area.rings, ...area.lines].flat(), xs = all.map(p => p[0]), ys = all.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(n => n.toFixed(6)).join(","); };
+// false when the municipality has nothing of this kind anywhere in the area, so nothing is asked for
+async function anyThere(key, box) {
+  const [, , service, layers] = OVERLAYS[key];
+  for (const id of layers.split(",")) {
+    try { if ((await council(`${COUNCIL}${service}/MapServer/${id}`, { geometry: box, geometryType: "esriGeometryEnvelope", inSR: "4326", spatialRel: "esriSpatialRelIntersects", returnCountOnly: "true" })).count !== 0) return true; }
+    catch { return true; }
+  }
+  return false;
+}
+let scanner = null;
+async function blank(blob) {   // a fully see-through picture is not worth keeping
+  const bmp = await createImageBitmap(blob);
+  scanner = scanner || Object.assign(document.createElement("canvas"), { width: 768, height: 885 });
+  const g = scanner.getContext("2d", { willReadFrequently: true });
+  g.clearRect(0, 0, 768, 885); g.drawImage(bmp, 0, 0);
+  const d = g.getImageData(0, 0, 768, 885).data;
+  for (let k = 3; k < d.length; k += 4) if (d[k]) return false;
+  return true;
+}
+async function fetchArea(area, kind, keys) {
+  const job = fetching = { stop: false }, say = text => { $("#ovprogress").textContent = text; };
+  $("#ovstop").hidden = false; $("#ovstop").onclick = () => { job.stop = true; };
+  try {
+    say("Working out what to fetch\u2026");
+    const grid = {}; for (const T of [0.002, 0.004, 0.008]) grid[T] = squares(area, T);
+    if (!grid[0.002] || grid[0.002].length > MOST_PICTURES) throw new Error("That area is too big to save in one go. Choose a ward or suburb in town, or a street.");
+    const box = areaBounds(area), jobs = [], present = [];
+    for (const k of keys) if (await anyThere(k, box)) present.push(k);
+    if (!present.length) throw new Error("The municipality has none of those overlays in " + area.name + ".");
+    for (const k of present) for (const T of levelsFor(k)) for (const ij of grid[T]) jobs.push([k, T, ij]);
+    const { id } = await api("POST", "api/overlays/start", { name: area.name, kind, overlays: present });
+    let done = 0, stored = 0, failed = 0, batch = {}, size = 0, sending = Promise.resolve();
+    const send = () => { const pictures = batch; batch = {}; size = 0; if (Object.keys(pictures).length) sending = sending.then(() => api("POST", "api/overlays/pictures", { id, pictures })); return sending; };
+    const worker = async () => {
+      while (jobs.length && !job.stop) {
+        const [k, T, ij] = jobs.shift(), [i, j] = ij.split("_").map(Number);
+        try {
+          let blob = null;
+          for (let tries = 0; !blob && tries < 2; tries++) try { blob = await picture(tileUrl(OVERLAYS[k][2], OVERLAYS[k][3], T, i, j)); } catch (e) { if (tries) throw e; }
+          if (!(await blank(blob))) {
+            const data = (await asText(blob)).split(",")[1];
+            batch[`${k}/${T.toFixed(3)}/${ij}`] = data; size += data.length; stored++;
+            if (size > 2e6 || Object.keys(batch).length >= 40) await send();
+          }
+        } catch (e) { if (e.status) throw e; failed++; if (failed > 30) throw new Error("The municipal map service stopped answering. Try again later."); }
+        say(`Fetching ${area.name}: ${++done} of ${done + jobs.length}. Keep this page open.`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    await send();
+    if (job.stop) say("Stopped. What was fetched is kept; fetch again to finish.");
+    else if (failed) say(`Saved ${area.name}, but ${failed} pictures did not come. Fetch again to fill them.`);
+    else { await api("POST", "api/overlays/finish", { id }); say(`Saved ${area.name}: ${stored} pictures.`); }
+  } catch (e) { job.stop = true; say(""); $("#overr").textContent = e.message; }
+  $("#ovstop").hidden = true; fetching = null; loadKept();
+}
+function savedList() {
+  const box = $("#ovsaved"); if (!box) return; box.textContent = "";
+  for (const a of liveOverlays() ? kept.areas : []) {
+    const d = make("div", "person"); d.appendChild(make("strong", "", a.name));
+    d.appendChild(make("div", "muted", [a.overlays.map(k => (OVERLAYS[k] || [k])[0]).join(", "), (a.bytes / 1e6).toFixed(1) + " MB", za(a.at.slice(0, 10)), a.done ? "" : "not finished"].filter(Boolean).join(" · ")));
+    d.appendChild(sure(btn("Remove", "danger"), "remove", async () => { try { setKept(await api("POST", "api/overlays/remove", { id: a.id })); toast("Removed."); } catch (e) { toast(e.message); } }));
+    box.appendChild(d);
+  }
+}
+for (const [key, [name]] of Object.entries(OVERLAYS)) {
+  const row = make("label", "layer"), box = make("input", ""); box.type = "checkbox"; box.checked = true; box.value = key;
+  box.onchange = () => { const all = [...$("#ovpick").querySelectorAll("input")], on = all.filter(x => x.checked).length; $("#ovpickbox").querySelector("summary").textContent = "Which overlays (" + (on === all.length ? "all" : on) + ")"; };
+  row.append(box, " " + name); $("#ovpick").appendChild(row);
+}
+$("#ovkind").onchange = () => { $("#ovname").placeholder = { street: "e.g. Vernon Road", suburb: "e.g. Musgrave", ward: "Ward number" }[$("#ovkind").value]; $("#ovname").value = ""; $("#ovmatches").textContent = ""; $("#overr").textContent = ""; };
+$("#ovform").onsubmit = async e => {
+  e.preventDefault();
+  const kind = $("#ovkind").value, out = $("#ovmatches"); out.textContent = ""; $("#overr").textContent = ""; $("#ovfind").disabled = true;
+  try {
+    const found = await findAreas(kind, $("#ovname").value);
+    if (!found.length) throw new Error("Nothing by that name was found.");
+    for (const area of found) {
+      const d = make("div", "person"); d.appendChild(make("strong", "", area.name));
+      d.appendChild(btn("Fetch", "primary", () => {
+        const keys = [...$("#ovpick").querySelectorAll("input:checked")].map(x => x.value);
+        if (fetching) return toast("Wait for the current fetch, or stop it.");
+        if (!keys.length) return toast("Tick at least one overlay.");
+        out.textContent = ""; $("#overr").textContent = ""; fetchArea(area, kind, keys);
+      }));
+      out.appendChild(d);
+    }
+  } catch (x) { $("#overr").textContent = x.message; }
+  $("#ovfind").disabled = false;
+};
+
 /* ---------- Street Admin ---------- */
 function admin() {
   const a = S.admin; $("#admintab").hidden = !a; if (!a) return;
   const open = a.reports.filter(r => r.state === "open").length;
   $("#admintab").textContent = "Street Admin" + (open ? " (" + open + ")" : "");
+  $("#ovcard").hidden = !S.me.master; savedList(); savedNote();
   const rb = $("#reports"); rb.textContent = a.reports.length ? "" : "No reports.";
   const KIND = { data: "Wrong details", suspicious: "Suspicious information", abuse: "Abuse of power" };
   for (const r of [...a.reports].reverse()) {
@@ -1070,6 +1407,7 @@ function apply(next, refit) {
   b.textContent = m.mustChange ? "You signed in with a temporary password. Change it in Settings." : blocked ? "Your account is blocked. You can report abuse to the master administrator" + (S.contact ? " (" + S.contact + ")" : "") + " or delete your account." : m.status === "verified" ? (m.pid && !m.since && !m.master ? "You are verified. Add the date you moved in to see your neighbours." : "") : !m.pid ? "Start by filling in My details. A neighbour then verifies you." : "Waiting for a nearby neighbour or the Street Admin to verify you.";
   $("#banner").hidden = !b.textContent || !m.agreed; $("#appeal").hidden = !blocked;
   $("#godetails").hidden = blocked || !(!m.pid || m.status === "verified" && !m.since && !m.master);
+  if (S.me.agreed && !keptAsked) { keptAsked = true; loadKept(); }
   admin(); mine(); list(); extras(); demo(); alertsView(); houseView(); offerBanner(); $("#sosbtn").hidden = !S.me.agreed; $("#anum").value = S.me.armed || ""; $("#anum").oninput();
   if (needsHome()) { $("#banner").hidden = true; $("#hkind").value ||= S.me.kind; $("#hunit").value ||= S.me.unit || ""; $("#htenure").value ||= S.me.tenure; if (S.me.tenure === "owner") $("#huse").value ||= S.me.use || "live"; useFields("h"); $("#hsince").value ||= S.me.since; $("#hphone").value ||= S.me.phone; if (S.me.pid && !homeAddress.pid) homeAddress.set(S.me.pid, addressName(S.me.pid)); $("#hsince").max = new Date().toLocaleDateString("en-CA"); }
   show(tab); if (S.map) draw(refit);
@@ -1141,8 +1479,8 @@ addEventListener("jz-theme", () => { if (ready) setTimeout(() => api("PUT", "api
   if (!token()) return toGate();
   try {
     const first = await api("GET", "api/state"), prefs = first.me.prefs || {};
-    mapMode = BASES[prefs.map] ? prefs.map : "council";
-    hidden = new Set((prefs.hide || []).filter(k => LAYERS[k])); applyLayers(); shown = new Set((prefs.over || []).filter(k => k === "measure" || OVERLAYS[k]));
+    mapMode = "council";   // every open starts on the eThekwini map; satellite is for while the app is open
+    hidden = new Set((prefs.hide || []).filter(k => LAYERS[k] && !ALWAYS_ON.includes(k))); applyLayers(); shown = new Set((prefs.over || []).filter(k => k === "measure" || OVERLAYS[k]));
     if (window.JZBar) JZBar.setUser({ name: first.me.name });
     if (prefs.theme && window.JZTheme) JZTheme.set(prefs.theme, true);
     store("nw.known", "1");
