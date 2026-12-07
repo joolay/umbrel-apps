@@ -59,6 +59,11 @@ table.pay tr.tap{cursor:pointer}
 .set label,dialog label{display:grid;gap:4px;font-size:.85rem;color:var(--muted);margin:10px 0}
 .set input:not([type=checkbox]),.set select,dialog input:not([type=checkbox]),dialog select,dialog textarea{width:100%}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.two>*{min-width:0}
+/* iOS Safari gives date and month fields a fixed width of their own, so they spill out of narrow columns: make them fill the column like the other fields */
+input[type=date],input[type=month]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;min-height:44px;text-align:left}
+input[type=date]::-webkit-date-and-time-value,input[type=month]::-webkit-date-and-time-value{text-align:left}
+input[type=date]::-webkit-datetime-edit,input[type=month]::-webkit-datetime-edit{padding:0}
 .chk{display:flex!important;flex-direction:row!important;align-items:center;justify-content:flex-start;gap:10px;color:var(--text)!important;text-align:left}
 .chk input{width:auto!important;flex:none;margin:0}
 .days{display:flex;gap:6px;flex-wrap:wrap}.days label{display:flex;align-items:center;gap:4px;margin:0;color:var(--text)}

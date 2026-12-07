@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-payroll
 category: finance
 name: Payroll & Leave
-version: "1.1.0"
+version: "1.1.1"
 tagline: Payslips and leave for Berea Dental Studio
 description: >-
   Monthly payroll for the practice with PAYE, UIF and SDL worked out from the SARS tables, payslips staff can open themselves, and the EMP201 total for each month.
@@ -19,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "New: optional switch in Settings > Leave rules for unused annual leave to lapse a set number of months (6 by default) after its leave year ends, with a warning 60 days before. Off by default, and it never removes days from leave years that ended before it was switched on."
+releaseNotes: "Fixed: on iPhone and iPad the date fields (start date, last day, date of birth) spilled over the next field. Before: optional lapse of unused annual leave."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-payroll/icon.svg
