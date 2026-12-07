@@ -38,6 +38,18 @@ group("public holidays and working days", () => {
   assert.strictEqual(L.workDaysBetween("2026-12-21", "2027-01-01", [1, 2, 3, 4, 5]), 8);   // 25 (Fri), 26 (Sat), 1 Jan are holidays
   assert.strictEqual(L.workDaysBetween("2026-12-19", "2026-12-20", [1, 2, 3, 4, 5]), 0);
 });
+group("unused annual leave lapsing (optional)", () => {
+  const pol = { ...L.defaultPolicy(), lapse: true, lapseMonths: 6, lapseSince: "2024-01-01" }, st = { start: "2024-03-01", workDays: [1, 2, 3, 4, 5] };
+  let a = L.balances(st, [], pol, "2026-12-07").annual;
+  assert.strictEqual(a.lapsed, 30); assert.strictEqual(a.left, 11.25); assert.strictEqual(a.lapsing.on, "2027-08-31");   // two full years lapsed, this year's 11.25 left
+  a = L.balances(st, [{ type: "annual", status: "approved", from: "2025-06-02", to: "2025-06-13", days: 10 }], pol, "2026-12-07").annual;
+  assert.strictEqual(a.lapsed, 20);   // leave taken in time comes off the oldest year first
+  a = L.balances(st, [], { ...pol, lapseSince: "2026-12-01" }, "2026-12-07").annual;
+  assert.strictEqual(a.lapsed, 0); assert.strictEqual(a.left, 41.25);   // switched on today: older years never lapse
+  a = L.balances(st, [], { ...pol, lapse: false }, "2026-12-07").annual;
+  assert.strictEqual(a.left, 41.25); assert.strictEqual(a.lapsed, undefined);   // off by default: everything carries over
+  assert.ok(L.policyWarnings(L.cleanPolicy({ ...pol, lapseMonths: 3 })).some(w => /6 months/.test(w)));
+});
 group("BCEA policy warnings", () => {
   assert.deepStrictEqual(L.policyWarnings(L.defaultPolicy()), []);
   const w = L.policyWarnings(L.cleanPolicy({ annual: 10, sick: 30, family: 2, maternityMonths: 4, parental: 10 }));
