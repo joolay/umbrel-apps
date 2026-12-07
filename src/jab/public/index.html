@@ -94,16 +94,16 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--text);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:.9rem;z-index:60;max-width:90vw}
 .toast.err{background:var(--danger);color:#fff}
 /* Admin panel (Settings) */
-.adm{padding:14px;margin-bottom:12px}
-.adtabs{display:flex;gap:6px;margin:8px 0 12px;flex-wrap:wrap}.adtabs .btn{flex:1 1 0;text-align:center;min-width:90px}.adtabs .btn[aria-pressed="true"]{color:var(--accent-t);border-color:transparent;background:linear-gradient(145deg,var(--accent),var(--accent-2))}
-.ad-people{display:grid;gap:10px}.ad-person{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;padding:12px;margin:0}
-.ad-av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:var(--accent-t);background:linear-gradient(145deg,var(--accent),var(--accent-2));grid-row:span 2}.ad-person.off .ad-av{filter:grayscale(1);opacity:.6}
-.ad-who b{font-size:1rem}.ad-who .em{color:var(--muted);font-size:.85rem;word-break:break-all}.ad-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px}
-.ad-acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--glass-line)}
-.ad-person .btn,.ad-top .btn{min-height:36px;padding:6px 12px;font-size:.85rem}.ad-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-.chip.adm-r{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}.chip.off{color:var(--danger)}
-.ad-roles{display:grid;gap:6px;margin:8px 0;padding:0;list-style:none}.ad-roles li{padding:8px 12px;border:1px solid var(--glass-line);border-radius:12px;background:var(--glass-strong);font-size:.9rem}.ad-roles b{color:var(--text)}
-.ad-pw{display:flex;gap:8px}.ad-pw input{flex:1;min-width:0}
+.pp-panel{padding:14px;margin-bottom:12px}
+.pptabs{display:flex;gap:6px;margin:8px 0 12px;flex-wrap:wrap}.pptabs .btn{flex:1 1 0;text-align:center;min-width:90px}.pptabs .btn[aria-pressed="true"]{color:var(--accent-t);border-color:transparent;background:linear-gradient(145deg,var(--accent),var(--accent-2))}
+.pp-people{display:grid;gap:10px}.pp-person{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;padding:12px;margin:0}
+.pp-av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:var(--accent-t);background:linear-gradient(145deg,var(--accent),var(--accent-2));grid-row:span 2}.pp-person.off .pp-av{filter:grayscale(1);opacity:.6}
+.pp-who b{font-size:1rem}.pp-who .em{color:var(--muted);font-size:.85rem;word-break:break-all}.pp-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px}
+.pp-acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--glass-line)}
+.pp-person .btn,.pp-top .btn{min-height:36px;padding:6px 12px;font-size:.85rem}.pp-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.chip.role-adm{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}.chip.off{color:var(--danger)}
+.pp-roles{display:grid;gap:6px;margin:8px 0;padding:0;list-style:none}.pp-roles li{padding:8px 12px;border:1px solid var(--glass-line);border-radius:12px;background:var(--glass-strong);font-size:.9rem}.pp-roles b{color:var(--text)}
+.pp-pw{display:flex;gap:8px}.pp-pw input{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -243,28 +243,28 @@ dialog input[type=text],dialog input[type=url],dialog input[type=password],dialo
   function adApply(d, msg) { S.ad.d = d; render(); if (msg) toast(msg); }
   function person(u) {
     var init = esc((u.name || u.email || "?").trim().charAt(0).toUpperCase()), me = S.me && S.me.id === u.id;
-    return '<div class="card ad-person' + (u.disabled ? " off" : "") + '"><div class="ad-av" aria-hidden="true">' + init + '</div><div class="ad-who"><b>' + esc(u.name || u.email) + (me ? " (you)" : "") + '</b><div class="em">' + esc(u.email) + '</div>' +
-      '<div class="ad-meta"><span class="chip ' + (u.role === "admin" ? "adm-r" : "") + '">' + ROLE[u.role] + "</span>" + (u.disabled ? '<span class="chip off">Switched off</span>' : "") + (u.quick ? '<span class="chip" title="Signs in with a PIN or pattern">PIN or pattern</span>' : "") + '<span class="hint" style="margin:0">Last used ' + when(u.lastActive) + "</span></div></div>" +
-      '<div class="ad-acts"><button type="button" class="btn" data-act="adedit" data-id="' + u.id + '">Edit</button><button type="button" class="btn" data-act="adpw" data-id="' + u.id + '">New password</button><button type="button" class="btn" data-act="adout" data-id="' + u.id + '">Sign out everywhere</button>' + (me ? "" : '<button type="button" class="btn danger" data-act="addel" data-id="' + u.id + '">Remove</button>') + "</div></div>";
+    return '<div class="card pp-person' + (u.disabled ? " off" : "") + '"><div class="pp-av" aria-hidden="true">' + init + '</div><div class="pp-who"><b>' + esc(u.name || u.email) + (me ? " (you)" : "") + '</b><div class="em">' + esc(u.email) + '</div>' +
+      '<div class="pp-meta"><span class="chip ' + (u.role === "admin" ? "role-adm" : "") + '">' + ROLE[u.role] + "</span>" + (u.disabled ? '<span class="chip off">Switched off</span>' : "") + (u.quick ? '<span class="chip" title="Signs in with a PIN or pattern">PIN or pattern</span>' : "") + '<span class="hint" style="margin:0">Last used ' + when(u.lastActive) + "</span></div></div>" +
+      '<div class="pp-acts"><button type="button" class="btn" data-act="adedit" data-id="' + u.id + '">Edit</button><button type="button" class="btn" data-act="adpw" data-id="' + u.id + '">New password</button><button type="button" class="btn" data-act="adout" data-id="' + u.id + '">Sign out everywhere</button>' + (me ? "" : '<button type="button" class="btn danger" data-act="addel" data-id="' + u.id + '">Remove</button>') + "</div></div>";
   }
   function adminPanel() {
-    var d = S.ad.d, h = '<div class="card adm"><h2>Admin</h2><p class="hint">People, roles and the practice name for JoolzApp Biz. Only admins see this. It is separate from your JoolzApp accounts.</p>';
+    var d = S.ad.d, h = '<div class="card pp-panel"><h2>Admin</h2><p class="hint">People, roles and the practice name for JoolzApp Biz. Only admins see this. It is separate from your JoolzApp accounts.</p>';
     if (S.ad.err) h += '<p class="hint">' + esc(S.ad.err) + "</p>";
     else if (!d) { loadAdmin(); h += '<p class="hint">Loading…</p>'; }
     else {
-      h += '<div class="adtabs" role="tablist">' + [["people", "People"], ["practice", "Practice"], ["roles", "Roles"]].map(function (x) { return '<button type="button" class="btn" role="tab" data-act="adtab" data-t="' + x[0] + '" aria-pressed="' + (S.ad.tab === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div>";
+      h += '<div class="pptabs" role="tablist">' + [["people", "People"], ["practice", "Practice"], ["roles", "Roles"]].map(function (x) { return '<button type="button" class="btn" role="tab" data-act="adtab" data-t="' + x[0] + '" aria-pressed="' + (S.ad.tab === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div>";
       if (S.ad.tab === "people") {
         var n = {}; d.users.forEach(function (u) { n[u.role] = (n[u.role] || 0) + 1; });
-        h += '<div class="ad-top"><span class="row">' + d.roles.filter(function (r) { return n[r]; }).map(function (r) { return '<span class="chip">' + n[r] + " " + ROLE[r] + "</span>"; }).join("") + '</span><button type="button" class="btn primary" data-act="adadd">+ Add person</button></div><div class="ad-people">' + d.users.map(person).join("") + "</div>";
+        h += '<div class="pp-top"><span class="row">' + d.roles.filter(function (r) { return n[r]; }).map(function (r) { return '<span class="chip">' + n[r] + " " + ROLE[r] + "</span>"; }).join("") + '</span><button type="button" class="btn primary" data-act="adadd">+ Add person</button></div><div class="pp-people">' + d.users.map(person).join("") + "</div>";
       } else if (S.ad.tab === "practice") {
         h += '<p class="hint">Shown at the top of the JoolzApp Biz home screen.</p><label>Name<input type="text" id="p-name" maxlength="60" value="' + esc(d.practice.name) + '"></label><label>Tagline<input type="text" id="p-tag" maxlength="120" value="' + esc(d.practice.tagline || "") + '"></label><div class="row"><button type="button" class="btn primary" data-act="adpsave">Save</button></div>' +
           '<p class="hint" style="margin-top:12px">JoolzApp Biz ' + esc(d.version) + ". " + d.users.length + (d.users.length === 1 ? " person" : " people") + ", " + d.appCount + " app" + (d.appCount === 1 ? "" : "s") + " on the home screen. Sign-ins last until 90 days after the last use.</p>";
-      } else h += '<ul class="ad-roles">' + d.roles.map(function (r) { return "<li><b>" + ROLE[r] + ":</b> " + esc(ROLE_HELP[r]) + "</li>"; }).join("") + '</ul><p class="hint">What each role may do inside BDS Database is set in BDS Database under Settings, Access.</p>';
+      } else h += '<ul class="pp-roles">' + d.roles.map(function (r) { return "<li><b>" + ROLE[r] + ":</b> " + esc(ROLE_HELP[r]) + "</li>"; }).join("") + '</ul><p class="hint">What each role may do inside BDS Database is set in BDS Database under Settings, Access.</p>';
     }
     return h + "</div>";
   }
   var adRole = function (cur) { return S.ad.d.roles.map(function (r) { return '<option value="' + r + '"' + (r === cur ? " selected" : "") + ">" + ROLE[r] + "</option>"; }).join(""); };
-  var adPw = function (id) { return '<label>Password (at least 8 characters)<div class="ad-pw"><input type="text" name="password" id="' + id + '" minlength="8" autocomplete="off" autocapitalize="none" required><button type="button" class="btn" data-gen="' + id + '">Make one</button></div></label>'; };
+  var adPw = function (id) { return '<label>Password (at least 8 characters)<div class="pp-pw"><input type="text" name="password" id="' + id + '" minlength="8" autocomplete="off" autocapitalize="none" required><button type="button" class="btn" data-gen="' + id + '">Make one</button></div></label>'; };
   function adWire(d) { [].forEach.call(d.querySelectorAll("[data-gen]"), function (b) { b.onclick = function () { d.querySelector("#" + b.dataset.gen).value = genPassword(); }; }); var s = d.querySelector("select[name=role]"), p = d.querySelector(".rh"); if (s && p) { var f = function () { p.textContent = ROLE_HELP[s.value]; }; s.onchange = f; f(); } }
   function adDo(promise, msg) { promise.then(function (j) { $("#dlg").close(); adApply(j, msg); }).catch(function (e) { toast(e.message, true); }); return false; }
   function adAdd() {
