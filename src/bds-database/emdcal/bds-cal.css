@@ -423,3 +423,30 @@ html #slide-out .fixed-bottom{position:static!important;margin-top:10px!importan
 html #slide-out .fixed-bottom>[class*=col]{width:100%!important}
 html #slide-out .fixed-bottom{display:flex!important;justify-content:center}
 html #slide-out .fixed-bottom *{text-align:center!important;color:inherit!important;font-size:inherit!important}
+/* ---------- Tablet (touch screen, not a phone): owner, 07/12/2026 ----------
+   1. Only the Present quick button stays on the cells; Cancelled and Not kept are set from the appointment's own window.
+   2. Week view: the page is shrunk to fit eMD's grid (about 0.75 on an iPad), which left 7px bubbles and 13px icons. Sizes here are given in real
+      screen pixels (divided by --bdsz) so text and icons are readable and easy to tap. */
+@media (hover:none) and (pointer:coarse) and (min-width:701px) and (min-height:521px){
+html body .cal-week-view .cal-event .bds-q-cancelled,html body .cal-week-view .cal-event .bds-q-notkept,html body .cal-day-view .cal-event .bds-q-cancelled,html body .cal-day-view .cal-event .bds-q-notkept{display:none!important}
+/* the text starts clear of the status icons and bubble on the top border (they reach about 11px into the cell) */
+html body .cal-week-view .cal-event{padding:calc(17px / var(--bdsz,1)) calc(6px / var(--bdsz,1)) calc(6px / var(--bdsz,1))!important}
+html body .cal-week-view .cal-event,html body .cal-week-view .cal-event mwl-calendar-event-title,html body .cal-week-view .cal-event mwl-calendar-event-title *{font-size:calc(13px / var(--bdsz,1))!important;line-height:1.25!important}
+html body .cal-week-view .cal-event mwl-calendar-event-title .bds-phone,html body .cal-week-view .cal-event mwl-calendar-event-title .bds-phone *,html body .cal-week-view .cal-event .bds-phone,html body .cal-week-view .cal-event .bds-phone *{font-size:calc(11.5px / var(--bdsz,1))!important;line-height:1.25!important;opacity:1}
+html body .cal-week-view .cal-event .bds-note,html body .cal-week-view .cal-event mwl-calendar-event-title .bds-note{font-size:calc(12px / var(--bdsz,1))!important;line-height:1.25!important;opacity:.9}
+html body .cal-week-view .cal-event .bds-ma,html body .cal-week-view .cal-event mwl-calendar-event-title .bds-ma{font-size:calc(11px / var(--bdsz,1))!important;line-height:1.25!important}
+html body .cal-week-view .cal-day-headers .cal-header,html body .cal-week-view .cal-day-headers .cal-header b{font-size:calc(15px / var(--bdsz,1))!important}
+html body .cal-week-view .cal-day-headers .cal-header span{font-size:calc(13px / var(--bdsz,1))!important}
+html body .cal-week-view .cal-time-label-column,html body .cal-week-view .cal-time-label-column .cal-time{font-size:calc(13px / var(--bdsz,1))!important;font-weight:600}
+/* status icons, the New / Recent / -6m ... bubble and the Present button: bigger and clearer, still on the cell's border */
+html body .cal-week-view .cal-event mwl-calendar-event-actions{top:calc(-12px / var(--bdsz,1));right:calc(7px / var(--bdsz,1))}
+html body .cal-week-view .cal-event .cal-event-actions{gap:calc(4px / var(--bdsz,1))}
+html body .cal-week-view .cal-event .cal-event-action{width:calc(23px / var(--bdsz,1));height:calc(23px / var(--bdsz,1));border-width:calc(2px / var(--bdsz,1));box-shadow:0 2px 6px rgba(31,42,68,.35)}
+html body .cal-week-view .cal-event img.icons{width:calc(15px / var(--bdsz,1));height:calc(15px / var(--bdsz,1))}
+html body .cal-week-view .cal-event .bds-new{top:calc(-12px / var(--bdsz,1));height:calc(22px / var(--bdsz,1));padding:0 calc(7px / var(--bdsz,1));border-radius:calc(11px / var(--bdsz,1));border-width:calc(1.5px / var(--bdsz,1));font-size:calc(11.5px / var(--bdsz,1));box-shadow:0 2px 6px rgba(31,42,68,.35)}
+html body .cal-week-view .cal-event .bds-qa{right:calc(7px / var(--bdsz,1));bottom:calc(-14px / var(--bdsz,1));gap:calc(6px / var(--bdsz,1))}
+html body .cal-week-view .cal-event .bds-q{width:calc(30px / var(--bdsz,1));height:calc(30px / var(--bdsz,1));border-width:calc(1.5px / var(--bdsz,1));box-shadow:0 2px 6px rgba(31,42,68,.3)}
+html body .cal-week-view .cal-event .bds-q svg{width:calc(19px / var(--bdsz,1));height:calc(19px / var(--bdsz,1))}
+html body .cal-day-view .cal-event .bds-q{width:calc(32px / var(--bdsz,1));height:calc(32px / var(--bdsz,1))}
+html body .cal-day-view .cal-event .bds-q svg{width:calc(20px / var(--bdsz,1));height:calc(20px / var(--bdsz,1))}
+}
