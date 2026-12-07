@@ -283,7 +283,7 @@ dialog h2{margin:0 0 6px}
     if (r.status === "final") { open('<form method="dialog"><h2>' + esc(s.name) + "</h2>" + slipHtml(s, r.employer) + '<div class="dlg-b"><a class="btn" target="_blank" href="payslip.html?p=' + S.period + "&u=" + encodeURIComponent(id) + '">Print / PDF</a><button class="btn primary" value="cancel">Close</button></div></form>', function () {}); return; }
     var i = s.inputs, lines = function (xs) { return xs.map(function (x) { return lineRow(x); }).join(""); };
     open('<form method="dialog"><h2>' + esc(s.name) + " · " + esc(mlabel(S.period)) + "</h2>" + slipHtml(s, r.employer) +
-      '<h3 style="margin-top:14px">This month only</h3><div class="two"><label>Overtime hours (1.5x)<input type="number" step="0.25" min="0" name="ot15" value="' + (i.ot15 || "") + '"></label><label>Sunday / public holiday hours (2x)<input type="number" step="0.25" min="0" name="ot2" value="' + (i.ot2 || "") + '"></label></div>' +
+      '<h3 style="margin-top:14px">This month only</h3>' + (s.kind === "casual" ? '<div class="two"><label>' + (s.casual.unit === "day" ? "Days worked" : "Hours worked") + '<input type="number" step="' + (s.casual.unit === "day" ? "0.5" : "0.25") + '" min="0" name="' + (s.casual.unit === "day" ? "days" : "hours") + '" value="' + (s.casual.unit === "day" ? i.days || "" : i.hours || "") + '"></label><span class="hint" style="align-self:end">At ' + R(s.casual.rate) + (s.casual.unit === "day" ? " a day" : " an hour") + ". No UIF under 24 hours a month.</span></div>" : "") + '<div class="two"><label>Overtime hours (1.5x)<input type="number" step="0.25" min="0" name="ot15" value="' + (i.ot15 || "") + '"></label><label>Sunday / public holiday hours (2x)<input type="number" step="0.25" min="0" name="ot2" value="' + (i.ot2 || "") + '"></label></div>' +
       '<div class="two"><label>Bonus (once-off, taxed at the margin)<input type="number" step="0.01" min="0" name="bonus" value="' + (i.bonus || "") + '"></label><label>13th cheque<input type="number" step="0.01" min="0" name="thirteenth" value="' + (i.thirteenth || "") + '"></label></div>' +
       (s.loans && s.loans.length ? '<label>Loan repayments this month</label>' + s.loans.map(function (l) { var v = i.loans && i.loans[l.id] != null ? i.loans[l.id] : ""; return '<label>' + esc(l.note || "Loan") + ' <small>(usual ' + R((loanById(l.id) || {}).instalment) + ', 0 skips this month)</small><input type="number" step="0.01" min="0" data-loan="' + l.id + '" placeholder="' + esc((loanById(l.id) || {}).instalment) + '" value="' + v + '"></label>'; }).join("") : "") +
       '<div class="two"><label>Paid by this month<select name="pmethod"><option value="">Usual (' + esc(PAYN[(staffById(id) || {}).payMethod || "eft"]) + ')</option><option value="eft">EFT</option><option value="cash">Cash</option><option value="both">EFT and cash</option></select></label><label>Cash part (if both)<input type="number" step="0.01" min="0" name="pcash" value="' + (i.pay ? i.pay.cash || "" : "") + '"></label></div>' +
@@ -291,7 +291,7 @@ dialog h2{margin:0 0 6px}
       btns("Save and recalculate") + "</form>", function (f) {
       var ex = [].map.call(f.querySelectorAll(".ln"), function (n) { return { name: n.querySelector("[data-n]").value, amount: n.querySelector("[data-a]").value, kind: n.querySelector("[data-k]").value }; }).filter(function (x) { return x.name; });
       var loans = {}; [].forEach.call(f.querySelectorAll("[data-loan]"), function (n) { if (n.value !== "") loans[n.dataset.loan] = n.value; });
-      return api("api/payroll/" + S.period + "/inputs/" + encodeURIComponent(id), "PUT", { ot15: f.ot15.value, ot2: f.ot2.value, bonus: f.bonus.value, thirteenth: f.thirteenth.value, extras: ex, loans: loans, pay: f.pmethod.value ? { method: f.pmethod.value, cash: f.pcash.value } : null }).then(function (x) { S.run = x; render(); toast("Recalculated."); });
+      return api("api/payroll/" + S.period + "/inputs/" + encodeURIComponent(id), "PUT", { hours: f.hours ? f.hours.value : 0, days: f.days ? f.days.value : 0, ot15: f.ot15.value, ot2: f.ot2.value, bonus: f.bonus.value, thirteenth: f.thirteenth.value, extras: ex, loans: loans, pay: f.pmethod.value ? { method: f.pmethod.value, cash: f.pcash.value } : null }).then(function (x) { S.run = x; render(); toast("Recalculated."); });
     });
     if (i.pay) $("#dlg form").pmethod.value = i.pay.method;
   }
@@ -365,8 +365,9 @@ dialog h2{margin:0 0 6px}
   /* ---------- staff ---------- */
   function staffView() {
     var d = D();
-    return '<p class="hint">Everyone in JoolzApp Biz is listed here; add people there (Settings, Admin, People). Switch on “Include in payroll” for staff you pay.</p><div class="list">' + d.staff.map(function (s) {
-      return '<button class="card item" style="text-align:left;font:inherit;color:inherit;width:100%" data-staff="' + esc(s.id) + '"><span class="dot' + (s.include ? "" : " t-unpaid") + '"></span><div class="who"><b>' + esc(s.name) + "</b><span>" + esc(s.jobTitle || s.role) + (s.include ? " · " + R(s.salary) + " a month" : " · not on the payroll") + "</span></div></button>";
+    return '<p class="hint">Everyone in JoolzApp Biz is listed here; add people there (Settings, Admin, People). Switch on “Include in payroll” for staff you pay. A casual worker who does not need to sign in can be added here.</p><div class="acts"><button class="btn" data-act="addCasual">+ Add a casual worker</button></div><div class="list">' + d.staff.map(function (s) {
+      var pay = s.kind === "casual" ? "casual · " + R(s.rate) + (s.rateUnit === "day" ? " a day" : " an hour") : R(s.salary) + " a month";
+      return '<button class="card item" style="text-align:left;font:inherit;color:inherit;width:100%" data-staff="' + esc(s.id) + '"><span class="dot' + (s.include ? "" : " t-unpaid") + '"></span><div class="who"><b>' + esc(s.name) + "</b><span>" + esc(s.jobTitle || (s.noLogin ? "no login" : s.role)) + (s.include ? " · " + pay : " · not on the payroll") + "</span></div></button>";
     }).join("") + "</div>";
   }
   var WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -380,7 +381,10 @@ dialog h2{margin:0 0 6px}
       '<label>Start date<input type="date" name="start" value="' + v("start") + '"></label><label>Last day (if leaving)<input type="date" name="end" value="' + v("end") + '"></label>' +
       '<label>Date of birth<input type="date" name="dob" value="' + v("dob") + '"></label><label>Income tax number<input type="text" name="taxNumber" inputmode="numeric" maxlength="12" value="' + v("taxNumber") + '"></label></div>' +
       '<label>ID number<input type="text" name="idNumber" inputmode="numeric" maxlength="20" value="' + v("idNumber") + '"></label>' +
-      '<label>Work days</label><div class="days">' + days + '</div><div class="two"><label>Hours a week<input type="number" name="hoursPerWeek" min="1" max="60" value="' + v("hoursPerWeek") + '"></label><label>Monthly salary (R)<input type="number" step="0.01" min="0" name="salary" value="' + v("salary") + '"></label></div>' +
+      (s.noLogin ? '<label>Name<input type="text" name="cname" maxlength="60" value="' + v("name") + '"></label>' : "") +
+      '<label>Employed as<select name="kind"><option value="permanent">Permanent (monthly salary)</option><option value="casual">Casual (paid for hours or days worked)</option></select></label>' +
+      '<div class="two" data-kind="casual"><label>Rate (R)<input type="number" step="0.01" min="0" name="rate" value="' + v("rate") + '"></label><label>Per<select name="rateUnit"><option value="hour">Hour</option><option value="day">Day</option></select></label><label>Hours in a day<input type="number" min="1" max="24" name="hoursPerDay" value="' + v("hoursPerDay") + '"></label></div>' +
+      '<div data-kind="permanent"><label>Work days</label><div class="days">' + days + '</div><div class="two"><label>Hours a week<input type="number" name="hoursPerWeek" min="1" max="60" value="' + v("hoursPerWeek") + '"></label><label>Monthly salary (R)<input type="number" step="0.01" min="0" name="salary" value="' + v("salary") + '"></label></div></div>' +
       '<h3 style="margin-top:12px">Medical aid and pension</h3><div class="two"><label>Medical aid: employee pays (R)<input type="number" step="0.01" min="0" name="medicalEmployee" value="' + v("medicalEmployee") + '"></label><label>Medical aid: practice pays (R)<input type="number" step="0.01" min="0" name="medicalEmployer" value="' + v("medicalEmployer") + '"></label>' +
       '<label>People on the medical aid<input type="number" min="0" max="20" name="medicalMembers" value="' + v("medicalMembers") + '"></label><span></span>' +
       '<label>Pension: employee pays (R)<input type="number" step="0.01" min="0" name="pensionEmployee" value="' + v("pensionEmployee") + '"></label><label>Pension: practice pays (R)<input type="number" step="0.01" min="0" name="pensionEmployer" value="' + v("pensionEmployer") + '"></label></div>' +
@@ -393,10 +397,14 @@ dialog h2{margin:0 0 6px}
       var o = { include: f.include.checked, workDays: [].filter.call(f.querySelectorAll("[name=wd]"), function (c) { return c.checked; }).map(function (c) { return +c.value; }),
         allowances: ln.filter(function (x) { return x.kind === "earning"; }), deductions: ln.filter(function (x) { return x.kind === "deduction"; }),
         opening: { asOf: f.opAsOf.value, annual: f.opAnnual.value, sickUsed: f.opSick.value, familyUsed: f.opFam.value } };
-      ["payMethod", "cashPart", "jobTitle", "employeeNo", "start", "end", "dob", "taxNumber", "idNumber", "hoursPerWeek", "salary", "medicalEmployee", "medicalEmployer", "medicalMembers", "pensionEmployee", "pensionEmployer"].forEach(function (k) { o[k] = f[k].value; });
+      if (f.cname && f.cname.value && f.cname.value !== s.name) api("api/casual/" + id, "POST", { name: f.cname.value }).catch(fail);
+      ["kind", "rate", "rateUnit", "hoursPerDay", "payMethod", "cashPart", "jobTitle", "employeeNo", "start", "end", "dob", "taxNumber", "idNumber", "hoursPerWeek", "salary", "medicalEmployee", "medicalEmployer", "medicalMembers", "pensionEmployee", "pensionEmployer"].forEach(function (k) { o[k] = f[k].value; });
       return api("api/staff/" + encodeURIComponent(id), "PUT", o).then(function (r) { S.d = r.state; render(); toast("Saved."); });
     });
-    $("#dlg form").payMethod.value = s.payMethod || "eft";
+    var sf = $("#dlg form"); sf.payMethod.value = s.payMethod || "eft"; sf.kind.value = s.kind || "permanent"; sf.rateUnit.value = s.rateUnit || "hour";
+    var showKind = function () { [].forEach.call(sf.querySelectorAll("[data-kind]"), function (n) { n.hidden = n.dataset.kind !== sf.kind.value; }); };
+    sf.kind.addEventListener("change", showKind); showKind();
+    if (s.noLogin) sf.querySelector(".dlg-b").insertAdjacentHTML("afterbegin", '<button type="button" class="btn danger" data-act="removeCasual" data-id="' + esc(id) + '">Remove</button>');
   }
 
   /* ---------- settings ---------- */
@@ -455,6 +463,10 @@ dialog h2{margin:0 0 6px}
     if (act === "finalise") { if (confirm("Finalise " + mlabel(S.period) + "? Staff will see their payslips, and the month is locked.")) api("api/payroll/" + S.period + "/finalise", "POST", {}).then(function (r) { S.run = r; render(); refresh(); toast("Finalised."); }).catch(fail); return; }
     if (act === "reopen") { if (confirm("Reopen " + mlabel(S.period) + "? Staff stop seeing these payslips until you finalise again.")) api("api/payroll/" + S.period + "/reopen", "POST", {}).then(function (r) { S.run = r; render(); refresh(); }).catch(fail); return; }
     if (act === "thirteenth") return thirteenthDialog();
+    if (act === "addCasual") return open('<form method="dialog"><h2>Add a casual worker</h2><p class="hint">For someone paid for the hours or days they work, who does not sign in to the app. They are still on the payroll: PAYE if they earn enough, and UIF once they work 24 hours or more in a month.</p><label>Name<input type="text" name="name" maxlength="60" required></label><div class="two"><label>Rate (R)<input type="number" step="0.01" min="0" name="rate" required></label><label>Per<select name="rateUnit"><option value="day">Day</option><option value="hour">Hour</option></select></label></div><label>Paid by<select name="payMethod"><option value="cash">Cash</option><option value="eft">EFT</option></select></label>' + btns("Add") + "</form>", function (f) {
+      return api("api/casual", "POST", { name: f.name.value, rate: f.rate.value, rateUnit: f.rateUnit.value, payMethod: f.payMethod.value }).then(function (r) { S.d = r.state; render(); toast("Added. Open them to add an ID and tax number."); });
+    });
+    if (act === "removeCasual") { if (confirm("Remove this casual worker? Their finalised payslips are kept.")) api("api/casual/" + id, "POST", { remove: true }).then(function (r) { S.d = r.state; $("#dlg").close(); render(); toast("Removed."); }).catch(fail); return; }
     if (act === "goPeriod") { S.view = "payroll"; S.period = id; loadRun(); window.scrollTo(0, 0); return; }
     if (act === "sarsUndo") return api("api/payroll/" + S.period + "/sars", "POST", { undo: true }).then(function (x) { S.run = x; refresh(); }).catch(fail);
     if (act === "sarsPaid") {

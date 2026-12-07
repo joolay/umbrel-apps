@@ -19,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "First version: payroll with SARS 2026/27 PAYE, UIF and SDL, payslips, staff loans repaid from pay, a 13th cheque calculator, EFT, cash or both per payslip, a Pay SARS card (UIF split, references, SARS-PAYE, PRN) with due-date reminders, and BCEA leave with requests, approvals and the practice closing when the dentist is away."
+releaseNotes: "First version: payroll with SARS 2026/27 PAYE, UIF and SDL, payslips, casual workers paid by the hour or day (no login needed), staff loans repaid from pay, a 13th cheque calculator, EFT, cash or both per payslip, a Pay SARS card (UIF split, references, SARS-PAYE, PRN) with due-date reminders, and BCEA leave with requests, approvals and the practice closing when the dentist is away."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-payroll/icon.svg

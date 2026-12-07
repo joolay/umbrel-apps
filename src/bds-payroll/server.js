@@ -167,6 +167,9 @@ const server = http.createServer(async (req, res) => {
         mm = /^\/api\/staff\/([\w-]{1,40})$/.exec(p);
         if (mm && m === "PUT") { need(); store.setStaff(mm[1], await json(req)); return send(res, 200, { state: state(user) }); }
         if (p === "/api/settings" && m === "PUT") { need(); const s = store.setSettings(await json(req)); return send(res, 200, { warnings: s.warnings, state: state(user) }); }
+        if (p === "/api/casual" && m === "POST") { need(); const c = store.addCasual(await json(req)); return send(res, 201, { id: c.id, state: state(user) }); }
+        mm = /^\/api\/casual\/(x[a-f0-9]{16})$/.exec(p);
+        if (mm && m === "POST") { need(); store.renameOrRemoveCasual(mm[1], await json(req)); return send(res, 200, { state: state(user) }); }
         if (p === "/api/loans" && m === "POST") { need(); store.addLoan(user, await json(req)); return send(res, 201, { state: state(user) }); }
         mm = /^\/api\/loans\/([a-f0-9]{16})$/.exec(p);
         if (mm && m === "POST") { need(); store.loanAction(user, mm[1], await json(req)); return send(res, 200, { state: state(user) }); }

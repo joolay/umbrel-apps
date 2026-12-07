@@ -27,22 +27,25 @@ function cleanStaff(o, cur) {
     salary: pick("salary", v => money(v)), allowances: pick("allowances", v => cleanLines(v)),
     pensionEmployee: pick("pensionEmployee", v => money(v)), pensionEmployer: pick("pensionEmployer", v => money(v)),
     medicalEmployee: pick("medicalEmployee", v => money(v)), medicalEmployer: pick("medicalEmployer", v => money(v)), medicalMembers: pick("medicalMembers", v => Math.min(20, Math.max(0, Math.floor(+v || 0)))),
+    kind: pick("kind", v => (v === "casual" ? "casual" : "permanent")), rate: pick("rate", v => money(v, 1e5)), rateUnit: pick("rateUnit", v => (v === "day" ? "day" : "hour")), hoursPerDay: pick("hoursPerDay", v => Math.min(24, Math.max(1, +v || 8))),
     payMethod: pick("payMethod", v => (PAY.includes(v) ? v : "eft")), cashPart: pick("cashPart", v => money(v)),
     deductions: pick("deductions", v => cleanLines(v).map(({ name, amount }) => ({ name, amount }))),
     opening: pick("opening", v => v && typeof v === "object" ? { asOf: date(v.asOf), annual: T.r2(Math.max(-60, Math.min(200, +v.annual || 0))), sickUsed: Math.max(0, +v.sickUsed || 0), familyUsed: Math.max(0, +v.familyUsed || 0) } : { asOf: "", annual: 0, sickUsed: 0, familyUsed: 0 })
   };
 }
 const blankStaff = role => ({ include: role !== "admin", employeeNo: "", jobTitle: "", idNumber: "", taxNumber: "", dob: "", start: "", end: "", workDays: [1, 2, 3, 4, 5], hoursPerWeek: 45,
-  salary: 0, allowances: [], pensionEmployee: 0, pensionEmployer: 0, medicalEmployee: 0, medicalEmployer: 0, medicalMembers: 0, payMethod: "eft", cashPart: 0, deductions: [], opening: { asOf: "", annual: 0, sickUsed: 0, familyUsed: 0 } });
+  salary: 0, allowances: [], pensionEmployee: 0, pensionEmployer: 0, medicalEmployee: 0, medicalEmployer: 0, medicalMembers: 0, kind: role === "casual" ? "casual" : "permanent", rate: 0, rateUnit: "hour", hoursPerDay: 8, payMethod: role === "casual" ? "cash" : "eft", cashPart: 0, deductions: [], opening: { asOf: "", annual: 0, sickUsed: 0, familyUsed: 0 } });
 
-module.exports = function makeStore({ dataDir, people }) {
+module.exports = function makeStore({ dataDir, people: jabPeople }) {
+  // Everyone the app pays: JoolzApp Biz people, plus casual workers added here who have no login (they never sign in; the admin keeps their record).
+  const people = () => [...jabPeople(), ...(load().extra || []).filter(x => !x.removed).map(x => ({ id: x.id, name: x.name, email: "", role: "casual", disabled: false, noLogin: true }))];
   const FILE = path.join(dataDir, "payroll.json");
   fs.mkdirSync(dataDir, { recursive: true });
   let db = null;
   function load() {
     if (db) return db;
     try { db = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { db = {}; }
-    db.settings = db.settings || {}; db.staff = db.staff || {}; db.leave = Array.isArray(db.leave) ? db.leave : []; db.runs = db.runs || {}; db.loans = Array.isArray(db.loans) ? db.loans : [];
+    db.settings = db.settings || {}; db.staff = db.staff || {}; db.leave = Array.isArray(db.leave) ? db.leave : []; db.runs = db.runs || {}; db.loans = Array.isArray(db.loans) ? db.loans : []; db.extra = Array.isArray(db.extra) ? db.extra : [];
     db.settings.policy = L.cleanPolicy(db.settings.policy);
     return db;
   }
@@ -50,9 +53,21 @@ module.exports = function makeStore({ dataDir, people }) {
 
   /* ---------- people: JoolzApp Biz accounts, each with this app's payroll details ---------- */
   const person = id => people().find(u => u.id === id && !u.disabled);
-  function staffOf(id) { const u = person(id); if (!u) return null; return { ...(load().staff[id] || blankStaff(u.role)), id, name: u.name || u.email, email: u.email, role: u.role }; }
+  function staffOf(id) { const u = person(id); if (!u) return null; return { ...(load().staff[id] || blankStaff(u.role)), id, noLogin: !!u.noLogin, name: u.name || u.email, email: u.email, role: u.role }; }
   const allStaff = () => people().filter(u => !u.disabled).map(u => staffOf(u.id));
   function setStaff(id, o) { const u = person(id); if (!u) throw fail(404, "That person is not in JoolzApp Biz (or is switched off)."); load().staff[id] = cleanStaff(o, db.staff[id] || blankStaff(u.role)); save(); return staffOf(id); }
+
+  function addCasual(o) {
+    const name = str(o && o.name, 60); if (!name) throw fail(400, "Enter the person's name.");
+    const id = "x" + crypto.randomBytes(8).toString("hex");
+    load().extra.push({ id, name, at: new Date().toISOString() });
+    db.staff[id] = cleanStaff({ ...(o || {}), include: true, kind: "casual" }, blankStaff("casual")); save(); return staffOf(id);
+  }
+  function renameOrRemoveCasual(id, o) {
+    const x = load().extra.find(e => e.id === id && !e.removed); if (!x) throw fail(404, "That person is gone.");
+    if (o.remove) x.removed = new Date().toISOString(); else if (o.name) x.name = str(o.name, 60);
+    save(); return true;   // their finalised payslips stay, as they must
+  }
 
   /* ---------- settings ---------- */
   function settings() {
@@ -80,7 +95,17 @@ module.exports = function makeStore({ dataDir, people }) {
 
   /* ---------- leave ---------- */
   const leavesOf = id => load().leave.filter(l => l.userId === id);
-  function balancesOf(id, at) { const st = staffOf(id); return st ? L.balances(st, leavesOf(id), settings().policy, at || today()) : null; }
+  // Casual workers earn leave from days actually worked (finalised months): BCEA s20(2)(b) one day's annual leave per 17 days worked, s22(3)-style one sick day per 26.
+  function daysWorked(id) { let n = 0; for (const r of Object.values(load().runs)) if (r.status === "final" && r.slips && r.slips[id] && r.slips[id].casual) n += r.slips[id].casual.days; return n; }
+  function balancesOf(id, at) {
+    const st = staffOf(id); if (!st) return null;
+    const b = L.balances(st, leavesOf(id), settings().policy, at || today());
+    if (st.kind !== "casual") return b;
+    const worked = daysWorked(id), r1 = x => Math.round(x * 100) / 100, taken = t => leavesOf(id).filter(l => l.status === "approved" && l.type === t).reduce((a, l) => a + (l.days || 0), 0);
+    const earned = worked / 17 + (+((st.opening || {}).annual) || 0), sick = Math.floor(worked / 26);
+    return { ...b, casual: { daysWorked: r1(worked) }, annual: { ...b.annual, perYear: 0, earned: r1(earned), left: r1(earned - taken("annual")), booked: 0 },
+      sick: { ...b.sick, allowed: sick, left: r1(sick - taken("sick")), firstSixMonths: false }, family: { ...b.family, eligible: false, allowed: 0, left: 0 } };
+  }
   // Working days a person is NOT already on approved leave in [from, to].
   function freeDays(st, from, to, skipId) {
     const taken = new Set();
@@ -157,17 +182,24 @@ module.exports = function makeStore({ dataDir, people }) {
     const hrs = v => Math.min(200, Math.max(0, Math.round((+v || 0) * 4) / 4));
     const loans = {}; if (o.loans && typeof o.loans === "object") for (const [k, v] of Object.entries(o.loans).slice(0, 20)) if (/^[a-f0-9]{16}$/.test(k) && v !== "" && v != null) loans[k] = money(v);
     const pay = o.pay && PAY.includes(o.pay.method) ? { method: o.pay.method, cash: money(o.pay.cash) } : null;
-    return { ot15: hrs(o.ot15), ot2: hrs(o.ot2), bonus: money(o.bonus), thirteenth: money(o.thirteenth), extras: cleanLines(o.extras, true), loans, pay, note: str(o.note, 200) };
+    return { hours: Math.min(400, Math.max(0, Math.round((+o.hours || 0) * 4) / 4)), days: Math.min(31, Math.max(0, Math.round((+o.days || 0) * 2) / 2)), ot15: hrs(o.ot15), ot2: hrs(o.ot2), bonus: money(o.bonus), thirteenth: money(o.thirteenth), extras: cleanLines(o.extras, true), loans, pay, note: str(o.note, 200) };
   }
   function slip(st, period, inp, sdl) {
     inp = cleanInputs(inp);
     const first = period + "-01", last = monthEnd(period), wd = st.workDays, policy = settings().policy;
     const from = st.start && st.start > first ? st.start : first, to = st.end && st.end < last ? st.end : last;
     const monthDays = L.workDaysBetween(first, last, wd), workedDays = to >= from ? L.workDaysBetween(from, to, wd) : 0;
-    const daily = st.salary * 12 / (52 * wd.length), hourly = st.salary * 12 / (52 * st.hoursPerWeek);
+    const casual = st.kind === "casual";
+    const daily = casual ? (st.rateUnit === "day" ? st.rate : st.rate * st.hoursPerDay) : st.salary * 12 / (52 * wd.length), hourly = casual ? (st.rateUnit === "hour" ? st.rate : st.rate / st.hoursPerDay) : st.salary * 12 / (52 * st.hoursPerWeek);
     const earn = [], ded = [], notes = [];
-    const basic = monthDays ? T.r2(st.salary * workedDays / monthDays) : 0;
-    earn.push({ name: "Basic salary", amount: basic, detail: workedDays < monthDays ? `${workedDays} of ${monthDays} working days` : "" });
+    // Casual: paid for the hours or days worked this month (entered on the payslip); hours are what decide UIF (none under 24 hours a month).
+    const cHours = casual ? (st.rateUnit === "hour" ? inp.hours : inp.days * st.hoursPerDay) : 0, cDays = casual ? (st.rateUnit === "day" ? inp.days : T.r2(inp.hours / st.hoursPerDay)) : 0;
+    if (casual) earn.push({ name: st.rateUnit === "hour" ? "Hours worked" : "Days worked", amount: T.r2(st.rate * (st.rateUnit === "hour" ? inp.hours : inp.days)), detail: st.rateUnit === "hour" ? `${inp.hours} h at R${st.rate.toFixed(2)}` : `${inp.days} day(s) at R${st.rate.toFixed(2)}` });
+    else {
+      const basic = monthDays ? T.r2(st.salary * workedDays / monthDays) : 0;
+      earn.push({ name: "Basic salary", amount: basic, detail: workedDays < monthDays ? `${workedDays} of ${monthDays} working days` : "" });
+    }
+    if (casual && !cHours) notes.push("Enter the hours or days worked this month.");
     // Unpaid days this month (unpaid, and maternity/parental unless the practice pays them).
     let unpaidDays = 0;
     for (const l of leavesOf(st.id)) {
@@ -175,7 +207,7 @@ module.exports = function makeStore({ dataDir, people }) {
       const a = l.from < from ? from : l.from, b = l.to > to ? to : l.to, part = l.days != null && l.from >= from && l.to <= to ? l.days : L.workDaysBetween(a, b, wd);
       unpaidDays += l.type === "maternity" ? part * (1 - policy.maternityPaidPct / 100) : part;
     }
-    unpaidDays = Math.min(unpaidDays, workedDays);
+    unpaidDays = casual ? 0 : Math.min(unpaidDays, workedDays);   // a casual is simply not paid for days not worked
     if (unpaidDays) earn.push({ name: "Unpaid leave", amount: -T.r2(daily * unpaidDays), detail: `${T.r2(unpaidDays)} day(s)` });
     for (const a of st.allowances) earn.push({ name: a.name, amount: a.amount, taxable: a.taxable });
     if (inp.ot15) earn.push({ name: "Overtime (1.5x)", amount: T.r2(inp.ot15 * hourly * 1.5), detail: `${inp.ot15} h` });
@@ -208,7 +240,9 @@ module.exports = function makeStore({ dataDir, people }) {
     if (!st.dob) notes.push("No date of birth: rebates for 65 and older are not applied.");
     if (!st.taxNumber) notes.push("No income tax number on file.");
     const paye = workedDays ? T.monthlyPaye({ period, regularTaxable, onceOffTaxable: onceOff, dob: st.dob, members: st.medicalMembers }) : 0;
-    const uifE = T.uif(gross - nonTaxable), uifR = uifE, sdlAmt = sdl ? T.r2(remuneration * T.SDL_RATE) : 0;
+    const noUif = casual && cHours < 24;   // UIF Act: employees working under 24 hours a month are not covered
+    if (noUif && cHours) notes.push("Under 24 hours this month: no UIF.");
+    const uifE = noUif ? 0 : T.uif(gross - nonTaxable), uifR = uifE, sdlAmt = sdl ? T.r2(remuneration * T.SDL_RATE) : 0;
     ded.unshift({ name: "PAYE (income tax)", amount: paye }, { name: "UIF (1%)", amount: uifE });
     if (st.pensionEmployee) ded.push({ name: "Pension / provident fund", amount: st.pensionEmployee });
     if (st.medicalEmployee) ded.push({ name: "Medical aid", amount: st.medicalEmployee });
@@ -227,6 +261,7 @@ module.exports = function makeStore({ dataDir, people }) {
       earnings: earn, deductions: ded, gross, net, paye, uif: uifE, uifEmployer: uifR, sdl: sdlAmt, taxable: T.r2(regularTaxable + onceOff), fringe,
       employer: [{ name: "UIF (employer 1%)", amount: uifR }, ...(sdlAmt ? [{ name: "SDL (1%)", amount: sdlAmt }] : []), ...(st.medicalEmployer ? [{ name: "Medical aid", amount: st.medicalEmployer }] : []), ...(st.pensionEmployer ? [{ name: "Pension / provident fund", amount: st.pensionEmployer }] : [])],
       leave: { annual: bal.annual.left, sick: bal.sick.left, family: bal.family.left },
+      casual: casual ? { hours: T.r2(cHours), days: cDays, rate: st.rate, unit: st.rateUnit } : undefined, kind: st.kind,
       loans: loanRows, loanBenefit, officialRate: loanBenefit ? official : undefined, payment, inputs: inp, notes
     };
   }
@@ -291,6 +326,7 @@ module.exports = function makeStore({ dataDir, people }) {
   }
   function finalise(by, period) {
     const cur = run(period); if (cur.status === "final") throw fail(409, "Already finalised.");
+    cur.slips = cur.slips.filter(s => !s.casual || s.gross > 0);   // casual workers with no hours this month get no payslip
     if (!cur.slips.length) throw fail(400, "Nobody is on the payroll this month (Staff: switch on Include in payroll).");
     for (const s of cur.slips) for (const x of s.loans || []) {
       const l = db.loans.find(y => y.id === x.id); if (!l) continue;
@@ -368,6 +404,6 @@ module.exports = function makeStore({ dataDir, people }) {
   }
 
   function addMonths1(p, n) { const [y, m] = p.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); }
-  return { dueDate, setSarsPaid, reminders, loansOf: id => loansOf(id).map(loanView), allLoans: () => load().loans.map(loanView), addLoan, loanAction, thirteenth, setThirteenth, load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
+  return { addCasual, renameOrRemoveCasual, daysWorked, dueDate, setSarsPaid, reminders, loansOf: id => loansOf(id).map(loanView), allLoans: () => load().loans.map(loanView), addLoan, loanAction, thirteenth, setThirteenth, load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
 };
 Object.assign(module.exports, { cleanStaff, isPeriod, monthEnd });

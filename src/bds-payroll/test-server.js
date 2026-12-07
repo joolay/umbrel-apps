@@ -167,5 +167,18 @@ group("SARS: due dates, paid records, reminders", () => {
   store.setSarsPaid(doc, "2026-11", { prn: "7123456789LC1234567", amount: r.sars.total, paidOn: "2026-12-05" });
   assert.ok(!store.reminders().some(x => x.period === "2026-11"));
 });
+group("casual workers: paid for hours or days, no UIF under 24 hours, leave from days worked", () => {
+  const c = store.addCasual({ name: "Thandi (casual)", rate: 250, rateUnit: "day", hoursPerDay: 8 });
+  assert.ok(c.noLogin && c.kind === "casual" && c.payMethod === "cash");
+  let s = store.setInputs("2026-10", c.id, { days: 2 }).slips.find(x => x.userId === c.id);
+  assert.strictEqual(s.gross, 500); assert.strictEqual(s.uif, 0); assert.ok(s.notes.some(n => /24 hours/.test(n)));   // 16 hours
+  s = store.setInputs("2026-10", c.id, { days: 17 }).slips.find(x => x.userId === c.id);
+  assert.strictEqual(s.gross, 4250); assert.strictEqual(s.uif, 42.5); assert.strictEqual(s.payment.cash, s.net);
+  store.finalise(doc, "2026-10");
+  const b = store.balancesOf(c.id); assert.strictEqual(b.annual.earned, 1); assert.strictEqual(b.casual.daysWorked, 17);
+  assert.ok(!store.run("2026-09").slips.find(x => x.userId === c.id).gross);   // no days entered: nothing, and no payslip on finalising
+  store.renameOrRemoveCasual(c.id, { remove: true });
+  assert.ok(!store.allStaff().some(x => x.id === c.id)); assert.ok(store.payslip("2026-10", c.id));   // gone from the list, payslips kept
+});
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(`bds-payroll tests passed (${groups} groups)`);
