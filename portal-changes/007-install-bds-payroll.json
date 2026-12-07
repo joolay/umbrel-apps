@@ -1,0 +1,6 @@
+{
+  "id": "install-bds-payroll",
+  "title": "Install Payroll & Leave",
+  "summary": "Adds Payroll & Leave for the practice: payslips with SARS PAYE, UIF and SDL, and BCEA leave with requests and approvals. Signs in with JoolzApp Biz accounts and adds its own tile to the JoolzApp Biz dashboard. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-bds-payroll" } ]
+}
