@@ -1,0 +1,118 @@
+// BDS Payroll tests: SARS figures, BCEA leave, the dentist's leave carrying his staff with him, payroll runs and who may see what. Run: node test-server.js
+"use strict";
+const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
+const T = require("./tax"), L = require("./leave");
+let groups = 0;
+const group = (name, fn) => { fn(); groups++; };
+
+group("SARS 2027 tables", () => {
+  const t = T.YEARS[2027];
+  assert.strictEqual(T.annualTax(t, 250000), 45392);                              // Momentum's worked example, 2026/27
+  assert.strictEqual(T.annualTax(t, 383100), 79998);                              // each bracket's base follows from the one before
+  assert.strictEqual(T.r2(T.annualTax(t, 530200)), 125599);
+  assert.strictEqual(T.r2(T.annualTax(t, 695800)), 185215);
+  assert.strictEqual(T.r2(T.annualTax(t, 887000)), 259783);
+  assert.strictEqual(T.r2(T.annualTax(t, 1878600)), 666339);
+  assert.strictEqual(T.annualTax(t, 99000) - t.rebates.primary, 0);               // the R99 000 threshold: no tax below it
+  assert.strictEqual(T.r2(T.annualTax(T.YEARS[2026], 95750) - T.YEARS[2026].rebates.primary), 0);
+  assert.strictEqual(T.taxYearOf("2026-02"), 2026); assert.strictEqual(T.taxYearOf("2026-03"), 2027);
+});
+group("PAYE, UIF and medical credits", () => {
+  // R20 000 a month, under 65, no medical aid: (tax on 240 000 - 17 820) / 12
+  assert.strictEqual(T.monthlyPaye({ period: "2026-12", regularTaxable: 20000, dob: "1990-05-01" }), T.r2((240000 * 0.18 - 17820) / 12));
+  // same with medical aid for her and one dependant: R752 less
+  assert.strictEqual(T.monthlyPaye({ period: "2026-12", regularTaxable: 20000, dob: "1990-05-01", members: 2 }), T.r2((240000 * 0.18 - 17820) / 12 - 752));
+  assert.strictEqual(T.monthlyPaye({ period: "2026-12", regularTaxable: 7000, dob: "1990-05-01" }), 0);
+  // a bonus is taxed at the margin it reaches
+  const bonus = T.monthlyPaye({ period: "2026-12", regularTaxable: 20000, onceOffTaxable: 20000, dob: "1990-05-01" }) - T.monthlyPaye({ period: "2026-12", regularTaxable: 20000, dob: "1990-05-01" });
+  assert.strictEqual(T.r2(bonus), T.r2(5100 * 0.18 + 14900 * 0.26));
+  assert.strictEqual(T.ageAtYearEnd("1961-03-01", 2027), 65); assert.strictEqual(T.ageAtYearEnd("1962-03-01", 2027), 64);
+  assert.strictEqual(T.uif(10000), 100); assert.strictEqual(T.uif(40000), 177.12);
+  assert.strictEqual(T.medicalCredit(T.YEARS[2027], 4), 376 + 376 + 254 * 2);
+});
+group("public holidays and working days", () => {
+  const h = L.holidays(2026);
+  assert.ok(h.get("2026-04-03") === "Good Friday" && h.get("2026-04-06") === "Family Day");
+  assert.ok(L.holidays(2027).get("2027-03-22"));                                  // Human Rights Day on a Sunday moves to Monday
+  assert.strictEqual(L.workDaysBetween("2026-12-14", "2026-12-18", [1, 2, 3, 4, 5]), 4);   // 16 December is a holiday
+  assert.strictEqual(L.workDaysBetween("2026-12-21", "2027-01-01", [1, 2, 3, 4, 5]), 8);   // 25 (Fri), 26 (Sat), 1 Jan are holidays
+  assert.strictEqual(L.workDaysBetween("2026-12-19", "2026-12-20", [1, 2, 3, 4, 5]), 0);
+});
+group("BCEA policy warnings", () => {
+  assert.deepStrictEqual(L.policyWarnings(L.defaultPolicy()), []);
+  const w = L.policyWarnings(L.cleanPolicy({ annual: 10, sick: 30, family: 2, maternityMonths: 4, parental: 10 }));
+  assert.strictEqual(w.length, 2); assert.ok(/below the BCEA minimum of 15/.test(w[0]));
+});
+group("leave balances", () => {
+  const st = { start: "2025-01-01", workDays: [1, 2, 3, 4, 5] }, pol = L.defaultPolicy();
+  let b = L.balances(st, [], pol, "2026-12-07");
+  assert.strictEqual(b.annual.earned, 1.25 * 23); assert.strictEqual(b.sick.allowed, 30); assert.strictEqual(b.family.left, 3);
+  b = L.balances(st, [{ type: "annual", status: "approved", from: "2026-06-01", to: "2026-06-05", days: 5 }, { type: "annual", status: "pending", from: "2026-07-01", to: "2026-07-01", days: 1 }], pol, "2026-12-07");
+  assert.strictEqual(b.annual.left, 1.25 * 23 - 5);
+  b = L.balances({ start: "2026-10-01", workDays: [1, 2, 3, 4, 5] }, [], pol, "2026-12-07");   // first six months: a day per 26 worked, no family leave yet
+  assert.strictEqual(b.sick.allowed, Math.floor(L.workDaysBetween("2026-10-01", "2026-12-07", [1, 2, 3, 4, 5]) / 26)); assert.strictEqual(b.family.eligible, false);
+  b = L.balances({ start: "2025-01-01", workDays: [1, 2, 3, 4, 5, 6] }, [], pol, "2026-12-07");   // a six-day week scales the minimums
+  assert.strictEqual(b.annual.perYear, 18); assert.strictEqual(b.sick.allowed, 36);
+});
+
+/* ---------- the store, with fake JoolzApp Biz people ---------- */
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pay-"));
+const people = [{ id: "doc", name: "Dr Joolay", role: "admin", email: "d@x.co" }, { id: "asst", name: "Ayesha", role: "assistant", email: "a@x.co" }, { id: "rec", name: "Rene", role: "receptionist", email: "r@x.co" }];
+const store = require("./store")({ dataDir: dir, people: () => people });
+const doc = people[0], asst = people[1], rec = people[2];
+store.setStaff("asst", { include: true, start: "2024-03-01", dob: "1995-04-10", salary: 15000, taxNumber: "0123456789", opening: { asOf: "2026-11-01", annual: 3 } });
+store.setStaff("rec", { include: true, start: "2025-06-01", dob: "1999-01-01", salary: 9000 });
+store.setSettings({ follow: { leader: "doc", staff: ["asst"], shortfall: "unpaid" } });
+
+group("staff ask, admin approves", () => {
+  const r = store.addLeave(rec, { type: "annual", from: "2027-01-11", to: "2027-01-12" });
+  assert.strictEqual(r.leave.status, "pending"); assert.strictEqual(r.leave.days, 2);
+  assert.throws(() => store.addLeave(rec, { type: "annual", from: "2026-12-19", to: "2026-12-20" }), /weekends or public holidays/);
+  const other = store.addLeave(rec, { userId: "asst", type: "sick", from: "2026-12-09" }).leave;   // staff cannot book for others: it is booked for themselves
+  assert.strictEqual(other.userId, "rec"); store.cancel(rec, other.id);
+  store.decide(doc, r.leave.id, true);
+  assert.strictEqual(store.leavesOf("rec")[0].status, "approved");
+  assert.throws(() => store.decide(doc, r.leave.id, true), /already approved/);
+});
+group("the dentist's leave closes the practice: his assistant goes too, from her annual leave", () => {
+  const before = store.balancesOf("asst").annual.left;
+  const r = store.addLeave(doc, { type: "annual", from: "2026-12-21", to: "2026-12-31" });
+  const days = L.workDaysBetween("2026-12-21", "2026-12-31", [1, 2, 3, 4, 5]);
+  const linked = store.leavesOf("asst").filter(l => l.linkedTo === r.leave.id);
+  const annual = linked.filter(l => l.type === "annual").reduce((a, l) => a + l.days, 0), unpaid = linked.filter(l => l.type === "unpaid").reduce((a, l) => a + l.days, 0);
+  assert.strictEqual(annual + unpaid, days);
+  assert.strictEqual(annual, Math.floor(before * 2) / 2);   // only what she has; the rest unpaid (shortfall = unpaid)
+  assert.ok(r.warnings.some(w => /unpaid/.test(w)));
+  assert.strictEqual(store.leavesOf("rec").filter(l => l.linkedTo).length, 0);   // only the people chosen follow him
+  store.cancel(doc, r.leave.id);
+  assert.ok(store.leavesOf("asst").filter(l => l.linkedTo === r.leave.id).every(l => l.status === "cancelled"));
+  assert.throws(() => store.cancel(asst, store.addLeave(doc, { type: "annual", from: "2027-02-01" }).leave.id), /only cancel your own/);
+});
+group("payroll run, finalise, payslips", () => {
+  const run = store.run("2026-12");
+  assert.strictEqual(run.slips.length, 2);   // the dentist is not on the payroll (admins are left out by default)
+  const a = run.slips.find(s => s.userId === "asst");
+  assert.strictEqual(a.uif, 150); assert.strictEqual(a.gross, 15000);
+  assert.strictEqual(a.paye, T.monthlyPaye({ period: "2026-12", regularTaxable: 15000, dob: "1995-04-10" }));
+  assert.strictEqual(a.net, T.r2(15000 - a.paye - 150));
+  const r2 = store.setInputs("2026-12", "asst", { ot15: 4, bonus: 2000 });
+  const a2 = r2.slips.find(s => s.userId === "asst"), hourly = 15000 * 12 / (52 * 45);
+  assert.strictEqual(a2.gross, T.r2(15000 + T.r2(4 * hourly * 1.5) + 2000));
+  assert.ok(a2.paye > a.paye);
+  assert.strictEqual(run.totals.emp201, T.r2(run.totals.paye + run.totals.uif + run.totals.sdl));
+  assert.deepStrictEqual(store.payslips("asst"), []);   // not visible until finalised
+  store.finalise(doc, "2026-12");
+  assert.strictEqual(store.payslips("asst").length, 1); assert.strictEqual(store.payslip("2026-12", "asst").gross, a2.gross);
+  assert.throws(() => store.setInputs("2026-12", "asst", {}), /finalised/);
+  store.setStaff("asst", { salary: 99999 });   // a finalised payslip never changes afterwards
+  assert.strictEqual(store.payslip("2026-12", "asst").gross, a2.gross);
+  store.reopen("2026-12"); assert.strictEqual(store.payslips("asst").length, 0);
+});
+group("unpaid leave comes off pay", () => {
+  store.setStaff("rec", { salary: 9000 });
+  store.addLeave(doc, { userId: "rec", type: "unpaid", from: "2027-01-04", to: "2027-01-05" });
+  const s = store.run("2027-01").slips.find(x => x.userId === "rec");
+  assert.ok(s.earnings.some(e => e.name === "Unpaid leave" && e.amount === -T.r2(9000 * 12 / 260 * 2)));
+});
+fs.rmSync(dir, { recursive: true, force: true });
+console.log(`bds-payroll tests passed (${groups} groups)`);

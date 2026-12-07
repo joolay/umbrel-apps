@@ -1,0 +1,242 @@
+// BDS Payroll's data: <data>/payroll.json (staff payroll details, leave, monthly pay runs, settings). People themselves are JoolzApp Biz accounts.
+// One process writes it; every save is atomic (temp file + rename) and readable by the owner only.
+"use strict";
+const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const L = require("./leave"), T = require("./tax");
+
+const str = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n);
+const money = (v, max = 1e7) => { v = +v; return Number.isFinite(v) ? T.r2(Math.min(max, Math.max(0, v))) : 0; };
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const isPeriod = p => typeof p === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(p);
+const monthEnd = p => { const [y, m] = p.split("-").map(Number); return L.S(new Date(Date.UTC(y, m, 0))); };
+const today = () => { const d = new Date(Date.now() + 2 * 3600e3); return d.toISOString().slice(0, 10); };   // South African date (UTC+2, no daylight saving)
+
+function cleanDays(a) { a = Array.isArray(a) ? [...new Set(a.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort() : []; return a.length ? a : [1, 2, 3, 4, 5]; }
+function cleanLines(a, kinds) {
+  return (Array.isArray(a) ? a : []).slice(0, 20).map(x => x && str(x.name, 40) ? { name: str(x.name, 40), amount: money(x.amount), ...(kinds ? { kind: x.kind === "deduction" ? "deduction" : "earning", taxable: x.taxable !== false, onceOff: !!x.onceOff } : { taxable: x.taxable !== false }) } : null).filter(Boolean);
+}
+function cleanStaff(o, cur) {
+  o = o && typeof o === "object" ? o : {}; cur = cur || {};
+  const pick = (k, f) => (k in o ? f(o[k]) : cur[k]);
+  const date = v => (L.isDate(v) ? v : "");
+  return {
+    include: pick("include", v => !!v), employeeNo: pick("employeeNo", v => str(v, 20)), jobTitle: pick("jobTitle", v => str(v, 40)),
+    idNumber: pick("idNumber", v => str(v, 20).replace(/\s/g, "")), taxNumber: pick("taxNumber", v => str(v, 12).replace(/\s/g, "")),
+    dob: pick("dob", date), start: pick("start", date), end: pick("end", date), workDays: pick("workDays", cleanDays), hoursPerWeek: pick("hoursPerWeek", v => Math.min(60, Math.max(1, +v || 45))),
+    salary: pick("salary", v => money(v)), allowances: pick("allowances", v => cleanLines(v)),
+    pensionEmployee: pick("pensionEmployee", v => money(v)), pensionEmployer: pick("pensionEmployer", v => money(v)),
+    medicalEmployee: pick("medicalEmployee", v => money(v)), medicalEmployer: pick("medicalEmployer", v => money(v)), medicalMembers: pick("medicalMembers", v => Math.min(20, Math.max(0, Math.floor(+v || 0)))),
+    deductions: pick("deductions", v => cleanLines(v).map(({ name, amount }) => ({ name, amount }))),
+    opening: pick("opening", v => v && typeof v === "object" ? { asOf: date(v.asOf), annual: T.r2(Math.max(-60, Math.min(200, +v.annual || 0))), sickUsed: Math.max(0, +v.sickUsed || 0), familyUsed: Math.max(0, +v.familyUsed || 0) } : { asOf: "", annual: 0, sickUsed: 0, familyUsed: 0 })
+  };
+}
+const blankStaff = role => ({ include: role !== "admin", employeeNo: "", jobTitle: "", idNumber: "", taxNumber: "", dob: "", start: "", end: "", workDays: [1, 2, 3, 4, 5], hoursPerWeek: 45,
+  salary: 0, allowances: [], pensionEmployee: 0, pensionEmployer: 0, medicalEmployee: 0, medicalEmployer: 0, medicalMembers: 0, deductions: [], opening: { asOf: "", annual: 0, sickUsed: 0, familyUsed: 0 } });
+
+module.exports = function makeStore({ dataDir, people }) {
+  const FILE = path.join(dataDir, "payroll.json");
+  fs.mkdirSync(dataDir, { recursive: true });
+  let db = null;
+  function load() {
+    if (db) return db;
+    try { db = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { db = {}; }
+    db.settings = db.settings || {}; db.staff = db.staff || {}; db.leave = Array.isArray(db.leave) ? db.leave : []; db.runs = db.runs || {};
+    db.settings.policy = L.cleanPolicy(db.settings.policy);
+    return db;
+  }
+  function save() { const t = FILE + "." + process.pid + ".tmp"; fs.writeFileSync(t, JSON.stringify(db), { mode: 0o600 }); fs.renameSync(t, FILE); }
+
+  /* ---------- people: JoolzApp Biz accounts, each with this app's payroll details ---------- */
+  const person = id => people().find(u => u.id === id && !u.disabled);
+  function staffOf(id) { const u = person(id); if (!u) return null; return { ...(load().staff[id] || blankStaff(u.role)), id, name: u.name || u.email, email: u.email, role: u.role }; }
+  const allStaff = () => people().filter(u => !u.disabled).map(u => staffOf(u.id));
+  function setStaff(id, o) { const u = person(id); if (!u) throw fail(404, "That person is not in JoolzApp Biz (or is switched off)."); load().staff[id] = cleanStaff(o, db.staff[id] || blankStaff(u.role)); save(); return staffOf(id); }
+
+  /* ---------- settings ---------- */
+  function settings() {
+    const s = load().settings, users = people().filter(u => !u.disabled);
+    const leader = s.follow && person(s.follow.leader) ? s.follow.leader : ((users.find(u => u.role === "doctor") || users.find(u => u.role === "admin") || {}).id || "");
+    return {
+      employer: { name: "", tradingName: "", payeRef: "", uifRef: "", sdlRef: "", address: "", ...(s.employer || {}) },
+      policy: s.policy, warnings: L.policyWarnings(s.policy), sdl: s.sdl || "auto", payday: s.payday || 25,
+      follow: { leader, staff: ((s.follow && s.follow.staff) || []).filter(id => id !== leader && person(id)), shortfall: (s.follow && s.follow.shortfall) === "unpaid" ? "unpaid" : "advance" }
+    };
+  }
+  function setSettings(o) {
+    const s = load().settings; o = o || {};
+    if (o.employer) { const e = o.employer; s.employer = { name: str(e.name, 80), tradingName: str(e.tradingName, 80), payeRef: str(e.payeRef, 20), uifRef: str(e.uifRef, 20), sdlRef: str(e.sdlRef, 20), address: str(e.address, 200) }; }
+    if (o.policy) s.policy = L.cleanPolicy(o.policy);
+    if (o.sdl) s.sdl = ["auto", "yes", "no"].includes(o.sdl) ? o.sdl : "auto";
+    if (o.payday) s.payday = Math.min(31, Math.max(1, Math.floor(+o.payday) || 25));
+    if (o.follow) s.follow = { leader: person(o.follow.leader) ? o.follow.leader : "", staff: (Array.isArray(o.follow.staff) ? o.follow.staff : []).filter(id => typeof id === "string" && person(id)).slice(0, 50), shortfall: o.follow.shortfall === "unpaid" ? "unpaid" : "advance" };
+    save(); return settings();
+  }
+
+  /* ---------- leave ---------- */
+  const leavesOf = id => load().leave.filter(l => l.userId === id);
+  function balancesOf(id, at) { const st = staffOf(id); return st ? L.balances(st, leavesOf(id), settings().policy, at || today()) : null; }
+  // Working days a person is NOT already on approved leave in [from, to].
+  function freeDays(st, from, to, skipId) {
+    const taken = new Set();
+    for (const l of leavesOf(st.id)) if (l.status === "approved" && l.id !== skipId) for (let s = l.from; s <= l.to; s = L.addDays(s, 1)) taken.add(s);
+    let n = 0; for (let s = from; s <= to; s = L.addDays(s, 1)) if (!taken.has(s) && L.workDaysBetween(s, s, st.workDays)) n++;
+    return n;
+  }
+  function addLeave(by, o) {
+    const isAdmin = by.role === "admin", userId = isAdmin && o.userId ? o.userId : by.id, st = staffOf(userId);
+    if (!st) throw fail(404, "That person is not in JoolzApp Biz.");
+    const type = L.TYPES[o.type] ? o.type : ""; if (!type) throw fail(400, "Pick a type of leave.");
+    const from = o.from, to = o.half ? o.from : o.to || o.from;
+    if (!L.isDate(from) || !L.isDate(to) || to < from) throw fail(400, "Pick the first and last day.");
+    if (L.monthsBetween(from, to) > 12) throw fail(400, "One request can cover at most a year.");
+    const l = { id: crypto.randomBytes(8).toString("hex"), userId, type, from, to, half: !!o.half, note: str(o.note, 200), status: isAdmin ? "approved" : "pending",
+      at: new Date().toISOString(), by: by.id, ...(isAdmin ? { decidedBy: by.id, decidedAt: new Date().toISOString() } : {}) };
+    l.days = l.half ? L.leaveDays(l, st.workDays) : L.workDaysBetween(from, to, st.workDays);
+    if (!l.days) throw fail(400, "Those days are all weekends or public holidays: no leave is needed.");
+    const warn = [];
+    if (st.include && (type === "annual" || type === "family" || type === "sick")) {
+      const b = balancesOf(userId)[type]; if (b && l.days > b.left) warn.push(`${userId === by.id ? "You have" : st.name + " has"} ${Math.max(0, b.left)} ${L.TYPES[type].toLowerCase()} day(s) left; this takes ${l.days}.`);
+    }
+    load().leave.push(l);
+    if (l.status === "approved") warn.push(...follow(l));
+    save(); return { leave: l, warnings: warn };
+  }
+  // The dentist's leave closes the practice: the people who follow him get the same days, from their annual leave (or unpaid where they are short, if so set).
+  function follow(lead) {
+    const f = settings().follow, warn = [];
+    if (!f.leader || lead.userId !== f.leader || lead.linkedTo) return warn;
+    for (const id of f.staff) {
+      const st = staffOf(id); if (!st) continue;
+      const days = lead.half ? (L.workDaysBetween(lead.from, lead.from, st.workDays) && freeDays(st, lead.from, lead.from) ? 0.5 : 0) : freeDays(st, lead.from, lead.to);
+      if (!days) continue;
+      const left = Math.max(0, balancesOf(id).annual.left), base = { userId: id, from: lead.from, to: lead.to, half: lead.half, status: "approved", at: new Date().toISOString(), by: lead.by, decidedBy: lead.decidedBy, decidedAt: lead.decidedAt, linkedTo: lead.id, note: "Practice closed: " + (staffOf(lead.userId) || {}).name + " away" };
+      let annual = days, unpaid = 0;
+      if (days > left) {
+        if (f.shortfall === "unpaid") { annual = Math.floor(left * 2) / 2; unpaid = T.r2(days - annual); warn.push(`${st.name}: ${annual} day(s) from annual leave and ${unpaid} unpaid (not enough annual leave).`); }
+        else warn.push(`${st.name}: annual leave goes ${T.r2(days - left)} day(s) below zero (taken in advance).`);
+      }
+      if (annual > 0) db.leave.push({ ...base, id: crypto.randomBytes(8).toString("hex"), type: "annual", days: annual });
+      if (unpaid > 0) db.leave.push({ ...base, id: crypto.randomBytes(8).toString("hex"), type: "unpaid", days: unpaid });
+    }
+    return warn;
+  }
+  function decide(by, id, approve, note) {
+    const l = load().leave.find(x => x.id === id); if (!l) throw fail(404, "That leave is gone.");
+    if (l.status !== "pending") throw fail(409, "That leave was already " + l.status + ".");
+    Object.assign(l, { status: approve ? "approved" : "declined", decidedBy: by.id, decidedAt: new Date().toISOString(), reply: str(note, 200) });
+    const warn = approve ? follow(l) : []; save(); return { leave: l, warnings: warn };
+  }
+  function cancel(by, id) {
+    const l = load().leave.find(x => x.id === id); if (!l) throw fail(404, "That leave is gone.");
+    const admin = by.role === "admin";
+    if (!admin && l.userId !== by.id) throw fail(403, "You can only cancel your own leave.");
+    if (!admin && l.linkedTo) throw fail(403, "This leave follows the practice closing; ask the admin.");
+    if (!admin && l.status === "approved" && l.from <= today()) throw fail(403, "Leave that has started can only be changed by the admin.");
+    if (lockedBy(l)) throw fail(409, "That month's payroll is finalised. Reopen it first.");
+    if (!["pending", "approved"].includes(l.status)) throw fail(409, "That leave is already " + l.status + ".");
+    l.status = "cancelled"; l.cancelledBy = by.id; l.cancelledAt = new Date().toISOString();
+    for (const x of db.leave) if (x.linkedTo === l.id && x.status === "approved") Object.assign(x, { status: "cancelled", cancelledBy: by.id, cancelledAt: l.cancelledAt });
+    save(); return l;
+  }
+  const lockedBy = l => ["unpaid", "maternity", "parental"].includes(l.type) && l.status === "approved" && Object.entries(load().runs).some(([p, r]) => r.status === "final" && l.from <= monthEnd(p) && l.to >= p + "-01");
+
+  /* ---------- payroll ---------- */
+  const sdlLiable = () => {
+    const s = settings().sdl; if (s !== "auto") return s === "yes";
+    const yearPay = allStaff().filter(x => x.include).reduce((a, x) => a + x.salary * 12 + x.allowances.reduce((b, y) => b + y.amount, 0) * 12, 0);
+    return yearPay > T.SDL_THRESHOLD;
+  };
+  function cleanInputs(o) {
+    o = o || {};
+    const hrs = v => Math.min(200, Math.max(0, Math.round((+v || 0) * 4) / 4));
+    return { ot15: hrs(o.ot15), ot2: hrs(o.ot2), bonus: money(o.bonus), extras: cleanLines(o.extras, true), note: str(o.note, 200) };
+  }
+  function slip(st, period, inp, sdl) {
+    inp = cleanInputs(inp);
+    const first = period + "-01", last = monthEnd(period), wd = st.workDays, policy = settings().policy;
+    const from = st.start && st.start > first ? st.start : first, to = st.end && st.end < last ? st.end : last;
+    const monthDays = L.workDaysBetween(first, last, wd), workedDays = to >= from ? L.workDaysBetween(from, to, wd) : 0;
+    const daily = st.salary * 12 / (52 * wd.length), hourly = st.salary * 12 / (52 * st.hoursPerWeek);
+    const earn = [], ded = [], notes = [];
+    const basic = monthDays ? T.r2(st.salary * workedDays / monthDays) : 0;
+    earn.push({ name: "Basic salary", amount: basic, detail: workedDays < monthDays ? `${workedDays} of ${monthDays} working days` : "" });
+    // Unpaid days this month (unpaid, and maternity/parental unless the practice pays them).
+    let unpaidDays = 0;
+    for (const l of leavesOf(st.id)) {
+      if (l.status !== "approved" || !["unpaid", "maternity", "parental"].includes(l.type) || l.to < from || l.from > to) continue;
+      const a = l.from < from ? from : l.from, b = l.to > to ? to : l.to, part = l.days != null && l.from >= from && l.to <= to ? l.days : L.workDaysBetween(a, b, wd);
+      unpaidDays += l.type === "maternity" ? part * (1 - policy.maternityPaidPct / 100) : part;
+    }
+    unpaidDays = Math.min(unpaidDays, workedDays);
+    if (unpaidDays) earn.push({ name: "Unpaid leave", amount: -T.r2(daily * unpaidDays), detail: `${T.r2(unpaidDays)} day(s)` });
+    for (const a of st.allowances) earn.push({ name: a.name, amount: a.amount, taxable: a.taxable });
+    if (inp.ot15) earn.push({ name: "Overtime (1.5x)", amount: T.r2(inp.ot15 * hourly * 1.5), detail: `${inp.ot15} h` });
+    if (inp.ot2) earn.push({ name: "Sunday / public holiday (2x)", amount: T.r2(inp.ot2 * hourly * 2), detail: `${inp.ot2} h` });
+    if (inp.bonus) earn.push({ name: "Bonus", amount: inp.bonus, onceOff: true });
+    for (const x of inp.extras) (x.kind === "deduction" ? ded : earn).push({ name: x.name, amount: x.amount, taxable: x.taxable, onceOff: x.onceOff });
+    const gross = T.r2(earn.reduce((s, x) => s + x.amount, 0));
+    const fringe = T.r2(st.medicalEmployer + st.pensionEmployer);   // employer contributions are taxable fringe benefits
+    const nonTaxable = earn.filter(x => x.taxable === false).reduce((s, x) => s + x.amount, 0), onceOff = earn.filter(x => x.onceOff && x.taxable !== false).reduce((s, x) => s + x.amount, 0);
+    const remuneration = T.r2(gross - nonTaxable + fringe);
+    const retirement = Math.min(st.pensionEmployee + st.pensionEmployer, (remuneration - onceOff) * T.RETIREMENT_CAP.pct, T.RETIREMENT_CAP.year / 12);
+    const regularTaxable = T.r2(remuneration - onceOff - Math.max(0, retirement));
+    const tab = T.tableFor(period);
+    if (!tab.exact) notes.push(`The ${tab.year} SARS tables were used: this tax year's tables are not in the app yet.`);
+    if (!st.dob) notes.push("No date of birth: rebates for 65 and older are not applied.");
+    if (!st.taxNumber) notes.push("No income tax number on file.");
+    const paye = workedDays ? T.monthlyPaye({ period, regularTaxable, onceOffTaxable: onceOff, dob: st.dob, members: st.medicalMembers }) : 0;
+    const uifE = T.uif(gross - nonTaxable), uifR = uifE, sdlAmt = sdl ? T.r2(remuneration * T.SDL_RATE) : 0;
+    ded.unshift({ name: "PAYE (income tax)", amount: paye }, { name: "UIF (1%)", amount: uifE });
+    if (st.pensionEmployee) ded.push({ name: "Pension / provident fund", amount: st.pensionEmployee });
+    if (st.medicalEmployee) ded.push({ name: "Medical aid", amount: st.medicalEmployee });
+    for (const d of st.deductions) ded.push({ name: d.name, amount: d.amount });
+    const totalDed = T.r2(ded.reduce((s, x) => s + x.amount, 0)), net = T.r2(gross - totalDed);
+    if (net < 0) notes.push("Deductions are more than the pay: check this payslip.");
+    const bal = balancesOf(st.id, last);
+    return {
+      userId: st.id, name: st.name, employeeNo: st.employeeNo, jobTitle: st.jobTitle, idNumber: st.idNumber, taxNumber: st.taxNumber, period, start: st.start,
+      earnings: earn, deductions: ded, gross, net, paye, uif: uifE, uifEmployer: uifR, sdl: sdlAmt, taxable: T.r2(regularTaxable + onceOff), fringe,
+      employer: [{ name: "UIF (employer 1%)", amount: uifR }, ...(sdlAmt ? [{ name: "SDL (1%)", amount: sdlAmt }] : []), ...(st.medicalEmployer ? [{ name: "Medical aid", amount: st.medicalEmployer }] : []), ...(st.pensionEmployer ? [{ name: "Pension / provident fund", amount: st.pensionEmployer }] : [])],
+      leave: { annual: bal.annual.left, sick: bal.sick.left, family: bal.family.left },
+      inputs: inp, notes
+    };
+  }
+  function run(period) {
+    if (!isPeriod(period)) throw fail(400, "Pick a month.");
+    const r = load().runs[period];
+    if (r && r.status === "final") return { period, status: "final", finalisedAt: r.finalisedAt, slips: Object.values(r.slips), totals: totals(Object.values(r.slips)), employer: r.employer };
+    const sdl = sdlLiable(), inputs = (r && r.inputs) || {};
+    const slips = allStaff().filter(x => x.include && (!x.start || x.start <= monthEnd(period)) && (!x.end || x.end >= period + "-01")).map(st => slip(st, period, inputs[st.id], sdl));
+    return { period, status: "draft", slips, totals: totals(slips), sdl, employer: settings().employer };
+  }
+  function totals(slips) {
+    const t = { gross: 0, net: 0, paye: 0, uif: 0, sdl: 0, people: slips.length };
+    for (const s of slips) { t.gross += s.gross; t.net += s.net; t.paye += s.paye; t.uif += s.uif + s.uifEmployer; t.sdl += s.sdl; }
+    for (const k of ["gross", "net", "paye", "uif", "sdl"]) t[k] = T.r2(t[k]);
+    t.emp201 = T.r2(t.paye + t.uif + t.sdl);
+    return t;
+  }
+  function setInputs(period, userId, o) {
+    if (!isPeriod(period)) throw fail(400, "Pick a month.");
+    const r = load().runs[period] = db.runs[period] || { status: "draft", inputs: {} };
+    if (r.status === "final") throw fail(409, "This month is finalised. Reopen it to make changes.");
+    if (!staffOf(userId)) throw fail(404, "That person is not in JoolzApp Biz.");
+    r.inputs = r.inputs || {}; r.inputs[userId] = cleanInputs(o); save(); return run(period);
+  }
+  function finalise(by, period) {
+    const cur = run(period); if (cur.status === "final") throw fail(409, "Already finalised.");
+    if (!cur.slips.length) throw fail(400, "Nobody is on the payroll this month (Staff: switch on Include in payroll).");
+    db.runs[period] = { ...(db.runs[period] || {}), status: "final", finalisedAt: new Date().toISOString(), by: by.id, employer: settings().employer, slips: Object.fromEntries(cur.slips.map(s => [s.userId, s])) };
+    save(); return run(period);
+  }
+  function reopen(period) {
+    const r = load().runs[period]; if (!r || r.status !== "final") throw fail(409, "That month is not finalised.");
+    r.status = "draft"; delete r.slips; delete r.finalisedAt; save(); return run(period);
+  }
+  // Finalised payslips only: that is what staff see.
+  function payslips(userId) { return Object.entries(load().runs).filter(([, r]) => r.status === "final" && r.slips && r.slips[userId]).map(([p, r]) => ({ period: p, net: r.slips[userId].net, gross: r.slips[userId].gross })).sort((a, b) => b.period.localeCompare(a.period)); }
+  function payslip(period, userId) { const r = load().runs[period]; if (!r || r.status !== "final" || !r.slips || !r.slips[userId]) return null; return { ...r.slips[userId], employerInfo: r.employer || settings().employer }; }
+
+  return { load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
+};
+Object.assign(module.exports, { cleanStaff, isPeriod, monthEnd });

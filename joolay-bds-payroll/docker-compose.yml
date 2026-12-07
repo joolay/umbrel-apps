@@ -1,0 +1,23 @@
+# BDS Payroll (Payroll & Leave): payslips with SARS PAYE/UIF/SDL and BCEA leave for Berea Dental Studio. Source: src/bds-payroll, built by .github/workflows/build-images.yml.
+# Sign-in uses JoolzApp Biz (JAB) accounts: JAB's data folder is mounted at /jab (read-write: sign-in counters, and the app adds its own tile to the JAB dashboard once).
+# It declares no POCKETBASE_APP_ID: it uses no PocketBase and no JoolzApp account. Keep the image tag equal to `version` in umbrel-app.yml.
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-bds-payroll_web_1
+      APP_PORT: 3937
+      # No Umbrel login: the app locks itself behind JoolzApp Biz accounts.
+      PROXY_AUTH_ADD: "false"
+
+  web:
+    image: ghcr.io/joolay/bds-payroll:1.0.0
+    restart: on-failure
+    stop_grace_period: 10s
+    # Host port 3938 gives it the LAN / Tailscale-address routes like the other apps.
+    ports:
+      - "3938:3937"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${UMBREL_ROOT}/app-data/joolay-jab/data:/jab
+    environment:
+      - JOOLZAPP_DASHBOARD=hidden
