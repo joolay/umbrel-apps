@@ -108,7 +108,7 @@ function state(user) {
     thirteenth: { enabled: s.thirteenth.enabled }
   };
   if (admin) {
-    o.settings = s; o.staff = store.allStaff(); o.leaveAll = store.all(); o.loansAll = store.allLoans(); o.reminders = store.reminders(); o.shared = shared.summary(); o.officialRateNow = require("./tax").officialRate(t.slice(0, 7));
+    o.settings = s; o.staff = store.allStaff(); o.leaveAll = store.all(); o.loansAll = store.allLoans(); o.reminders = store.reminders(); o.lapseAlerts = store.lapseAlerts(); o.shared = shared.summary(); o.officialRateNow = require("./tax").officialRate(t.slice(0, 7));
     o.balancesAll = Object.fromEntries(o.staff.map(x => [x.id, store.balancesOf(x.id)]));
   } else {
     // Others see who is away (names, dates and type only) so the calendar makes sense, never anyone's balances or pay.

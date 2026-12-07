@@ -84,7 +84,11 @@ module.exports = function makeStore({ dataDir, people: jabPeople }) {
   function setSettings(o) {
     const s = load().settings; o = o || {};
     if (o.employer) { const e = o.employer; s.employer = { name: str(e.name, 80), tradingName: str(e.tradingName, 80), payeRef: str(e.payeRef, 20), uifRef: str(e.uifRef, 20), sdlRef: str(e.sdlRef, 20), address: str(e.address, 200) }; }
-    if (o.policy) s.policy = L.cleanPolicy(o.policy);
+    if (o.policy) {
+      const was = s.policy || {}, next = L.cleanPolicy({ ...o.policy, lapseSince: was.lapse ? was.lapseSince : "" });
+      if (next.lapse && !next.lapseSince) next.lapseSince = today();   // the day it is switched on
+      s.policy = next;
+    }
     if (o.sdl) s.sdl = ["auto", "yes", "no"].includes(o.sdl) ? o.sdl : "auto";
     if (o.thirteenth) { const t = o.thirteenth; s.thirteenth = { enabled: !!t.enabled, pct: Math.min(200, Math.max(1, Math.round(+t.pct) || 100)), prorata: t.prorata !== false, month: Math.min(12, Math.max(1, Math.floor(+t.month) || 12)) }; }
     if ("officialRate" in o) s.officialRate = Math.min(30, Math.max(0, +o.officialRate || 0));   // 0 = use the SARS table in tax.js
@@ -404,6 +408,13 @@ module.exports = function makeStore({ dataDir, people: jabPeople }) {
   }
 
   function addMonths1(p, n) { const [y, m] = p.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); }
-  return { persist: () => save(), addCasual, renameOrRemoveCasual, daysWorked, dueDate, setSarsPaid, reminders, loansOf: id => loansOf(id).map(loanView), allLoans: () => load().loans.map(loanView), addLoan, loanAction, thirteenth, setThirteenth, load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
+  // Annual leave about to lapse (only when the lapse rule is on): admins are warned 60 days ahead so the person can still take it.
+  function lapseAlerts() {
+    if (!settings().policy.lapse) return [];
+    const t = today(), soon = L.addDays(t, 60);
+    return allStaff().filter(x => x.include).map(x => ({ x, a: balancesOf(x.id).annual })).filter(o => o.a.lapsing && o.a.lapsing.on <= soon && o.a.lapsing.days > 0)
+      .map(o => ({ userId: o.x.id, name: o.x.name, days: o.a.lapsing.days, on: o.a.lapsing.on }));
+  }
+  return { lapseAlerts, persist: () => save(), addCasual, renameOrRemoveCasual, daysWorked, dueDate, setSarsPaid, reminders, loansOf: id => loansOf(id).map(loanView), allLoans: () => load().loans.map(loanView), addLoan, loanAction, thirteenth, setThirteenth, load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
 };
 Object.assign(module.exports, { cleanStaff, isPeriod, monthEnd });

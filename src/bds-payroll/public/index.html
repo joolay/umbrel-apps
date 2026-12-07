@@ -156,7 +156,7 @@ dialog h2{margin:0 0 6px}
   // Reminders (admins): EMP201 (PAYE, UIF, SDL) due to SARS by the 7th, from the 1st of the month until it is marked paid.
   function remindBar() {
     if (!admin()) return "";
-    return (D().reminders || []).filter(function (r) { return r.overdue || r.daysLeft <= 7; }).map(function (r) {
+    return (D().lapseAlerts || []).map(function (l) { return '<div class="warn"><b>Leave: ' + esc(l.name) + " has " + l.days + " annual day" + (l.days === 1 ? "" : "s") + " that lapse on " + dd(l.on) + ".</b> Agree dates for her to take them before then.</div>"; }).join("") + (D().reminders || []).filter(function (r) { return r.overdue || r.daysLeft <= 7; }).map(function (r) {
       var when = r.overdue ? "was due " + dd(r.due) : r.daysLeft === 0 ? "is due today" : "is due by " + dd(r.due) + " (" + r.daysLeft + " day" + (r.daysLeft === 1 ? "" : "s") + ")";
       return '<div class="warn' + (r.overdue ? " late" : "") + '"><b>SARS: ' + esc(mlabel(r.period)) + " EMP201 " + when + ".</b> " + (r.finalised ? "Pay " + R(r.amount) + " (PAYE, UIF and SDL) and mark it paid." : "Finalise the payroll first, then file the EMP201 and pay.") +
         ' <button class="btn small" data-act="goPeriod" data-id="' + r.period + '">Open</button></div>';
@@ -165,7 +165,8 @@ dialog h2{margin:0 0 6px}
   function balCards(b, short) {
     if (!b) return "";
     var c = function (n, label, sub) { return '<div class="card bal' + (n < 0 ? " neg" : "") + '"><b>' + (Math.round(n * 100) / 100) + "</b><span>" + label + "</span>" + (sub ? "<small>" + sub + "</small>" : "") + "</div>"; };
-    return '<div class="bals">' + c(b.annual.left, "Annual days left", short ? "" : (b.annual.booked ? b.annual.booked + " booked ahead · " : "") + b.annual.perYear + " a year") +
+    var lap = b.annual.lapsing && b.annual.lapsing.days > 0 ? b.annual.lapsing.days + " lapse " + dd(b.annual.lapsing.on) : "";
+    return '<div class="bals">' + c(b.annual.left, "Annual days left", short ? "" : lap || ((b.annual.booked ? b.annual.booked + " booked ahead · " : "") + b.annual.perYear + " a year")) +
       c(b.sick.left, "Sick days left", short ? "" : b.sick.firstSixMonths ? "first 6 months: 1 day per 26 worked" : "until " + dd(b.sick.cycleTo)) +
       c(b.family.left, "Family days left", short ? "" : b.family.eligible ? "this year" : "after 4 months' work") + "</div>";
   }
@@ -185,7 +186,7 @@ dialog h2{margin:0 0 6px}
       var up = d.leaveAll.filter(function (l) { return l.status === "approved" && l.to >= t; }).sort(function (a, b) { return a.from.localeCompare(b.from); });
       h += '<h2 class="sec">Coming up</h2>' + (up.length ? '<div class="list">' + up.slice(0, 30).map(function (l) { return leaveRow(l, nameOf(l.userId), l.linkedTo ? "" : '<button class="btn small" data-act="cancel" data-id="' + l.id + '">Cancel</button>'); }).join("") + "</div>" : '<p class="hint">Nobody is booked off.</p>');
       var staff = d.staff.filter(function (s) { return s.include; });
-      h += '<h2 class="sec">Balances</h2>' + (staff.length ? '<div class="card"><table class="pay"><thead><tr><th>Person</th><th>Annual</th><th>Sick</th><th>Family</th></tr></thead><tbody>' + staff.map(function (s) { var b = d.balancesAll[s.id]; return "<tr><td>" + esc(s.name) + "</td><td>" + b.annual.left + "</td><td>" + b.sick.left + "</td><td>" + b.family.left + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="hint">Nobody is on the payroll yet: switch people on in Staff.</p>');
+      h += '<h2 class="sec">Balances</h2>' + (staff.length ? '<div class="card"><table class="pay"><thead><tr><th>Person</th><th>Annual</th><th>Sick</th><th>Family</th></tr></thead><tbody>' + staff.map(function (s) { var b = d.balancesAll[s.id]; return "<tr><td>" + esc(s.name) + (b.annual.lapsing && b.annual.lapsing.days > 0 ? '<div class="hint" style="margin:0">' + b.annual.lapsing.days + " annual lapse " + dd(b.annual.lapsing.on) + "</div>" : "") + "</td><td>" + b.annual.left + "</td><td>" + b.sick.left + "</td><td>" + b.family.left + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="hint">Nobody is on the payroll yet: switch people on in Staff.</p>');
     } else if (d.away && d.away.length) {
       h += '<h2 class="sec">Who’s away</h2><div class="list">' + d.away.map(function (a) { return '<div class="card item"><span class="dot"></span><div class="who"><b>' + esc(a.name) + "</b><span>" + esc(span(a)) + "</span></div></div>"; }).join("") + "</div>";
     }
@@ -493,7 +494,9 @@ dialog h2{margin:0 0 6px}
         inp("annual", "Annual leave (working days a year, 5-day week)", p.annual, "number") + inp("sick", "Sick leave (days per 3-year cycle)", p.sick, "number") +
         inp("family", "Family responsibility (days a year)", p.family, "number") + inp("parental", "Parental leave (days)", p.parental, "number") +
         inp("maternityMonths", "Maternity leave (months)", p.maternityMonths, "number") + inp("maternityPaidPct", "Maternity: % of pay the practice pays", p.maternityPaidPct, "number") +
-        '</div><div id="polw">' + s.warnings.map(function (w) { return '<div class="warn">' + esc(w) + "</div>"; }).join("") + '</div><div class="acts"><button class="btn primary">Save</button></div></form>';
+        '</div><label class="chk"><input type="checkbox" name="lapse"' + (p.lapse ? " checked" : "") + '> Unused annual leave lapses</label>' + inp("lapseMonths", "Months after the leave year ends", p.lapseMonths, "number") +
+        '<p class="hint">Off: unused days carry over for good. On: days still unused that long after their leave year (12 months from the start date) are removed; staff and you are warned 60 days before. It only applies to leave years ending from the day you switch it on, so no older days disappear. Have it in the contract, and only let days lapse if she had a fair chance to take them.' + (p.lapse && p.lapseSince ? " On since " + dd(p.lapseSince) + "." : "") + "</p>" +
+        '<div id="polw">' + s.warnings.map(function (w) { return '<div class="warn">' + esc(w) + "</div>"; }).join("") + '</div><div class="acts"><button class="btn primary">Save</button></div></form>';
       var opts = d.staff.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === s.follow.leader ? " selected" : "") + ">" + esc(x.name) + "</option>"; }).join("");
       var th = s.thirteenth;
       h += '<form class="card set" id="f-13"><h3>13th cheque</h3><label class="chk"><input type="checkbox" name="enabled"' + (th.enabled ? " checked" : "") + '> Show the 13th cheque calculator in Payroll</label><div class="two">' +
@@ -515,6 +518,7 @@ dialog h2{margin:0 0 6px}
     if (n("family") < b.family) w.push("Family responsibility leave is below the BCEA minimum of " + b.family + " days a year.");
     if (n("maternityMonths") < b.maternityMonths) w.push("Maternity leave is below the BCEA minimum of " + b.maternityMonths + " months.");
     if (n("parental") < b.parental) w.push("Parental leave is below the BCEA minimum of " + b.parental + " days.");
+    if (f.lapse.checked && n("lapseMonths") < 6) w.push("Unused leave lapsing sooner than 6 months after the leave year is shorter than the BCEA allows for taking it.");
     $("#polw").innerHTML = w.map(function (x) { return '<div class="warn">' + esc(x) + "</div>"; }).join("");
     return w;
   }
@@ -559,7 +563,7 @@ dialog h2{margin:0 0 6px}
     var f = e.target, id = f.id; if (!/^f-/.test(id)) return; e.preventDefault();
     var v = function (k) { return f[k].value; }, body;
     if (id === "f-emp") body = { employer: { name: v("name"), tradingName: v("tradingName"), payeRef: v("payeRef"), uifRef: v("uifRef"), sdlRef: v("sdlRef"), address: v("address") }, sdl: v("sdl") };
-    if (id === "f-pol") { if (polWarn(f).length && !confirm("These rules are below the legal minimum. Save anyway?")) return; body = { policy: { annual: v("annual"), sick: v("sick"), family: v("family"), parental: v("parental"), maternityMonths: v("maternityMonths"), maternityPaidPct: v("maternityPaidPct") } }; }
+    if (id === "f-pol") { if (polWarn(f).length && !confirm("These rules are below the legal minimum. Save anyway?")) return; body = { policy: { annual: v("annual"), sick: v("sick"), family: v("family"), parental: v("parental"), maternityMonths: v("maternityMonths"), maternityPaidPct: v("maternityPaidPct"), lapse: f.lapse.checked, lapseMonths: v("lapseMonths") } }; }
     if (id === "f-13") body = { thirteenth: { enabled: f.enabled.checked, pct: v("pct"), month: v("month"), prorata: f.prorata.checked } };
     if (id === "f-loan") body = { officialRate: v("officialRate") };
     if (id === "f-fol") body = { follow: { leader: v("leader"), staff: [].filter.call(f.querySelectorAll("[name=fs]"), function (c) { return c.checked; }).map(function (c) { return c.value; }), shortfall: v("shortfall") } };
