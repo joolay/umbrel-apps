@@ -276,9 +276,11 @@
     trim();
   }
   /* a short appointment shows only the lines that fit whole (name first), so nothing is cut in half or spills into the next one */
+  /* and where the quick Present button is showing (tablet), a line stops above it so the text never runs under the button (owner, 07/12/2026) */
   function trim() {
-    [].forEach.call(doc.querySelectorAll(".cal-day-view .cal-event"), function (box) {
-      var end = box.getBoundingClientRect().bottom + 1;
+    [].forEach.call(doc.querySelectorAll(".cal-day-view .cal-event, .cal-week-view .cal-event"), function (box) {
+      var end = box.getBoundingClientRect().bottom + 1, q = box.querySelector(".bds-qa"), qs = q && window.getComputedStyle(q);
+      if (q && qs.display !== "none" && qs.opacity !== "0") { var qt = q.getBoundingClientRect().top; if (qt > box.getBoundingClientRect().top) end = Math.min(end, qt - 2); }
       [].forEach.call(box.querySelectorAll(".bds-phone,.bds-note,.bds-ma"), function (l) { l.style.visibility = l.getBoundingClientRect().bottom > end ? "hidden" : ""; });
     });
   }
