@@ -36,7 +36,7 @@ module.exports = function whatsapp(opts) {
 
   /* ---------- messages ---------- */
   let db = null, saveT = null;
-  const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {} }; })());
+  const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {}, pats: j.pats && typeof j.pats === "object" ? j.pats : {} }; })());
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { writeJson(CHATS, data()); } catch (e) { console.error("whatsapp save", e.message); } }, 300); if (saveT.unref) saveT.unref(); };
   /* ---------- shared photos, PDFs and other files: kept in the practice's own data folder, shown only to people with WhatsApp access ---------- */
   const MEDIA = path.join(dir, "whatsapp-media"), MAX_FILE = 25 * 1024 * 1024, SAFE_ID = /^[A-Za-z0-9_-]{4,80}$/;
@@ -83,6 +83,41 @@ module.exports = function whatsapp(opts) {
   }
   const textOf = m => { const x = m && m.message; if (!x) return null; const t = x.conversation || (x.extendedTextMessage && x.extendedTextMessage.text) || (x.ephemeralMessage && x.ephemeralMessage.message && (x.ephemeralMessage.message.conversation || (x.ephemeralMessage.message.extendedTextMessage || {}).text)); if (t) return String(t).slice(0, MAX_TEXT); if (x.imageMessage) return "[Photo" + (x.imageMessage.caption ? ": " + String(x.imageMessage.caption).slice(0, 500) : "") + "]"; if (x.documentMessage) return "[Document]"; if (x.audioMessage) return "[Voice message]"; if (x.videoMessage) return "[Video]"; if (x.stickerMessage) return "[Sticker]"; if (x.contactMessage) return "[Contact]"; if (x.locationMessage) return "[Location]"; return null; };
 
+  /* ---------- ticks and who read what ----------
+     Outgoing messages: st 0 failed, 1 sending, 2 sent, 3 delivered, 4 read, 5 played (WhatsApp's own numbers), with the time of each step (sa, da, ra).
+     Incoming messages: rb lists the staff who opened them (u id, n name, r role, at). Only a receptionist opening a chat sends the patient WhatsApp's blue ticks
+     (owner, 07/12/2026); admin, doctor and assistant reads are kept inside BDS only. rs = when the blue ticks went to the patient, rq = waiting to be sent (not connected). */
+  const tsMs = t => { const n = Number(t && t.low !== undefined ? t.low : t); return n ? (n < 1e12 ? n * 1000 : n) : Date.now(); };
+  function outStatus(m, status, at) {
+    status = Number(status); if (!(status >= 0 && status <= 5)) return; const t = at || Date.now();
+    if (status === 0) { if ((m.st || 0) < 3) { m.st = 0; save(); } return; }
+    if (status <= (m.st || 0) && m.st !== 0) return; m.st = status;
+    if (status >= 2 && !m.sa) m.sa = t; if (status >= 3 && !m.da) m.da = t; if (status >= 4 && !m.ra) m.ra = t; save();
+  }
+  const SENDS_RECEIPT = new Set(["receptionist"]);
+  /* read on the practice phone (or another device linked to the number): WhatsApp has already sent the patient blue ticks, so BDS marks those messages read too */
+  const PHONE = { u: "phone", n: "Practice phone", r: "phone" };
+  function chatByJid(jid) { const n = numOf(jid), all = data().chats; return all[n] || Object.values(all).find(c => c.jid === jid) || null; }
+  function readElsewhere(c, list) {
+    const t = Date.now(); let ch = false;
+    for (const m of list) { if (m.d !== "in" || (m.rs && !m.rph)) continue;      /* blue ticks BDS sent itself come back the same way: not a phone read */ m.rb = Array.isArray(m.rb) ? m.rb : []; if (!m.rb.some(r => r.u === "phone")) { m.rb.push({ ...PHONE, at: t }); ch = true; } if (!m.rs) { m.rs = t; m.rph = 1; delete m.rq; ch = true; } }
+    const left = c.msgs.filter(m => m.d === "in" && !(m.rb || []).length).length; if ((c.unread || 0) > left) { c.unread = left; ch = true; }
+    if (ch) save();
+  }
+  async function sendReceipts(c, list) {
+    if (!list.length) return; if (st.state !== "connected" || !sock || !sock.readMessages) { for (const m of list) m.rq = 1; save(); return; }
+    try { await sock.readMessages(list.map(m => ({ remoteJid: c.jid, id: m.id, fromMe: false }))); const t = Date.now(); for (const m of list) { m.rs = t; delete m.rq; } }
+    catch (e) { for (const m of list) m.rq = 1; console.error("whatsapp receipt", String(e.message || e).slice(0, 100)); }
+    save();
+  }
+  async function flushReceipts() { for (const c of Object.values(data().chats)) { const l = c.msgs.filter(m => m.d === "in" && m.rq && m.id); if (l.length) await sendReceipts(c, l); } }
+  function markRead(num, user) {      // a staff member opened this chat: note who read each incoming message, and send blue ticks only for a receptionist
+    const c = data().chats[num]; if (!c || !user || !user.id) return; const t = Date.now(), role = String(user.role || ""), name = String(user.name || user.email || "").slice(0, 60), fresh = [];
+    for (const m of c.msgs) { if (m.d !== "in") continue; m.rb = Array.isArray(m.rb) ? m.rb : []; if (!m.rb.some(r => r.u === user.id)) { m.rb.push({ u: user.id, n: name, r: role, at: t }); if (m.rb.length > 20) m.rb.splice(0, m.rb.length - 20); }
+      if (SENDS_RECEIPT.has(role) && !m.rs && !m.rq && m.id && !/^l\d/.test(m.id)) fresh.push(m); }
+    if (c.unread) c.unread = 0; save(); if (fresh.length) sendReceipts(c, fresh).catch(() => {});
+  }
+
   /* ---------- the live link ---------- */
   const st = { state: "off", qr: "", qrSvg: "", number: "", name: "", error: "", at: 0 };
   let sock = null, lib = null, wantOn = false, retry = null, starting = false;
@@ -105,7 +140,7 @@ module.exports = function whatsapp(opts) {
       s.ev.on("connection.update", async u => {
         if (s !== sock) return;
         if (u.qr) { st.state = "qr"; st.qr = u.qr; st.qrSvg = await qrSvg(u.qr); st.at = Date.now(); }
-        if (u.connection === "open") { st.state = "connected"; st.qr = ""; st.qrSvg = ""; st.error = ""; st.at = Date.now(); const me = (s.user || {}); st.number = numOf(me.id); st.name = String(me.name || me.notify || ""); }
+        if (u.connection === "open") { st.state = "connected"; st.qr = ""; st.qrSvg = ""; st.error = ""; st.at = Date.now(); const me = (s.user || {}); st.number = numOf(me.id); st.name = String(me.name || me.notify || ""); flushReceipts().catch(() => {}); }
         if (u.connection === "close") {
           const code = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output && u.lastDisconnect.error.output.statusCode, DR = (B.DisconnectReason || {});
           sock = null; st.at = Date.now();
@@ -127,7 +162,9 @@ module.exports = function whatsapp(opts) {
           } catch (e) { console.error("whatsapp message", e.message); }
         }
       });
-      s.ev.on("messages.update", ups => { for (const u of ups || []) { const id = u.key && u.key.id, status = u.update && u.update.status; if (!id || !status) continue; for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id && x.d === "out"); if (m && status > (m.st || 0)) { m.st = status; save(); } } } });
+      s.ev.on("messages.update", ups => { for (const u of ups || []) { const id = u.key && u.key.id, status = u.update && u.update.status; if (!id || status == null) continue; for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id); if (!m) continue; if (m.d === "out") outStatus(m, status); else if (Number(status) >= 4) readElsewhere(c, [m]); } } });
+      s.ev.on("chats.update", ups => { for (const u of ups || []) { if (!u || !u.id || u.unreadCount !== 0) continue; const c = chatByJid(u.id); if (c) readElsewhere(c, c.msgs.filter(m => m.d === "in")); } });      // the chat was opened on the phone or WhatsApp Web
+      s.ev.on("message-receipt.update", ups => { for (const u of ups || []) { const id = u.key && u.key.id, r = u.receipt || {}; if (!id) continue; for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id && x.d === "out"); if (m) { if (r.readTimestamp) outStatus(m, 4, tsMs(r.readTimestamp)); else if (r.receiptTimestamp) outStatus(m, 3, tsMs(r.receiptTimestamp)); } } } });
     } catch (e) { sock = null; st.state = "off"; st.error = "Could not start WhatsApp: " + String(e.message || e).slice(0, 160); }
     finally { starting = false; }
   }
@@ -144,30 +181,33 @@ module.exports = function whatsapp(opts) {
   async function setEnabled(on) { const c = setConfig({ enabled: on }); if (on) await start(); else await stop(false); return c; }
   const attemptTimes = new Map();
   function rate(userId) { const now = Date.now(), a = (attemptTimes.get(userId) || []).filter(t => now - t < 60e3); a.push(now); attemptTimes.set(userId, a); if (a.length > 20) throw fail(429, "Slow down: WhatsApp can restrict a number that sends too fast."); }
-  async function sendText(phone, text, user, unid) {
+  async function sendText(phone, text, user, unid, cell) {      // unid: the patient whose screen it was sent from; cell: sent to the cell number on file (so not saved as an alternative number)
     if (st.state !== "connected" || !sock) throw fail(409, "WhatsApp is not connected. Ask the admin to link it in Settings, WhatsApp.");
     const num = normalise(phone), t = String(text || "").replace(/\r\n/g, "\n").trim(); if (!t) throw fail(400, "Write a message first."); if (t.length > MAX_TEXT) throw fail(400, "That message is too long.");
     rate(user.id);
     const c = data().chats[num]; let jid = c ? c.jid : num + "@s.whatsapp.net";
     if (!c) { try { const r = await sock.onWhatsApp(num); if (r && r[0] && r[0].exists === false) throw fail(404, "That number is not on WhatsApp."); if (r && r[0] && r[0].jid) jid = r[0].jid; } catch (e) { if (e.status) throw e; } }
     let r; try { r = await sock.sendMessage(jid, { text: t }); } catch (e) { throw fail(502, "WhatsApp did not accept the message (" + String(e.message || e).slice(0, 80) + ")."); }
-    const m = { id: String((r && r.key && r.key.id) || "l" + Date.now()), d: "out", t, at: Date.now(), by: user.id, byName: String(user.name || user.email || "").slice(0, 60), st: 1 };
-    addMsg(num, m, jid); if (unid) data().links[unid] = num, save(); return { message: m, phone: num };
+    const m = { id: String((r && r.key && r.key.id) || "l" + Date.now()), d: "out", t, at: Date.now(), by: user.id, byName: String(user.name || user.email || "").slice(0, 60), st: 1 }; if (r && r.status) outStatus(m, r.status);
+    addMsg(num, m, jid); if (unid) { data().pats[num] = unid; if (!cell) data().links[unid] = num; save(); } return { message: m, phone: num };
   }
-  function thread(phone, markRead) {
+  /* whose number is this: an alternative number linked to a patient, else the patient whose cell number on file it is (learnt when their screen is opened or a message is sent from it) */
+  function patientOf(num) { for (const [u, n] of Object.entries(data().links)) if (n === num) return u; return data().pats[num] || ""; }
+  function notePatient(num, unid) { if (num && unid && data().pats[num] !== unid) { data().pats[num] = unid; save(); } }
+  function thread(phone, reader, nameOf) {      // nameOf(unid): the patient's full name on file, shown instead of their WhatsApp name      // reader: the staff member opening the chat (their reads are recorded), or nothing to just look
     const num = normalise(phone), c = data().chats[num];
-    if (c && markRead && c.unread) { c.unread = 0; save(); }
+    if (c && reader && typeof reader === "object") markRead(num, reader); else if (c && reader && c.unread) { c.unread = 0; save(); }
     if (c) fetchProfile(num).catch(() => {});
-    return { phone: num, name: c ? c.name : "", pp: !!profile(num), messages: c ? c.msgs.slice(-200) : [] };
+    const u = patientOf(num), file = (u && nameOf && nameOf(u)) || "";
+    return { phone: num, name: file || (c ? c.name : ""), waName: c ? c.name : "", unid: u, pp: !!profile(num), messages: c ? c.msgs.slice(-200) : [] };
   }
-  function linkPatient(unid, phone) { if (!phone) { delete data().links[unid]; save(); return null; } const n = normalise(phone); data().links[unid] = n; save(); return n; }
+  function linkPatient(unid, phone) { if (!phone) { delete data().links[unid]; save(); return null; } const n = normalise(phone); data().links[unid] = n; data().pats[n] = unid; save(); return n; }
   const phoneOf = unid => data().links[unid] || "";
   function inbox(nameOf) {      // newest first; nameOf(unid) -> the patient's name (looked up from the practice's own saved patients)
-    const byNum = {}; for (const [u, n] of Object.entries(data().links)) (byNum[n] = byNum[n] || []).push(u);
-    return Object.entries(data().chats).filter(([, c]) => c.msgs.length).map(([num, c]) => { const l = c.msgs[c.msgs.length - 1], u = (byNum[num] || [])[0]; return { phone: num, name: (u && nameOf && nameOf(u)) || c.name || "", unid: u || "", pp: !!(c.pp && c.pp.ok), unread: c.unread || 0, last: c.last, preview: String(l.t).slice(0, 80), dir: l.d }; }).sort((a, b) => b.last - a.last).slice(0, 200);
+    return Object.entries(data().chats).filter(([, c]) => c.msgs.length).map(([num, c]) => { const l = c.msgs[c.msgs.length - 1], u = patientOf(num); return { phone: num, name: (u && nameOf && nameOf(u)) || c.name || "", waName: c.name || "", unid: u || "", pp: !!(c.pp && c.pp.ok), unread: c.unread || 0, last: c.last, preview: String(l.t).slice(0, 80), dir: l.d, st: l.d === "out" ? l.st : undefined }; }).sort((a, b) => b.last - a.last).slice(0, 200);
   }
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); if (config().enabled && linkedBefore()) start().catch(() => {}); };
-  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, flush, boot, _inject: o => Object.assign(opts, o), _st: st };
+  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, flush, boot, markRead, readElsewhere, patientOf, notePatient, _inject: o => Object.assign(opts, o), _st: st };
 };

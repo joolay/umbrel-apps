@@ -206,11 +206,11 @@ const fake = http.createServer((req, res) => {
   });
   await ok("WhatsApp: admin settings, selected people, send and receive", async () => {      // a fake WhatsApp library: nothing is ever sent to WhatsApp
     const { wa } = require("./server"), EE = require("events"), sent = []; let sk;
-    wa._inject({ qr: async s => "<svg>" + s + "</svg>", logger: { level: "silent", child() { return this; }, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }, lib: {
+    const readSent = []; wa._inject({ qr: async s => "<svg>" + s + "</svg>", logger: { level: "silent", child() { return this; }, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }, lib: {
       useMultiFileAuthState: async d => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "creds.json"), "{}"); return { state: {}, saveCreds() {} }; },
       DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
       downloadMediaMessage: async () => Buffer.from("FILEDATA"),
-      makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); return { key: { id: "M" + sent.length } }; }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
+      makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); return { key: { id: "M" + sent.length } }; }, readMessages: async keys => { readSent.push(...keys); }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
     const UA = (await call("GET", "/api/account/me", null, T.assistant)).j.user.id, UR = (await call("GET", "/api/account/me", null, T.rec)).j.user.id;
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.allowed, false);
     const g0 = await call("GET", "/api/whatsapp", null, T.admin); assert.ok(g0.j.users.length >= 3 && g0.j.cc === "27" && !g0.j.qrSvg);
@@ -241,9 +241,42 @@ const fake = http.createServer((req, res) => {
     assert.ok((await call("GET", "/api/whatsapp/patient/" + UNID, null, T.assistant)).j.thread.messages.some(x => x.id === "IMG12345" && x.gone && !x.f), "the message stays, marked removed");
     assert.strictEqual((await call("PUT", "/api/whatsapp/config", { keepDays: 45 }, T.admin)).s, 400); assert.strictEqual((await call("PUT", "/api/whatsapp/config", { keepDays: 30 }, T.admin)).s, 200);
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 0, "opening the chat marked it read");
+    {      // ticks: delivered/read times kept; an assistant opening the chat is recorded but sends no blue ticks, a receptionist opening it does (once)
+      const o = pt.thread.messages[0], i1 = pt.thread.messages[1]; assert.ok(o.sa && o.da && o.ra, "each tick step has a time");
+      assert.strictEqual(readSent.length, 0, "an assistant never sends the patient blue ticks"); assert.ok(i1.rb.some(x => x.r === "assistant"), "the assistant's read is recorded");
+      assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA, UR] }, T.admin)).s, 200);
+      await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.admin); assert.strictEqual(readSent.length, 0, "nor does an admin");
+      const pr = (await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.rec)).j; await new Promise(r => setTimeout(r, 20));
+      assert.deepStrictEqual(readSent.map(k => k.id), ["IN1", "IMG12345", "DOC12345"], "a receptionist opening the chat sends blue ticks for every patient message"); assert.ok(readSent[0].remoteJid === "27821234567@s.whatsapp.net" && readSent[0].fromMe === false);
+      await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.rec); await new Promise(r => setTimeout(r, 20)); assert.strictEqual(readSent.length, 3, "only once");
+      const after = (await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.admin)).j.thread.messages[1]; assert.ok(after.rs, "blue ticks time kept"); assert.deepStrictEqual(after.rb.map(x => x.r).sort(), ["admin", "assistant", "receptionist"]);
+      sk.ev.emit("messages.update", [{ key: { id: "M1" }, update: { status: 0 } }]); assert.strictEqual((await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.admin)).j.thread.messages[0].st, 4, "a read message never goes back to failed");
+      assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA] }, T.admin)).s, 200);
+    }
     sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN2" }, message: { extendedTextMessage: { text: "Hello?" } }, pushName: "Stranger" }] });
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 1);
+    {      // read on the practice phone: WhatsApp's read-self update, or the chat's unread count dropping to 0, marks it read in BDS too (no extra blue ticks sent)
+      const before = readSent.length;
+      sk.ev.emit("messages.update", [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN2", fromMe: false }, update: { status: 4 } }]);
+      assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 0, "read on the phone clears the BDS unread count");
+      const m2 = (await call("GET", "/api/whatsapp/thread?phone=27829998888", null, T.admin)).j.messages[0]; assert.ok(m2.rs && m2.rph && m2.rb.some(r => r.u === "phone"), "marked read on the practice phone");
+      sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN3" }, message: { conversation: "Still there?" } }] });
+      assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 1);
+      sk.ev.emit("chats.update", [{ id: "27829998888@s.whatsapp.net", unreadCount: 0 }]);
+      assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 0, "opening the chat on the phone clears it too");
+      assert.strictEqual(readSent.length, before, "BDS sends no blue ticks of its own for messages read on the phone");
+      assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 0); sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN4" }, message: { extendedTextMessage: { text: "Hello?" } }, pushName: "Stranger" }] });
+    }
     const ib = (await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats; assert.strictEqual(ib.length, 2); assert.strictEqual(ib[0].phone, "27829998888"); assert.strictEqual(ib[1].name, "Test Patient"); assert.strictEqual(ib[1].unid, UNID);
+    {      // names: the patient's full name on file is shown, not their WhatsApp name; a chat on the cell number on file shows on the patient's screen
+      const th = (await call("GET", "/api/whatsapp/thread?phone=27821234567", null, T.admin)).j; assert.strictEqual(th.name, "Test Patient"); assert.strictEqual(th.waName, "Anna");
+      sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27831112222@s.whatsapp.net", id: "CELL1" }, message: { conversation: "Hi it's me" }, pushName: "Mom ❤" }] });
+      assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27831112222").name, "Mom ❤", "unknown number: WhatsApp name");
+      assert.strictEqual((await call("POST", "/api/patients", { unid: UNID2 }, T.admin)).s < 300, true, "open the second patient"); const pcr = await call("GET", `/api/whatsapp/patient/${UNID2}?cell=${encodeURIComponent("083 111 2222")}`, null, T.admin), pc = pcr.j; assert.strictEqual(pcr.s, 200, pcr.t); assert.strictEqual(pc.phone, "", "the cell number is not an alternative number"); assert.strictEqual(pc.thread.phone, "27831112222"); assert.strictEqual(pc.thread.name, "Other Person"); assert.strictEqual(pc.thread.messages.length, 1);
+      assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27831112222").name, "Other Person", "once the patient's screen was opened, the inbox shows the name on file");
+      await call("POST", "/api/whatsapp/send", { phone: "0845556666", text: "Hello", unid: UNID2, cell: true }, T.assistant);
+      assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27845556666").name, "Other Person", "sending to the cell number on file ties it to the patient");
+    }
     assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "" }, T.assistant)).j.phone, ""); assert.strictEqual((await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.assistant)).j.phone, "");
     assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "0821234567" }, T.assistant)).j.phone, "27821234567");
     const log = fs.readFileSync(path.join(process.env.DATA_DIR, "audit.log"), "utf8"); assert.ok(log.includes("whatsapp.send") && !log.includes("Your appointment"), "the audit log never holds message text");

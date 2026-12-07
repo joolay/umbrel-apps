@@ -66,6 +66,8 @@ html .bds-wrap{height:auto!important;min-height:0!important}
 .bds-new{position:absolute;top:-11px;right:10px;z-index:4;display:flex;align-items:center;height:26px;box-sizing:border-box;padding:0 8px;border-radius:13px;background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35);color:#d62f2f;font-size:11px;font-weight:800;line-height:1;pointer-events:none}
 .bds-new-m{display:inline-block;margin-right:4px;padding:0 5px;border-radius:7px;background:#fff;box-shadow:0 1px 3px rgba(31,42,68,.35);color:#d62f2f;font-size:.8em;font-weight:800}
 .bds-new.bds-recent,.bds-new-m.bds-recent{color:#1f7a45}
+/* time since the last visit: -6m blue (2 to 6 months), +6m and longer amber-brown (due or overdue for a check-up) */
+.bds-new.bds-m6,.bds-new-m.bds-m6{color:#1d5fb4}.bds-new.bds-ago,.bds-new-m.bds-ago{color:#a35a00}
 html body{padding-left:6px!important;padding-right:10px!important;box-sizing:border-box}
 /* eMD's wrapper clipped 15px off each side of the grid (bootstrap row margins): the Saturday cell and its icon were cut off */
 html .bds-wrap{overflow:visible!important}
@@ -123,6 +125,8 @@ html.bds-quick .modal,html.bds-quick .modal-backdrop{opacity:0!important;pointer
 .cal-month-view .cal-day-badge{display:none!important}
 .bds-mlist{display:flex;flex-direction:column;gap:2px;padding:0 4px 4px;min-width:0;pointer-events:none}
 .bds-mp{display:block;box-sizing:border-box;font-size:11px;line-height:15px;height:15px;padding:0 6px;border-radius:6px;border-left:3px solid var(--mp,#2a6bab);background:color-mix(in srgb,var(--ms,#c1ddf9) 70%,var(--glass-strong,#fff));color:var(--text,#1b2233);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* month view: the name shortens with "..." and the New / Recent / -6m ... bubble stays at the right-hand end */
+.bds-mp{display:flex!important;align-items:center;gap:4px}.bds-mp .bds-mt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bds-mp .bds-new-m{flex:none;margin:0 0 0 auto!important;line-height:1.25}
 .bds-mp.bds-plain{border-left-color:var(--muted,#6b7488);background:color-mix(in srgb,var(--muted,#6b7488) 22%,var(--glass-strong,#fff))}
 .bds-more{font-size:10px;line-height:13px;color:var(--muted,#6b7488);font-weight:600;padding-left:4px}
 .cal-month-view .cal-cell-top{flex:0 0 auto!important;min-height:0!important}
@@ -369,3 +373,53 @@ html .cal-week-view .cal-event .bds-qa{right:6px;bottom:-10px;gap:2px}
 html .cal-week-view .cal-event .bds-q{width:18px;height:18px;box-shadow:0 1px 4px rgba(31,42,68,.3)}
 html .cal-week-view .cal-event .bds-q svg{width:12px;height:12px}
 html .cal-day-view .cal-event .bds-q{width:26px;height:26px}
+/* ---------- Calendar settings (eMD's "Settings & Preferences" side panel, #slide-out), redesigned as a BDS glass sheet (owner, 07/12/2026).
+   CSS only: eMD's own controls stay where they are and still save to eMD exactly as before. ---------- */
+html #slide-out.side-nav{width:min(340px,92vw)!important;height:auto!important;max-height:calc(100% - 20px)!important;top:10px!important;left:10px!important;bottom:auto!important;padding:18px 18px 14px!important;overflow-y:auto!important;
+  background:var(--glass-strong,rgba(255,255,255,.86))!important;-webkit-backdrop-filter:blur(24px) saturate(1.3);backdrop-filter:blur(24px) saturate(1.3);border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;border-radius:var(--r,18px)!important;box-shadow:0 18px 50px rgba(20,28,48,.28)!important;color:var(--text,#1b2233)!important;display:flex!important;flex-direction:column;gap:0}
+/* no slide-in (owner, 07/12/2026): the panel simply appears and disappears. eMD hides it by moving it left by its own width (inline translateX(-100%)), so a closed panel is also hidden outright (the 10px gap would leave a strip showing) */
+html #slide-out.side-nav,html mdb-side-nav,html .sidenav-overlay{transition:none!important;animation:none!important}
+html #slide-out.side-nav{visibility:visible}
+html #slide-out.side-nav[style*="translateX(-"]{visibility:hidden;box-shadow:none!important}
+html #slide-out.side-nav .row{margin:0!important;display:block}
+html #slide-out.side-nav .row>[class*=col]{padding:0!important;max-width:none!important;flex:none!important;width:auto!important;text-align:left!important;position:static!important}
+html #slide-out.side-nav br,html #slide-out.side-nav hr{display:none!important}
+/* close: a round button in the top right corner (eMD's was white on white) */
+html #slide-out .fixed-top{position:static!important;height:0}
+html #slide-out button.close{position:absolute!important;top:12px;right:12px;z-index:2;width:36px;height:36px;display:flex!important;align-items:center;justify-content:center;padding:0!important;margin:0!important;border-radius:50%!important;background:var(--chip,#eef1f8)!important;border:1px solid var(--line,#e1e5ee)!important;color:var(--text,#1b2233)!important;text-shadow:none!important;opacity:1!important;font-size:0!important;line-height:1!important;font-weight:400!important;float:none!important}
+html #slide-out button.close span{display:none}html #slide-out button.close::before{content:"\00d7";font-size:24px;line-height:1;margin-top:-2px}
+html #slide-out button.close:hover{background:var(--glass-strong,#fff)!important}
+/* title and the line under it */
+html #slide-out h4{margin:2px 44px 2px 0!important;font-size:20px!important;line-height:1.2!important;text-align:left!important;color:var(--text,#1b2233)!important}
+html #slide-out h4 strong{font-weight:700}
+html #slide-out h4+p{margin:0 0 8px!important;font-size:13px!important;color:var(--muted,#6b7488)!important}
+/* field names ("Default doctor:", "Default view:", "Business-hours", "Open:", "Close:") */
+html #slide-out .col.text-center>p,html #slide-out .col-12,html #slide-out .col-5{display:block;margin:16px 0 6px!important;font-size:12px!important;font-weight:700!important;letter-spacing:.02em;color:var(--muted,#6b7488)!important;text-align:left!important}
+html #slide-out .col-12{margin-top:20px!important;padding-top:14px!important;border-top:1px solid var(--line,#e1e5ee)!important;font-size:13px!important;color:var(--text,#1b2233)!important}
+/* the two drop-downs: full-width fields with the arrow on the right */
+html #slide-out .btn-group{display:block!important;width:100%!important;position:relative}
+html #slide-out .btn-group>.btn.dropdown-toggle{width:100%!important;height:44px;margin:0!important;padding:0 40px 0 14px!important;display:flex!important;align-items:center;justify-content:flex-start;text-align:left!important;text-transform:capitalize!important;font-size:15px!important;font-weight:600!important;letter-spacing:0!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:var(--chip,#eef1f8)!important;color:var(--text,#1b2233)!important;border:1px solid var(--line,#e1e5ee)!important;border-radius:var(--r-sm,12px)!important;box-shadow:inset 0 1px 2px rgba(20,28,48,.06)!important}
+html #slide-out .btn-group>.btn.dropdown-toggle::after{position:absolute;right:14px;top:50%;margin:-2px 0 0!important;border-top-color:var(--muted,#6b7488)!important}
+html #slide-out .btn-group>.btn.dropdown-toggle:focus{outline:2px solid var(--accent,#3b6df0)!important;outline-offset:1px}
+html #slide-out .dropdown-menu{width:100%!important;min-width:0!important;margin-top:4px!important;padding:4px!important;background:var(--solid,#fbfcfe)!important;border:1px solid var(--line,#e1e5ee)!important;border-radius:var(--r-sm,12px)!important;box-shadow:0 10px 30px rgba(20,28,48,.22)!important;z-index:5}
+html #slide-out .dropdown-menu .dropdown-item{padding:10px 12px!important;margin:0!important;height:auto!important;min-height:0!important;line-height:1.3!important;border-radius:8px;font-size:15px!important;color:var(--text,#1b2233)!important;text-transform:capitalize}
+html #slide-out .dropdown-menu .dropdown-item:hover,html #slide-out .dropdown-menu .dropdown-item:focus{background:color-mix(in srgb,var(--accent,#3b6df0) 14%,transparent)!important;color:var(--text,#1b2233)!important}
+/* Unavailable dates: a full-width accent outline button */
+html #slide-out .w-100.mt-2.text-center{margin-top:14px!important}
+html #slide-out .w-100.mt-2.text-center>.btn{width:100%!important;height:44px;margin:0!important;padding:0 14px!important;text-transform:none!important;font-size:15px!important;font-weight:600!important;letter-spacing:0!important;background:transparent!important;color:var(--accent,#3b6df0)!important;border:1.5px solid var(--accent,#3b6df0)!important;border-radius:var(--r-pill,999px)!important;box-shadow:none!important}
+html #slide-out .w-100.mt-2.text-center>.btn:hover{background:color-mix(in srgb,var(--accent,#3b6df0) 10%,transparent)!important}
+/* business hours: Open and Close side by side, each a label over a time field */
+html #slide-out .col.text-center>.row:has(.col-5){display:inline-block!important;width:calc(50% - 8px);vertical-align:top}
+html #slide-out .col.text-center>.row:has(.col-5)+.row:has(.col-5){margin-left:10px!important}
+html #slide-out .col-5{margin-top:4px!important}
+html #slide-out .col-7{display:block}
+html #slide-out input[type=time]{width:100%!important;height:44px!important;padding:0 10px!important;margin:0!important;font-size:16px!important;font-family:inherit;color:var(--text,#1b2233)!important;background:var(--chip,#eef1f8)!important;border:1px solid var(--line,#e1e5ee)!important;border-radius:var(--r-sm,12px)!important;box-shadow:inset 0 1px 2px rgba(20,28,48,.06)!important;color-scheme:light dark}
+html #slide-out input[type=time]:focus{outline:2px solid var(--accent,#3b6df0)!important;outline-offset:1px}
+/* Logout (signs out of eMD): quiet red text button at the bottom; eMD's version line under it */
+html #slide-out>.row:has(.btn-secondary){margin-top:22px!important;padding-top:14px!important;border-top:1px solid var(--line,#e1e5ee)!important}
+html #slide-out .btn.btn-secondary.btn-sm{width:100%!important;height:40px;margin:0!important;text-transform:none!important;font-size:14px!important;font-weight:600!important;letter-spacing:0!important;background:transparent!important;color:var(--danger,#d64545)!important;border:1px solid color-mix(in srgb,var(--danger,#d64545) 40%,transparent)!important;border-radius:var(--r-pill,999px)!important;box-shadow:none!important}
+html #slide-out .fixed-bottom{position:static!important;margin-top:10px!important;font-size:11px!important;color:var(--muted,#6b7488)!important;text-align:center;width:100%!important;display:block!important}
+html #slide-out .fixed-bottom>[class*=col]{width:100%!important}
+html #slide-out .fixed-bottom{display:flex!important;justify-content:center}
+html #slide-out .fixed-bottom *{text-align:center!important;color:inherit!important;font-size:inherit!important}

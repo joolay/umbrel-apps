@@ -184,22 +184,30 @@
     try { fetch("/api/patfirst?unid=" + u, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && typeof j.first === "string") { FIRST[u] = j; soon(); } else retry(); }).catch(retry).then(done); } catch (e) { retry(); done(); }
   }
   function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
-  /* "New", "Recent" or "" for a booking */
+  /* the same day n calendar months before d (30 April minus 2 months is 28/29 February) */
+  function back(d, n) { var f = new Date(d.getFullYear(), d.getMonth() - n, 1); f.setDate(Math.min(d.getDate(), new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate())); return iso(f); }
+  /* the bubble for a booking, from the patient's last visit before the day of the booking (owner, 07/12/2026):
+     New = no history; Recent = under 2 months; -6m = 2 to 6 months; +6m = 6 months to 1 year; +1y = 1 to 1.5 years; +1.5y = 1.5 to 2 years; and on in half years (+2y, +2.5y ...) */
   function mark(ev) {
     var u = String(ev && ev.pat_refunid || "").toUpperCase(); if (!u) return "";
     if (!(u in FIRST)) { history(u); return ""; }
     var d = new Date(ev.start), day = iso(d), h = FIRST[u];
     if (!h.first || h.first >= day) return "New";
-    var from = new Date(d.getFullYear(), d.getMonth() - 2, 1); from.setDate(Math.min(d.getDate(), new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate()));   /* 2 calendar months back; 30 April goes to 28/29 February */
-    var lo = iso(from);
-    return (h.visits || []).some(function (v) { return v >= lo && v < day; }) ? "Recent" : "";
+    var last = ""; (h.visits || []).forEach(function (v) { if (v < day && v > last) last = v; }); if (!last) return "";
+    if (last >= back(d, 2)) return "Recent";
+    if (last >= back(d, 6)) return "-6m";
+    if (last >= back(d, 12)) return "+6m";
+    for (var n = 18; n <= 600; n += 6) if (last >= back(d, n)) return "+" + (n - 6) / 12 + "y";
+    return "+50y";
   }
+  function markClass(m) { return m === "Recent" ? " bds-recent" : m === "-6m" ? " bds-m6" : m.charAt(0) === "+" ? " bds-ago" : ""; }
+  function markTitle(m) { return m === "New" ? "New patient: no previous history" : m === "Recent" ? "Last visit less than 2 months before this booking" : m === "-6m" ? "Last visit 2 to 6 months before this booking" : m === "+6m" ? "Last visit 6 months to 1 year before this booking" : "Last visit more than " + m.slice(1).replace("y", " year" + (m === "+1y" ? "" : "s")) + " before this booking"; }
   /* the bubble sits on the top border, just left of eMD's status icons */
   function bubble(box, ev) {
     var old = box.querySelector(".bds-new"), m = mark(ev);
     if (!m) { if (old) old.remove(); return; }
     if (!old) { old = doc.createElement("span"); box.appendChild(old); }
-    if (old.textContent !== m) { old.className = "bds-new" + (m === "Recent" ? " bds-recent" : ""); old.textContent = m; old.title = m === "New" ? "New patient: no previous history" : "Visited in the 2 months before this booking"; }
+    if (old.textContent !== m) { old.className = "bds-new" + markClass(m); old.textContent = m; old.title = markTitle(m); }
     var wk = !!(box.closest && box.closest(".cal-week-view")), a = box.querySelector("mwl-calendar-event-actions"), r = (a && a.offsetWidth ? a.offsetWidth + (wk ? 8 : 13) : (wk ? 6 : 10)) + "px"; if (old.style.right !== r) old.style.right = r;
   }
   function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm; else if (x.pat_refunid) { var pu = String(x.pat_refunid).toUpperCase(); if (PAT[pu]) DEMO[String(x.id)] = PAT[pu]; else lookup(x); }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
@@ -323,7 +331,9 @@
         evs.slice(0, show).forEach(function (e) {
           var d = new Date(e.start), t = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2), s = doc.createElement("span"), col = e.color || {};
           s.className = "bds-mp" + (e.pat_refunid ? "" : " bds-plain"); if (e.pat_refunid && col.primary) { s.style.setProperty("--mp", col.primary); s.style.setProperty("--ms", col.secondary || col.primary); }
-          s.textContent = t + " " + String(e.title || "").replace(/\s+/g, " ").trim() + (NOTES[String(e.id)] ? " \u270E" : ""); s.title = s.textContent; var mk = mark(e); if (mk) { var nw = doc.createElement("b"); nw.className = "bds-new-m" + (mk === "Recent" ? " bds-recent" : ""); nw.textContent = mk; s.insertBefore(nw, s.firstChild); } old.appendChild(s);
+          /* the booking's time and name, then its bubble at the right-hand end (owner, 07/12/2026: no pencil for notes on the month view) */
+          var tx = doc.createElement("span"); tx.className = "bds-mt"; tx.textContent = t + " " + String(e.title || "").replace(/\s+/g, " ").trim(); s.appendChild(tx); s.title = tx.textContent + (NOTES[String(e.id)] ? " (has a note)" : "");
+          var mk = mark(e); if (mk) { var nw = doc.createElement("b"); nw.className = "bds-new-m" + markClass(mk); nw.textContent = mk; nw.title = markTitle(mk); s.appendChild(nw); } old.appendChild(s);
         });
         if (evs.length > show) { var m = doc.createElement("span"); m.className = "bds-more"; m.textContent = "+" + (evs.length - show) + " more"; old.appendChild(m); }
       } catch (e) { /* leave this day as eMD draws it */ }

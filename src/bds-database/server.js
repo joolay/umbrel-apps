@@ -145,6 +145,7 @@ async function api(req, res, p, user, url) {
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
   if (p.startsWith("/api/whatsapp")) {      // WhatsApp Web link: settings are admin-only, messaging only for the people the admin selected (and the admin)
+    const nameOf = u => { try { const x = store.patient(u); return x ? x.label.name : ""; } catch { return ""; } };      // the patient's full name as on file (eMD)
     const J2 = async () => JSON.parse((await readBody(req)).toString() || "{}"), ok = wa.isAllowed(user), cfg = wa.config(), s = wa.status();
     if (p === "/api/whatsapp" && m === "GET") {
       const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
@@ -156,7 +157,7 @@ async function api(req, res, p, user, url) {
     if (p === "/api/whatsapp/unlink" && m === "POST") { need(user, "settings"); await wa.stop(true); audit(user, "whatsapp.unlink"); if (wa.config().enabled) await wa.start(); return send(res, 200, { ok: true }); }
     if (!ok) throw Object.assign(new Error("You have not been given WhatsApp access. Ask the admin."), { status: 403 });
     if (!cfg.enabled) throw Object.assign(new Error("WhatsApp is switched off."), { status: 409 });
-    if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); return send(res, 200, { chats: wa.inbox(u => { const x = store.patient(u); return x ? x.label.name : ""; }), connected: s.state === "connected" }); }
+    if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); return send(res, 200, { chats: wa.inbox(nameOf), connected: s.state === "connected" }); }
     if (p === "/api/whatsapp/save-image" && m === "POST") {      // copy a shared photo or PDF into the patient's own images (kept for good, with the bin and audit trail)
       need(user, "search"); need(user, "img.write"); const b = await J2(), f = wa.media(String(b.id || "")), unid = String(b.unid || "");
       if (!f) return send(res, 404, { code: "not_found", message: "That file is no longer available." }); if (!/^[0-9A-F]{32}$/.test(unid) || !store.patient(unid)) return send(res, 404, { code: "not_found", message: "Open the patient first." });
@@ -177,10 +178,14 @@ async function api(req, res, p, user, url) {
       return fs.createReadStream(f.path).pipe(res);
     }
     let wm = /^\/api\/whatsapp\/patient\/([0-9A-F]{32})$/.exec(p);
-    if (wm && m === "GET") { need(user, "search"); const pt = store.patient(wm[1]); if (!pt) return send(res, 404, { code: "not_found" }); const num = wa.phoneOf(wm[1]); audit(user, "whatsapp.view", wm[1]); return send(res, 200, { phone: num, connected: s.state === "connected", thread: num ? wa.thread(num, true) : { phone: "", name: "", messages: [] } }); }
-    if (p === "/api/whatsapp/thread" && m === "GET") { need(user, "search"); audit(user, "whatsapp.view"); return send(res, 200, { ...wa.thread(url.searchParams.get("phone") || "", true), connected: s.state === "connected" }); }
+    if (wm && m === "GET") {      // the patient's chat: their alternative number if one is set, else the cell number on file (sent by the page from eMD as ?cell=)
+      need(user, "search"); const pt = store.patient(wm[1]); if (!pt) return send(res, 404, { code: "not_found" }); const num = wa.phoneOf(wm[1]); let cellNum = ""; try { if (!num && url.searchParams.get("cell")) cellNum = wa.normalise(url.searchParams.get("cell")); } catch {}
+      if (cellNum) wa.notePatient(cellNum, wm[1]); const tn = num || cellNum; audit(user, "whatsapp.view", wm[1]);
+      return send(res, 200, { phone: num, connected: s.state === "connected", thread: tn ? { ...wa.thread(tn, user, nameOf), name: pt.label.name || "" } : { phone: "", name: pt.label.name || "", messages: [] } });
+    }
+    if (p === "/api/whatsapp/thread" && m === "GET") { need(user, "search"); audit(user, "whatsapp.view"); return send(res, 200, { ...wa.thread(url.searchParams.get("phone") || "", user, nameOf), connected: s.state === "connected" }); }
     if (p === "/api/whatsapp/link" && m === "PUT") { need(user, "search"); const b = await J2(); if (!store.patient(String(b.unid || ""))) return send(res, 404, { code: "not_found" }); const n = wa.linkPatient(String(b.unid), b.phone ? String(b.phone) : ""); audit(user, "whatsapp.link", String(b.unid)); return send(res, 200, { phone: n || "" }); }
-    if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, b.cell ? "" : unid); /* sending to the saved cell number does not make it an alternative number */ audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
+    if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, unid, !!b.cell); /* sending to the saved cell number does not make it an alternative number, but does tie the number to the patient's name */ audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
     return send(res, 404, { code: "not_found" });
   }
   if (p === "/api/prefs" && m === "PUT") {
