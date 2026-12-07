@@ -180,19 +180,21 @@ group("casual workers: paid for hours or days, no UIF under 24 hours, leave from
   store.renameOrRemoveCasual(c.id, { remove: true });
   assert.ok(!store.allStaff().some(x => x.id === c.id)); assert.ok(store.payslip("2026-10", c.id));   // gone from the list, payslips kept
 });
-group("shared staff: work logged, invoices, cash payments with proof, never on payroll", () => {
-  const sh = require("./shared")({ dataDir: dir, db: store.load, save: store.persist, today: store.today });
-  sh.setPractice({ name: "Dr Patel's practice" });
+group("shared staff: a monthly contribution to the other practice, cash with proof, never on payroll", () => {
+  const sh = require("./shared")({ dataDir: dir, db: store.load, save: store.persist, today: () => "2026-12-07" });
+  sh.setPractice({ name: "Dr Patel's practice", staffName: "Nomsa", monthly: 1500, from: "2026-10" });
   const pr = sh.summary().practices[0];
-  sh.setPerson({ name: "Nomsa (hygienist)", practiceId: pr.id, rate: 450, unit: "session" });
-  const pe = sh.summary().people[0];
-  sh.addWork({ personId: pe.id, qty: 2, date: "2026-12-03" });
-  sh.addInvoice({ practiceId: pr.id, number: "INV-41", amount: 900, date: "2026-12-05" });
-  sh.addPayment({ practiceId: pr.id, amount: 500, method: "cash", date: "2026-12-06" }, doc);
+  assert.strictEqual(pr.due, 4500); assert.strictEqual(pr.owed, 4500); assert.strictEqual(pr.months.length, 3);   // October, November, December
+  sh.addPayment({ practiceId: pr.id, month: "2026-10", amount: 1500, method: "cash", receiptNo: "R-101", date: "2026-10-31" }, doc);
+  sh.addPayment({ practiceId: pr.id, month: "2026-11", amount: 1500, method: "cash", date: "2026-11-30" }, doc);
   let x = sh.summary().practices[0];
-  assert.strictEqual(x.worked, 900); assert.strictEqual(x.invoiced, 900); assert.strictEqual(x.owed, 400); assert.strictEqual(x.cashNoProof, 1);
-  sh.addPayment({ practiceId: pr.id, amount: 400, method: "cash", receiptNo: "R-118", receivedBy: "Reception, Dr Patel", date: "2026-12-07" }, doc);
-  x = sh.summary().practices[0]; assert.strictEqual(x.owed, 0); assert.strictEqual(x.cashNoProof, 1); assert.strictEqual(sh.summary().months["2026-12"].cash, 900);
+  assert.strictEqual(x.owed, 1500); assert.strictEqual(x.unpaidMonths, 1); assert.strictEqual(x.cashNoProof, 1);
+  assert.strictEqual(x.months[0].month, "2026-12"); assert.strictEqual(x.months[0].left, 1500);
+  const pay = sh.summary().payments.find(p => !p.receiptNo);
+  sh.addReceipt(pay.id, { receiptNo: "R-118", receivedBy: "Reception" });
+  assert.strictEqual(sh.summary().practices[0].cashNoProof, 0); assert.strictEqual(sh.summary().totals["2026-11"].cash, 1500);
+  sh.setPractice({ id: pr.id, name: "Dr Patel's practice", monthly: 1500, from: "2026-10", until: "2026-11" });   // arrangement ended in November
+  assert.strictEqual(sh.summary().practices[0].owed, 0);
   assert.ok(!store.allStaff().some(s => s.name.startsWith("Nomsa")));   // not staff, not on payroll
   assert.throws(() => sh.saveFile("data:image/png;base64,AAAA"), /JPEG/);
 });

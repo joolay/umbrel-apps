@@ -168,14 +168,14 @@ const server = http.createServer(async (req, res) => {
         mm = /^\/api\/staff\/([\w-]{1,40})$/.exec(p);
         if (mm && m === "PUT") { need(); store.setStaff(mm[1], await json(req)); return send(res, 200, { state: state(user) }); }
         if (p === "/api/settings" && m === "PUT") { need(); const s = store.setSettings(await json(req)); return send(res, 200, { warnings: s.warnings, state: state(user) }); }
-        // Shared staff (another practice's employees who sometimes work here): supplier records only, never payroll.
-        mm = /^\/api\/shared\/(practice|person|work|invoice|payment)$/.exec(p);
+        // Shared staff (another practice's employee; a fixed monthly contribution to that practice): supplier records only, never payroll.
+        mm = /^\/api\/shared\/(practice|payment)$/.exec(p);
         if (mm && m === "POST") {
           need(); const b = await json(req);
-          ({ practice: shared.setPractice, person: shared.setPerson, work: shared.addWork, invoice: shared.addInvoice, payment: o => shared.addPayment(o, user) })[mm[1]](b);
+          ({ practice: shared.setPractice, payment: o => shared.addPayment(o, user) })[mm[1]](b);
           return send(res, 200, { state: state(user) });
         }
-        mm = /^\/api\/shared\/(practices|people|work|invoices|payments)\/([a-f0-9]{16})\/delete$/.exec(p);
+        mm = /^\/api\/shared\/(practices|payments)\/([a-f0-9]{16})\/delete$/.exec(p);
         if (mm && m === "POST") { need(); shared.remove(mm[1], mm[2]); return send(res, 200, { state: state(user) }); }
         mm = /^\/api\/shared\/payments\/([a-f0-9]{16})\/receipt$/.exec(p);
         if (mm && m === "POST") { need(); shared.addReceipt(mm[1], await json(req)); return send(res, 200, { state: state(user) }); }

@@ -409,35 +409,33 @@ dialog h2{margin:0 0 6px}
     if (s.noLogin) sf.querySelector(".dlg-b").insertAdjacentHTML("afterbegin", '<button type="button" class="btn danger" data-act="removeCasual" data-id="' + esc(id) + '">Remove</button>');
   }
 
-  /* ---------- shared staff (another practice's employees): supplier records, never payroll ---------- */
-  var UNITN = { hour: "hour", session: "session", day: "day" };
+  /* ---------- shared staff: a fixed monthly contribution to another practice (their employee, their payroll): supplier records, never payroll ---------- */
   function sharedView() {
-    var x = D().shared, h = '<p class="hint">People employed and paid by another practice who sometimes work here. You pay their practice (it pays them, with PAYE and UIF), so nothing here goes on a payslip. Log the work, add their invoice, record what you paid.</p>';
-    h += '<div class="acts">' + (x.people.length ? '<button class="btn primary" data-act="shWork">Log work</button>' : "") + (x.practices.length ? '<button class="btn" data-act="shInvoice">Add invoice</button><button class="btn" data-act="shPay">Record payment</button>' : "") +
-      '<button class="btn" data-act="shPractice">+ Practice</button>' + (x.practices.length ? '<button class="btn" data-act="shPerson">+ Person</button>' : "") + "</div>";
-    if (!x.practices.length) return h + '<p class="empty">Start by adding the other practice, then the person who works here.</p>';
+    var x = D().shared, h = '<p class="hint">Someone employed and paid by another practice who also helps here. You pay that practice an agreed amount each month for services rendered, whatever the hours. It stays on their books (PAYE and UIF), so nothing here goes on a payslip.</p>';
+    h += '<div class="acts">' + (x.practices.length ? '<button class="btn primary" data-act="shPay">Record payment</button>' : "") + '<button class="btn" data-act="shPractice">+ Practice</button></div>';
+    if (!x.practices.length) return h + '<p class="empty">Add the other practice and the monthly amount you agreed.</p>';
+    var file = function (f) { return f ? ' · <a href="api/shared/file/' + esc(f) + '" target="_blank">photo</a>' : ""; };
     h += x.practices.map(function (p) {
-      var ppl = x.people.filter(function (q) { return q.practiceId === p.id; });
       return '<div class="card slip"><h3>' + esc(p.name) + (p.practitioner ? " · " + esc(p.practitioner) : "") + "</h3>" +
-        '<div class="r tot"><span>Still to pay them</span><span class="net">' + R(p.owed) + "</span></div>" +
-        '<div class="r"><span>Invoiced</span><span>' + R(p.invoiced) + '</span></div><div class="r"><span>Paid</span><span>' + R(p.paid) + "</span></div>" +
-        '<div class="r"><span>Work logged, not invoiced yet</span><span>' + R(p.notInvoiced) + "</span></div>" +
+        '<p class="hint">' + (p.staffName ? "For " + esc(p.staffName) + " · " : "") + R(p.monthly) + " a month from " + esc(mlabel(p.from)) + (p.until ? " to " + esc(mlabel(p.until)) : "") + "</p>" +
+        '<div class="r tot"><span>Still to pay them</span><span class="net">' + R(Math.max(0, p.owed)) + "</span></div>" +
+        (p.owed < 0 ? '<div class="r"><span>Paid ahead</span><span>' + R(-p.owed) + "</span></div>" : "") +
+        p.months.slice(0, 6).map(function (m) { return '<div class="r"><span>' + esc(mlabel(m.month)) + "</span><span>" + (m.left ? '<span class="note">' + (m.paid ? R(m.paid) + " of " : "") + R(m.due) + " · not paid</span>" : "Paid " + R(m.paid)) + "</span></div>"; }).join("") +
         (p.cashNoProof ? '<div class="warn">' + p.cashNoProof + " cash payment(s) with no receipt. Ask the practice for a signed receipt and add its number or photo.</div>" : "") +
-        '<p class="hint">' + (ppl.length ? ppl.map(function (q) { return esc(q.name) + (q.role ? " (" + esc(q.role) + ")" : "") + " · " + R(q.rate) + " a " + UNITN[q.unit]; }).join("<br>") : "No people yet.") + "</p></div>";
+        '<div class="acts"><button class="btn small primary" data-act="shPay" data-id="' + p.id + '">Pay this practice</button><button class="btn small" data-act="shPractice" data-id="' + p.id + '">Change</button></div></div>';
     }).join("");
     var pn = function (id) { var p = x.practices.filter(function (q) { return q.id === id; })[0]; return p ? p.name : ""; };
-    var who = function (id) { var p = x.people.filter(function (q) { return q.id === id; })[0]; return p ? p.name : ""; };
-    var file = function (f) { return f ? ' · <a href="api/shared/file/' + esc(f) + '" target="_blank">photo</a>' : ""; };
-    var mk = Object.keys(x.months).sort().reverse().slice(0, 6);
-    if (mk.length) h += '<h2 class="sec">Paid each month</h2><div class="card"><table class="pay"><thead><tr><th>Month</th><th>Cash</th><th>EFT</th></tr></thead><tbody>' + mk.map(function (m) { return "<tr><td>" + esc(mlabel(m)) + "</td><td>" + R(x.months[m].cash) + "</td><td>" + R(x.months[m].eft) + "</td></tr>"; }).join("") + "</tbody></table></div>";
-    var del = function (k, id) { return '<button class="btn small" data-act="shDel" data-kind="' + k + '" data-id="' + id + '">Delete</button>'; };
-    if (x.payments.length) h += '<h2 class="sec">Payments</h2><div class="list">' + x.payments.slice(0, 30).map(function (y) { return '<div class="card item"><span class="dot' + (y.method === "cash" ? " t-family" : "") + '"></span><div class="who"><b>' + R(y.amount) + " · " + (y.method === "cash" ? "cash" : "EFT") + "</b><span>" + dd(y.date) + " · " + esc(pn(y.practiceId)) + (y.receiptNo ? " · receipt " + esc(y.receiptNo) : y.method === "cash" && !y.file ? ' · <b class="note">no receipt</b>' : "") + (y.receivedBy ? " · received by " + esc(y.receivedBy) : "") + file(y.file) + '</span></div><div class="end">' + (y.method === "cash" && !y.receiptNo && !y.file ? '<button class="btn small primary" data-act="shReceipt" data-id="' + y.id + '">Add receipt</button>' : "") + del("payments", y.id) + "</div></div>"; }).join("") + "</div>";
-    if (x.invoices.length) h += '<h2 class="sec">Invoices</h2><div class="list">' + x.invoices.slice(0, 30).map(function (y) { return '<div class="card item"><span class="dot t-other"></span><div class="who"><b>' + R(y.amount) + (y.number ? " · " + esc(y.number) : "") + "</b><span>" + dd(y.date) + " · " + esc(pn(y.practiceId)) + (y.vat ? " · VAT " + R(y.vat) : "") + file(y.file) + '</span></div><div class="end">' + del("invoices", y.id) + "</div></div>"; }).join("") + "</div>";
-    if (x.work.length) h += '<h2 class="sec">Work logged</h2><div class="list">' + x.work.slice(0, 40).map(function (y) { return '<div class="card item"><span class="dot"></span><div class="who"><b>' + esc(who(y.personId)) + " · " + R(y.amount) + "</b><span>" + dd(y.date) + " · " + y.qty + " " + UNITN[y.unit] + (y.qty === 1 ? "" : "s") + (y.note ? " · " + esc(y.note) : "") + '</span></div><div class="end">' + del("work", y.id) + "</div></div>"; }).join("") + "</div>";
+    var mk = Object.keys(x.totals).sort().reverse().slice(0, 6);
+    if (mk.length) h += '<h2 class="sec">Paid out each month</h2><div class="card"><table class="pay"><thead><tr><th>Month</th><th>Cash</th><th>EFT</th></tr></thead><tbody>' + mk.map(function (m) { return "<tr><td>" + esc(mlabel(m)) + "</td><td>" + R(x.totals[m].cash) + "</td><td>" + R(x.totals[m].eft) + "</td></tr>"; }).join("") + "</tbody></table></div>";
+    if (x.payments.length) h += '<h2 class="sec">Payments</h2><div class="list">' + x.payments.slice(0, 40).map(function (y) {
+      return '<div class="card item"><span class="dot' + (y.method === "cash" ? " t-family" : "") + '"></span><div class="who"><b>' + R(y.amount) + " · " + (y.method === "cash" ? "cash" : "EFT") + " · for " + esc(mlabel(y.month)) + "</b><span>" + dd(y.date) + " · " + esc(pn(y.practiceId)) + (y.invoiceNo ? " · invoice " + esc(y.invoiceNo) : "") +
+        (y.receiptNo ? " · receipt " + esc(y.receiptNo) : y.method === "cash" && !y.file ? ' · <b class="note">no receipt</b>' : "") + (y.receivedBy ? " · received by " + esc(y.receivedBy) : "") + (y.cashFrom ? " · from " + esc(y.cashFrom) : "") + file(y.file) +
+        '</span></div><div class="end">' + (y.method === "cash" && !y.receiptNo && !y.file ? '<button class="btn small primary" data-act="shReceipt" data-id="' + y.id + '">Add receipt</button>' : "") + '<button class="btn small" data-act="shDel" data-kind="payments" data-id="' + y.id + '">Delete</button></div></div>';
+    }).join("") + "</div>";
     return h;
   }
-  // A photo of an invoice or receipt, made small on the device before it is sent.
-  function photoField() { return '<label>Photo of the ' + "receipt or invoice (optional)" + '<input type="file" accept="image/*" capture="environment" data-photo></label><input type="hidden" name="file"><p class="hint" data-photo-state></p>'; }
+  // A photo of a receipt or invoice, made small on the device before it is sent.
+  function photoField() { return '<label>Photo of the signed receipt (optional)<input type="file" accept="image/*" capture="environment" data-photo></label><input type="hidden" name="file"><p class="hint" data-photo-state></p>'; }
   function wirePhoto(f) {
     var inp = f.querySelector("[data-photo]"); if (!inp) return;
     inp.onchange = function () {
@@ -452,32 +450,32 @@ dialog h2{margin:0 0 6px}
       img.src = u;
     };
   }
-  function sharedDialog(act) {
-    var x = D().shared, t = D().today, pOpts = x.practices.map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + "</option>"; }).join("");
-    var post = function (kind, body, msg) { return api("api/shared/" + kind, "POST", body).then(function (r) { S.d = r.state; render(); toast(msg); }); };
-    if (act === "shPractice") return open('<form method="dialog"><h2>Another practice</h2><label>Practice name<input type="text" name="name" maxlength="80" required></label><label>Practitioner<input type="text" name="practitioner" maxlength="80"></label><div class="two"><label>Contact<input type="text" name="contact" maxlength="80"></label><label>VAT number (if any)<input type="text" name="vatNo" maxlength="20"></label></div>' + btns("Add") + "</form>", function (f) {
-      return post("practice", { name: f.name.value, practitioner: f.practitioner.value, contact: f.contact.value, vatNo: f.vatNo.value }, "Practice added."); });
-    if (act === "shPerson") return open('<form method="dialog"><h2>Person they employ</h2><label>Name<input type="text" name="name" maxlength="60" required></label><label>Employed by<select name="practiceId">' + pOpts + '</select></label><label>Role<input type="text" name="role" maxlength="40" placeholder="e.g. Hygienist"></label><div class="two"><label>Agreed rate (R)<input type="number" step="0.01" min="0" name="rate"></label><label>Per<select name="unit"><option value="hour">Hour</option><option value="session">Session</option><option value="day">Day</option></select></label></div>' + btns("Add") + "</form>", function (f) {
-      return post("person", { name: f.name.value, practiceId: f.practiceId.value, role: f.role.value, rate: f.rate.value, unit: f.unit.value }, "Added."); });
-    if (act === "shWork") {
-      var people = x.people.map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + " (" + R(p.rate) + " a " + UNITN[p.unit] + ")</option>"; }).join("");
-      return open('<form method="dialog"><h2>Log work done here</h2><label>Person<select name="personId">' + people + '</select></label><div class="two"><label>Date<input type="date" name="date" value="' + t + '"></label><label>Hours / sessions / days<input type="number" step="0.25" min="0" name="qty" required></label></div><label>Amount (leave empty to use the agreed rate)<input type="number" step="0.01" min="0" name="amount"></label><label>Note (optional)<input type="text" name="note" maxlength="120"></label>' + btns("Save") + "</form>", function (f) {
-        return post("work", { personId: f.personId.value, date: f.date.value, qty: f.qty.value, amount: f.amount.value, note: f.note.value }, "Logged."); });
+  function sharedDialog(act, pid) {
+    var x = D().shared, t = D().today, post = function (kind, body, msg) { return api("api/shared/" + kind, "POST", body).then(function (r) { S.d = r.state; render(); toast(msg); }); };
+    if (act === "shPractice") {
+      var p = pid ? x.practices.filter(function (q) { return q.id === pid; })[0] : { from: t.slice(0, 7) };
+      var v = function (k) { return esc(p[k] == null ? "" : p[k]); };
+      return open('<form method="dialog"><h2>' + (pid ? "Change arrangement" : "Another practice") + '</h2><label>Practice name<input type="text" name="name" maxlength="80" required value="' + v("name") + '"></label><div class="two"><label>Practitioner<input type="text" name="practitioner" maxlength="80" value="' + v("practitioner") + '"></label><label>Staff member it covers<input type="text" name="staffName" maxlength="80" value="' + v("staffName") + '"></label></div>' +
+        '<div class="two"><label>Agreed monthly contribution (R)<input type="number" step="0.01" min="0" name="monthly" required value="' + v("monthly") + '"></label><label>VAT number (if any)<input type="text" name="vatNo" maxlength="20" value="' + v("vatNo") + '"></label><label>From month<input type="month" name="from" value="' + v("from") + '"></label><label>Until month (empty = ongoing)<input type="month" name="until" value="' + v("until") + '"></label></div>' +
+        '<label>Note (optional)<input type="text" name="note" maxlength="160" value="' + v("note") + '" placeholder="e.g. Agreement signed 1 Oct 2026"></label>' +
+        btns(pid ? "Save" : "Add", pid ? '<button type="button" class="btn danger" data-act="shDel" data-kind="practices" data-id="' + pid + '" style="margin-right:auto">Remove</button>' : "") + "</form>", function (f) {
+        return post("practice", { id: pid || "", name: f.name.value, practitioner: f.practitioner.value, staffName: f.staffName.value, monthly: f.monthly.value, vatNo: f.vatNo.value, from: f.from.value, until: f.until.value, note: f.note.value }, "Saved."); });
     }
-    if (act === "shInvoice") { open('<form method="dialog"><h2>Invoice from a practice</h2><label>Practice<select name="practiceId">' + pOpts + '</select></label><div class="two"><label>Invoice number<input type="text" name="number" maxlength="30"></label><label>Date<input type="date" name="date" value="' + t + '"></label><label>Total (R, incl. VAT)<input type="number" step="0.01" min="0" name="amount" required></label><label>VAT in it (R, if any)<input type="number" step="0.01" min="0" name="vat"></label></div>' + photoField() + btns("Save") + "</form>", function (f) {
-        return post("invoice", { practiceId: f.practiceId.value, number: f.number.value, date: f.date.value, amount: f.amount.value, vat: f.vat.value, file: f.file.value }, "Invoice saved."); }); return wirePhoto($("#dlg form")); }
     if (act === "shPay") {
-      var invs = function (pid) { return '<option value="">Not linked to one invoice</option>' + x.invoices.filter(function (i) { return i.practiceId === pid; }).map(function (i) { return '<option value="' + i.id + '">' + esc(i.number || dd(i.date)) + " · " + R(i.amount) + "</option>"; }).join(""); };
-      open('<form method="dialog"><h2>Payment to a practice</h2><label>Practice<select name="practiceId">' + pOpts + '</select></label><label>For invoice<select name="invoiceId"></select></label><div class="two"><label>Amount (R)<input type="number" step="0.01" min="0" name="amount" required></label><label>Date<input type="date" name="date" value="' + t + '"></label></div>' +
-        '<label>Paid by<select name="method"><option value="cash">Cash</option><option value="eft">EFT</option></select></label>' +
-        '<div data-cash><div class="two"><label>Receipt number<input type="text" name="receiptNo" maxlength="30"></label><label>Received by (name)<input type="text" name="receivedBy" maxlength="60"></label></div><label>Cash taken from<input type="text" name="cashFrom" maxlength="60" placeholder="e.g. Practice account withdrawal, petty cash"></label>' + photoField() +
-        '<p class="hint">For cash, get a signed receipt from the practice every time (date, amount, invoice number) and keep the photo here. Take the cash from the practice account (not your own pocket) so the withdrawal matches this payment.</p></div>' + btns("Save") + "</form>", function (f) {
-        if (f.method.value === "cash" && !f.receiptNo.value && !f.file.value && !confirm("No receipt number or photo for this cash payment. Save anyway?")) return false;
-        return post("payment", { practiceId: f.practiceId.value, invoiceId: f.invoiceId.value, amount: f.amount.value, date: f.date.value, method: f.method.value, receiptNo: f.receiptNo.value, receivedBy: f.receivedBy.value, cashFrom: f.cashFrom.value, file: f.file.value }, "Payment recorded.");
+      var opts = x.practices.map(function (q) { return '<option value="' + q.id + '"' + (q.id === pid ? " selected" : "") + ">" + esc(q.name) + "</option>"; }).join("");
+      open('<form method="dialog"><h2>Payment to a practice</h2><label>Practice<select name="practiceId">' + opts + '</select></label><div class="two"><label>For month<input type="month" name="month" value="' + t.slice(0, 7) + '"></label><label>Amount (R)<input type="number" step="0.01" min="0" name="amount" required></label>' +
+        '<label>Date paid<input type="date" name="date" value="' + t + '"></label><label>Paid by<select name="method"><option value="cash">Cash</option><option value="eft">EFT</option></select></label></div><label>Their invoice number (if they sent one)<input type="text" name="invoiceNo" maxlength="30"></label>' +
+        '<div data-cash><div class="two"><label>Receipt number<input type="text" name="receiptNo" maxlength="30"></label><label>Received by (name)<input type="text" name="receivedBy" maxlength="60"></label></div><label>Cash taken from<input type="text" name="cashFrom" maxlength="60" placeholder="e.g. Practice account withdrawal"></label>' + photoField() +
+        '<p class="hint">For cash, get a signed receipt from the practice every time (date, amount, month it is for) and keep the photo here. Take the cash from the practice account so the withdrawal matches this payment.</p></div>' + btns("Save") + "</form>", function (f) {
+        if (f.method.value === "cash" && !f.receiptNo.value && !f.file.value && !confirm("No receipt number or photo for this cash payment. Save anyway? (You can add the receipt later.)")) return false;
+        return post("payment", { practiceId: f.practiceId.value, month: f.month.value, amount: f.amount.value, date: f.date.value, method: f.method.value, invoiceNo: f.invoiceNo.value, receiptNo: f.receiptNo.value, receivedBy: f.receivedBy.value, cashFrom: f.cashFrom.value, file: f.file.value }, "Payment recorded.");
       });
-      var f = $("#dlg form"), sync = function () { f.invoiceId.innerHTML = invs(f.practiceId.value); f.querySelector("[data-cash]").hidden = f.method.value !== "cash"; };
-      f.practiceId.onchange = sync; f.method.onchange = sync; f.invoiceId.onchange = function () { var i = x.invoices.filter(function (q) { return q.id === f.invoiceId.value; })[0]; if (i && !f.amount.value) f.amount.value = i.amount; };
-      sync(); wirePhoto(f);
+      var f = $("#dlg form"), fill = function () {   // suggest what is still owed for the chosen month
+        var q = x.practices.filter(function (z) { return z.id === f.practiceId.value; })[0], m = q && q.months.filter(function (z) { return z.month === f.month.value; })[0];
+        f.amount.value = q ? (m ? m.left || "" : q.monthly) : "";
+      };
+      f.practiceId.onchange = fill; f.month.onchange = fill; f.method.onchange = function () { f.querySelector("[data-cash]").hidden = f.method.value !== "cash"; };
+      fill(); wirePhoto(f);
     }
   }
 
@@ -537,10 +535,10 @@ dialog h2{margin:0 0 6px}
     if (act === "finalise") { if (confirm("Finalise " + mlabel(S.period) + "? Staff will see their payslips, and the month is locked.")) api("api/payroll/" + S.period + "/finalise", "POST", {}).then(function (r) { S.run = r; render(); refresh(); toast("Finalised."); }).catch(fail); return; }
     if (act === "reopen") { if (confirm("Reopen " + mlabel(S.period) + "? Staff stop seeing these payslips until you finalise again.")) api("api/payroll/" + S.period + "/reopen", "POST", {}).then(function (r) { S.run = r; render(); refresh(); }).catch(fail); return; }
     if (act === "thirteenth") return thirteenthDialog();
-    if (/^sh(Practice|Person|Work|Invoice|Pay)$/.test(act)) return sharedDialog(act);
+    if (act === "shPractice" || act === "shPay") return sharedDialog(act, id);
     if (act === "shReceipt") { open('<form method="dialog"><h2>Receipt for a cash payment</h2><div class="two"><label>Receipt number<input type="text" name="receiptNo" maxlength="30"></label><label>Received by (name)<input type="text" name="receivedBy" maxlength="60"></label></div>' + photoField() + btns("Save") + "</form>", function (f) {
       return api("api/shared/payments/" + id + "/receipt", "POST", { receiptNo: f.receiptNo.value, receivedBy: f.receivedBy.value, file: f.file.value }).then(function (r) { S.d = r.state; render(); toast("Receipt added."); }); }); return wirePhoto($("#dlg form")); }
-    if (act === "shDel") { if (confirm("Delete this entry?")) api("api/shared/" + a.dataset.kind + "/" + id + "/delete", "POST", {}).then(function (r) { S.d = r.state; render(); }).catch(fail); return; }
+    if (act === "shDel") { if (confirm(a.dataset.kind === "practices" ? "Remove this practice? Its payments stay in the records." : "Delete this payment?")) api("api/shared/" + a.dataset.kind + "/" + id + "/delete", "POST", {}).then(function (r) { S.d = r.state; if ($("#dlg").open) $("#dlg").close(); render(); }).catch(fail); return; }
     if (act === "addCasual") return open('<form method="dialog"><h2>Add a casual worker</h2><p class="hint">For someone paid for the hours or days they work, who does not sign in to the app. They are still on the payroll: PAYE if they earn enough, and UIF once they work 24 hours or more in a month.</p><label>Name<input type="text" name="name" maxlength="60" required></label><div class="two"><label>Rate (R)<input type="number" step="0.01" min="0" name="rate" required></label><label>Per<select name="rateUnit"><option value="day">Day</option><option value="hour">Hour</option></select></label></div><label>Paid by<select name="payMethod"><option value="cash">Cash</option><option value="eft">EFT</option></select></label>' + btns("Add") + "</form>", function (f) {
       return api("api/casual", "POST", { name: f.name.value, rate: f.rate.value, rateUnit: f.rateUnit.value, payMethod: f.payMethod.value }).then(function (r) { S.d = r.state; render(); toast("Added. Open them to add an ID and tax number."); });
     });
