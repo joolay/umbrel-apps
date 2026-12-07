@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.12.0"
+version: "0.12.1"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Calendar settings redesigned in the BDS style: a glass panel that opens without sliding in, with a proper close button, full-width drop-downs, Open and Close times side by side and a quieter Logout. Calendar: every booking now shows how long since the patient's last visit: New, Recent (under 2 months), -6m (2 to 6 months), +6m (6 months to 1 year), +1y, +1.5y, +2y and on in half years. WhatsApp: day headings (Today, Yesterday, weekday, date) and the time on every message; chat list shows when the last message came. WhatsApp-style ticks: clock while sending, grey tick sent, two grey delivered, two blue read, red ! not sent. Patients get blue ticks only when a Receptionist opens their chat; Admin, Assistant and Doctor reads are tracked inside BDS with coloured ticks on each patient message. Messages read on the practice phone (or WhatsApp Web) now show as read in BDS too, with a teal Practice phone tick. Patients without a WhatsApp profile picture get a plain silhouette. Chats show the patient's full name on file (with their WhatsApp name underneath when different), and a chat on the patient's cell number on file now shows on their patient screen. Tap a message time to see who sent it, when it was delivered and read, and which staff opened it."
+releaseNotes: "Calendar: bookings for patients whose last visit was a year or more ago (+1y, +1.5y, +2y and on) now show their bubble in red, so overdue patients stand out. +6m stays amber-brown and -6m blue."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
