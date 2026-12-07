@@ -18,6 +18,11 @@ const YEARS = {
 const UIF_CEILING = 17712, UIF_RATE = 0.01, SDL_RATE = 0.01, SDL_THRESHOLD = 500000;
 const RETIREMENT_CAP = { pct: 0.275, year: 430000 };   // retirement fund contributions: 27.5% of remuneration, at most R430 000 a year (2027)
 
+// SARS "official rate of interest" (repo rate + 1%) for interest-free or low-interest loans to staff: SARS Interest Rates Table 3. Newest last; add a line when the repo rate moves.
+const OFFICIAL_RATE = [["2025-06-01", 7.75], ["2026-06-01", 8.0], ["2026-10-01", 8.25]];
+const officialRate = period => { let r = OFFICIAL_RATE[0][1]; for (const [from, v] of OFFICIAL_RATE) if (period + "-01" >= from) r = v; return r; };
+const SMALL_LOAN = 3000;   // casual loans totalling R3 000 or less carry no fringe benefit (Seventh Schedule par 11(4)(a))
+
 const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
 // "2026-12" -> 2027 (March starts a new tax year)
 function taxYearOf(period) { const [y, m] = period.split("-").map(Number); return m >= 3 ? y + 1 : y; }
@@ -58,4 +63,4 @@ function monthlyPaye({ period, regularTaxable, onceOffTaxable = 0, dob, members 
 }
 const uif = remuneration => r2(Math.min(Math.max(0, remuneration), UIF_CEILING) * UIF_RATE);
 
-module.exports = { YEARS, UIF_CEILING, UIF_RATE, SDL_RATE, SDL_THRESHOLD, RETIREMENT_CAP, taxYearOf, tableFor, annualTax, ageAtYearEnd, rebate, medicalCredit, monthlyPaye, uif, r2 };
+module.exports = { OFFICIAL_RATE, officialRate, SMALL_LOAN, YEARS, UIF_CEILING, UIF_RATE, SDL_RATE, SDL_THRESHOLD, RETIREMENT_CAP, taxYearOf, tableFor, annualTax, ageAtYearEnd, rebate, medicalCredit, monthlyPaye, uif, r2 };

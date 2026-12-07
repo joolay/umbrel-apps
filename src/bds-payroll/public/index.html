@@ -54,6 +54,7 @@ table.pay th{font-size:.75rem;color:var(--muted);font-weight:600}
 table.pay tr.tap{cursor:pointer}
 @media (max-width:600px){table.pay .hide-s{display:none}}
 .note{font-size:.82rem;color:#b45309;margin:4px 0}
+.warn.late{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,transparent)}
 .warn{border-left:3px solid #f59e0b;padding:10px 12px;margin:8px 0;font-size:.88rem;background:color-mix(in srgb,#f59e0b 10%,transparent);border-radius:10px}
 .set label,dialog label{display:grid;gap:4px;font-size:.85rem;color:var(--muted);margin:10px 0}
 .set input:not([type=checkbox]),.set select,dialog input:not([type=checkbox]),dialog select,dialog textarea{width:100%}
@@ -144,11 +145,20 @@ dialog h2{margin:0 0 6px}
     });
     $("#tbar").hidden = S.view !== "payroll";
     var m = $("#main");
-    if (S.view === "leave") m.innerHTML = leaveView();
-    else if (S.view === "payroll") { m.innerHTML = payrollView(); }
+    if (S.view === "leave") m.innerHTML = remindBar() + leaveView();
+    else if (S.view === "payroll") { m.innerHTML = remindBar() + payrollView(); }
     else if (S.view === "payslips") m.innerHTML = payslipsView();
     else if (S.view === "staff") m.innerHTML = staffView();
     else if (S.view === "settings") m.innerHTML = settingsView();
+  }
+  // Reminders (admins): EMP201 (PAYE, UIF, SDL) due to SARS by the 7th, from the 1st of the month until it is marked paid.
+  function remindBar() {
+    if (!admin()) return "";
+    return (D().reminders || []).filter(function (r) { return r.overdue || r.daysLeft <= 7; }).map(function (r) {
+      var when = r.overdue ? "was due " + dd(r.due) : r.daysLeft === 0 ? "is due today" : "is due by " + dd(r.due) + " (" + r.daysLeft + " day" + (r.daysLeft === 1 ? "" : "s") + ")";
+      return '<div class="warn' + (r.overdue ? " late" : "") + '"><b>SARS: ' + esc(mlabel(r.period)) + " EMP201 " + when + ".</b> " + (r.finalised ? "Pay " + R(r.amount) + " (PAYE, UIF and SDL) and mark it paid." : "Finalise the payroll first, then file the EMP201 and pay.") +
+        ' <button class="btn small" data-act="goPeriod" data-id="' + r.period + '">Open</button></div>';
+    }).join("");
   }
   function balCards(b, short) {
     if (!b) return "";
@@ -213,6 +223,9 @@ dialog h2{margin:0 0 6px}
   }
 
   /* ---------- payroll ---------- */
+  var PAYN = { eft: "EFT", cash: "Cash", both: "EFT and cash" };
+  function payLine(pm) { if (!pm) return ""; return pm.method === "both" ? "EFT " + R(pm.eft) + " + cash " + R(pm.cash) : PAYN[pm.method] + " " + R(pm.method === "cash" ? pm.cash : pm.eft); }
+
   function loadRun() {
     S.run = null; render();
     return api("api/payroll/" + S.period).then(function (r) { S.run = r; render(); }).catch(fail);
@@ -225,14 +238,34 @@ dialog h2{margin:0 0 6px}
     var due = addMonth(S.period, 1).split("-");
     h += '<div class="stats"><div class="card stat2"><span>Gross pay</span><b>' + R(t.gross) + '</b></div><div class="card stat2"><span>Net pay to staff</span><b>' + R(t.net) + '</b></div>' +
       '<div class="card stat2"><span>PAYE</span><b>' + R(t.paye) + '</b></div><div class="card stat2"><span>UIF (both halves)</span><b>' + R(t.uif) + '</b></div>' +
-      '<div class="card stat2"><span>SDL' + (r.status === "final" || r.sdl ? "" : " (not liable)") + '</span><b>' + R(t.sdl) + '</b></div><div class="card stat2 big"><span>EMP201 to SARS by 7 ' + MONTH[+due[1] - 1] + " " + due[0] + "</span><b>" + R(t.emp201) + "</b></div></div>";
+      '<div class="card stat2"><span>SDL' + (r.status === "final" || r.sdl ? "" : " (not liable)") + '</span><b>' + R(t.sdl) + '</b></div><div class="card stat2"><span>Paid by EFT</span><b>' + R(t.eft) + '</b></div><div class="card stat2"><span>Cash to draw</span><b>' + R(t.cash) + '</b></div>' +
+      '<div class="card stat2 big"><span>EMP201 to SARS by 7 ' + MONTH[+due[1] - 1] + " " + due[0] + "</span><b>" + R(t.emp201) + "</b></div></div>";
+    if (r.status !== "final" && D().thirteenth.enabled) h += '<div class="acts"><button class="btn" data-act="thirteenth">13th cheque calculator</button></div>';
+    h += sarsCard(r);
     if (!r.slips.length) return h + '<p class="empty">Nobody is on the payroll for this month. Open Staff and switch on “Include in payroll”.</p>';
     h += '<div class="card"><table class="pay"><thead><tr><th>Person</th><th>Gross</th><th class="hide-s">PAYE</th><th class="hide-s">UIF</th><th>Net</th></tr></thead><tbody>' + r.slips.map(function (s) {
-      return '<tr class="tap" data-slip="' + esc(s.userId) + '"><td><b>' + esc(s.name) + "</b>" + (s.notes.length ? '<div class="note">' + s.notes.map(esc).join("<br>") + "</div>" : "") + "</td><td>" + R(s.gross) + '</td><td class="hide-s">' + R(s.paye) + '</td><td class="hide-s">' + R(s.uif) + "</td><td><b>" + R(s.net) + "</b></td></tr>";
+      return '<tr class="tap" data-slip="' + esc(s.userId) + '"><td><b>' + esc(s.name) + '</b><div class="hint" style="margin:2px 0 0">' + esc(payLine(s.payment)) + "</div>" + (s.notes.length ? '<div class="note">' + s.notes.map(esc).join("<br>") + "</div>" : "") + "</td><td>" + R(s.gross) + '</td><td class="hide-s">' + R(s.paye) + '</td><td class="hide-s">' + R(s.uif) + "</td><td><b>" + R(s.net) + "</b></td></tr>";
     }).join("") + "</tbody></table></div><p class=\"hint\">Tap a person to see the payslip" + (r.status === "final" ? "." : " or add overtime, a bonus or other lines for this month.") + "</p>";
     h += '<div class="acts">' + (r.status === "final" ? '<button class="btn" data-act="reopen">Reopen month</button>' : '<button class="btn primary" data-act="finalise">Finalise ' + esc(mlabel(S.period)) + "</button>") + "</div>";
     h += '<p class="hint">Finalising locks the month and lets each person see their payslip. PAYE uses the SARS tables for the tax year (averaging method; bonuses taxed at the margin). UIF is 1% each on pay up to R17 712 a month. Check the first run against your accountant’s figures.</p>';
     return h;
+  }
+  function sarsCard(r) {
+    var x = r.sars; if (!x || !r.slips.length) return "";
+    var ref = function (l, v, need) { return '<div class="r"><span>' + l + "</span><span>" + (v ? "<b>" + esc(v) + "</b>" : '<span class="note">' + need + "</span>") + "</span></div>"; };
+    var paid = x.paid, late = !paid && D().today > x.due;
+    var h = '<div class="card slip"><h3>Pay SARS: ' + esc(mlabel(r.period)) + " EMP201</h3>" +
+      '<div class="r"><span>UIF: deducted from staff (1%)</span><span>' + R(x.uifEmployee) + '</span></div><div class="r"><span>UIF: paid by the practice (1%)</span><span>' + R(x.uifEmployer) + '</span></div><div class="r tot"><span>UIF total</span><span>' + R(x.uif) + "</span></div>" +
+      '<div class="r"><span>PAYE</span><span>' + R(x.paye) + '</span></div><div class="r"><span>SDL</span><span>' + R(x.sdl) + '</span></div><div class="r tot"><span>Pay SARS in one payment</span><span class="net">' + R(x.total) + "</span></div>" +
+      ref("Due by", dd(x.due) + (paid ? "" : late ? " (late)" : ""), "") +
+      ref("Bank beneficiary", x.beneficiary + " (SARS’s own listed beneficiary in your banking app; no account number)", "") +
+      ref("PAYE reference", x.refs.paye, "Add in Settings") + ref("UIF reference", x.refs.uif, "Add in Settings (starts with U)") + (x.sdl ? ref("SDL reference", x.refs.sdl, "Add in Settings (starts with L)") : "") +
+      ref("Payment reference (PRN)", paid && paid.prn, "From the EMP201 on eFiling (19 characters)") +
+      '<p class="hint">UIF is not paid separately: it is part of the one EMP201 payment to SARS-PAYE, and SARS splits it using the EMP201. File the EMP201 on eFiling (or e@syFile), copy its 19-character PRN, and pay the total by EFT to SARS-PAYE with the PRN as the reference, or pay straight from eFiling.</p>';
+    if (r.status !== "final") h += '<p class="hint">Finalise the month to record the payment.</p>';
+    else if (paid) h += '<p class="hint">Paid ' + R(paid.amount) + " on " + dd(paid.paidOn) + (paid.prn ? " · PRN " + esc(paid.prn) : "") + '.</p><div class="acts"><button class="btn small" data-act="sarsUndo">Not paid after all</button></div>';
+    else h += '<div class="acts"><button class="btn primary" data-act="sarsPaid">Record payment</button></div>';
+    return h + "</div>";
   }
   function slipHtml(s, emp) {
     var row = function (x) { return '<div class="r"><span>' + esc(x.name) + (x.detail ? ' <small class="muted">' + esc(x.detail) + "</small>" : "") + "</span><span>" + R(x.amount) + "</span></div>"; };
@@ -241,6 +274,8 @@ dialog h2{margin:0 0 6px}
       "<h3>Earnings</h3>" + s.earnings.map(row).join("") + '<div class="r tot"><span>Gross</span><span>' + R(s.gross) + "</span></div>" +
       "<h3>Deductions</h3>" + s.deductions.map(row).join("") + '<div class="r tot"><span>Total deductions</span><span>' + R(totDed) + "</span></div>" +
       '<div class="r tot"><span>Net pay</span><span class="net">' + R(s.net) + "</span></div>" +
+      (s.payment ? '<div class="r"><span>Paid by</span><span>' + esc(payLine(s.payment)) + "</span></div>" : "") +
+      (s.loanBenefit ? '<p class="hint">Includes a taxable loan benefit of ' + R(s.loanBenefit) + " (interest below SARS’s official rate of " + s.officialRate + "%): taxed, not paid out.</p>" : "") +
       '<p class="hint">Employer also pays: ' + s.employer.map(function (x) { return esc(x.name) + " " + R(x.amount); }).join(" · ") + "<br>Leave left: annual " + s.leave.annual + ", sick " + s.leave.sick + ", family " + s.leave.family + "</p></div>";
   }
   function slipDialog(id) {
@@ -249,13 +284,68 @@ dialog h2{margin:0 0 6px}
     var i = s.inputs, lines = function (xs) { return xs.map(function (x) { return lineRow(x); }).join(""); };
     open('<form method="dialog"><h2>' + esc(s.name) + " · " + esc(mlabel(S.period)) + "</h2>" + slipHtml(s, r.employer) +
       '<h3 style="margin-top:14px">This month only</h3><div class="two"><label>Overtime hours (1.5x)<input type="number" step="0.25" min="0" name="ot15" value="' + (i.ot15 || "") + '"></label><label>Sunday / public holiday hours (2x)<input type="number" step="0.25" min="0" name="ot2" value="' + (i.ot2 || "") + '"></label></div>' +
-      '<label>Bonus (once-off, taxed at the margin)<input type="number" step="0.01" min="0" name="bonus" value="' + (i.bonus || "") + '"></label>' +
+      '<div class="two"><label>Bonus (once-off, taxed at the margin)<input type="number" step="0.01" min="0" name="bonus" value="' + (i.bonus || "") + '"></label><label>13th cheque<input type="number" step="0.01" min="0" name="thirteenth" value="' + (i.thirteenth || "") + '"></label></div>' +
+      (s.loans && s.loans.length ? '<label>Loan repayments this month</label>' + s.loans.map(function (l) { var v = i.loans && i.loans[l.id] != null ? i.loans[l.id] : ""; return '<label>' + esc(l.note || "Loan") + ' <small>(usual ' + R((loanById(l.id) || {}).instalment) + ', 0 skips this month)</small><input type="number" step="0.01" min="0" data-loan="' + l.id + '" placeholder="' + esc((loanById(l.id) || {}).instalment) + '" value="' + v + '"></label>'; }).join("") : "") +
+      '<div class="two"><label>Paid by this month<select name="pmethod"><option value="">Usual (' + esc(PAYN[(staffById(id) || {}).payMethod || "eft"]) + ')</option><option value="eft">EFT</option><option value="cash">Cash</option><option value="both">EFT and cash</option></select></label><label>Cash part (if both)<input type="number" step="0.01" min="0" name="pcash" value="' + (i.pay ? i.pay.cash || "" : "") + '"></label></div>' +
       '<label>Other lines</label><div class="lines" id="lines">' + lines(i.extras || []) + '</div><button type="button" class="btn small" data-add-line>+ Add a line</button>' +
       btns("Save and recalculate") + "</form>", function (f) {
       var ex = [].map.call(f.querySelectorAll(".ln"), function (n) { return { name: n.querySelector("[data-n]").value, amount: n.querySelector("[data-a]").value, kind: n.querySelector("[data-k]").value }; }).filter(function (x) { return x.name; });
-      return api("api/payroll/" + S.period + "/inputs/" + encodeURIComponent(id), "PUT", { ot15: f.ot15.value, ot2: f.ot2.value, bonus: f.bonus.value, extras: ex }).then(function (x) { S.run = x; render(); toast("Recalculated."); });
+      var loans = {}; [].forEach.call(f.querySelectorAll("[data-loan]"), function (n) { if (n.value !== "") loans[n.dataset.loan] = n.value; });
+      return api("api/payroll/" + S.period + "/inputs/" + encodeURIComponent(id), "PUT", { ot15: f.ot15.value, ot2: f.ot2.value, bonus: f.bonus.value, thirteenth: f.thirteenth.value, extras: ex, loans: loans, pay: f.pmethod.value ? { method: f.pmethod.value, cash: f.pcash.value } : null }).then(function (x) { S.run = x; render(); toast("Recalculated."); });
     });
+    if (i.pay) $("#dlg form").pmethod.value = i.pay.method;
   }
+  var staffById = function (id) { return (D().staff || []).filter(function (x) { return x.id === id; })[0]; };
+  var loanById = function (id) { return (D().loansAll || D().loans || []).filter(function (x) { return x.id === id; })[0]; };
+
+  /* ---------- 13th cheque calculator ---------- */
+  function thirteenthDialog(pct, prorata) {
+    var set = D().settings.thirteenth; pct = pct || set.pct; if (prorata === undefined) prorata = set.prorata;
+    api("api/payroll/" + S.period + "/thirteenth?pct=" + pct + "&prorata=" + (prorata ? 1 : 0)).then(function (c) {
+      open('<form method="dialog"><h2>13th cheque · ' + esc(mlabel(S.period)) + '</h2><p class="hint">One month’s basic salary (or the % you choose). Pro rata gives someone who started this year a share for the months worked. It is taxed as a once-off payment, at the margin.</p>' +
+        '<div class="two"><label>% of basic salary<input type="number" name="pct" min="1" max="200" value="' + c.pct + '"></label><label class="chk" style="align-self:end"><input type="checkbox" name="prorata"' + (c.prorata ? " checked" : "") + "> Pro rata for this year</label></div>" +
+        '<table class="pay"><thead><tr><th></th><th>Amount</th><th class="hide-s">Extra PAYE</th><th>Extra net</th></tr></thead><tbody>' + c.rows.map(function (x) {
+          return '<tr><td><label class="chk" style="margin:0"><input type="checkbox" data-pick="' + esc(x.userId) + '" checked> ' + esc(x.name) + '</label><small class="muted">' + x.months + " of 12 months" + (x.current ? " · now " + R(x.current) : "") + '</small></td><td><input type="number" step="0.01" min="0" data-amt="' + esc(x.userId) + '" value="' + x.amount + '" style="width:110px;text-align:right"></td><td class="hide-s">' + R(x.paye) + "</td><td>" + R(x.net) + "</td></tr>";
+        }).join("") + '</tbody></table><p class="hint">Total ' + R(c.total) + '. Change the % or pro rata and tap Recalculate; Add puts the 13th cheque on each ticked person’s payslip for this month (0 removes it).</p>' +
+        '<div class="dlg-b"><button class="btn" value="recalc" formnovalidate>Recalculate</button><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Add to ' + esc(mlabel(S.period)) + "</button></div></form>", function (f, sub) {
+        if (sub && sub.value === "recalc") { thirteenthDialog(f.pct.value, f.prorata.checked); return false; }
+        var rows = [].filter.call(f.querySelectorAll("[data-pick]"), function (c) { return c.checked; }).map(function (c) { return { userId: c.dataset.pick, amount: f.querySelector('[data-amt="' + c.dataset.pick + '"]').value }; });
+        return api("api/payroll/" + S.period + "/thirteenth", "POST", { rows: rows }).then(function (x) { S.run = x; render(); toast("13th cheques added to " + mlabel(S.period) + "."); });
+      });
+    }).catch(fail);
+  }
+
+  /* ---------- loans ---------- */
+  function loansDialog(uid) {
+    var st = staffById(uid), ls = (D().loansAll || []).filter(function (l) { return l.userId === uid; });
+    var row = function (l) {
+      return '<div class="card item"><span class="dot' + (l.settled || l.status === "closed" ? " t-unpaid" : "") + '"></span><div class="who"><b>' + R(l.amount) + (l.note ? " · " + esc(l.note) : "") + "</b><span>Lent " + dd(l.date) + " · " + R(l.instalment) + " a month from " + esc(mlabel(l.startPeriod)) + (l.rate ? " · " + l.rate + "% interest" : " · no interest") + "<br>Still owed <b>" + R(Math.max(0, l.balance)) + "</b> · repaid " + R(l.repaid) + (l.status === "closed" ? " · written off" : l.settled ? " · paid up" : "") + "</span></div>" +
+        (l.status !== "closed" && !l.settled ? '<div class="end"><button type="button" class="btn small" data-loan-act="payment" data-id="' + l.id + '">Paid back</button><button type="button" class="btn small" data-loan-act="instalment" data-id="' + l.id + '">Monthly amount</button><button type="button" class="btn small" data-loan-act="' + (l.repaid ? "writeoff" : "delete") + '" data-id="' + l.id + '">' + (l.repaid ? "Write off" : "Delete") + "</button></div>" : "") + "</div>";
+    };
+    var t = D().today;
+    open('<form method="dialog"><h2>Loans · ' + esc(st.name) + "</h2>" + (ls.length ? '<div class="list">' + ls.map(row).join("") + "</div>" : '<p class="hint">No loans.</p>') +
+      '<h3 style="margin-top:14px">New loan</h3><div class="two"><label>Amount lent (R)<input type="number" step="0.01" min="1" name="amount"></label><label>Repay each month (R)<input type="number" step="0.01" min="1" name="instalment"></label>' +
+      '<label>Date lent<input type="date" name="date" value="' + t + '"></label><label>First repayment month<input type="month" name="startPeriod" value="' + addMonth(t.slice(0, 7), t.slice(8) > "20" ? 1 : 0) + '"></label>' +
+      '<label>Interest (% a year, 0 = none)<input type="number" step="0.25" min="0" max="30" name="rate" value="0"></label><label>Paid out by<select name="paidBy"><option value="eft">EFT</option><option value="cash">Cash</option><option value="both">EFT and cash</option></select></label></div>' +
+      '<label>What for (optional)<input type="text" name="note" maxlength="120"></label><p class="hint" id="lmonths"></p>' +
+      '<p class="hint">Repayments come off the payslip each month until it is paid. Get the employee’s written agreement to the deductions (BCEA section 34). Loans totalling more than R3 000 at less than SARS’s official rate (' + D().officialRateNow + "% now) are a taxable benefit: the app adds it to the payslip by itself. A loan you write off counts as pay for tax: add it as a once-off line in that month.</p>" +
+      btns("Add loan") + "</form>", function (f) {
+      if (!f.amount.value) return false;
+      return api("api/loans", "POST", { userId: uid, amount: f.amount.value, instalment: f.instalment.value, date: f.date.value, startPeriod: f.startPeriod.value, rate: f.rate.value, paidBy: f.paidBy.value, note: f.note.value }).then(function (r) { S.d = r.state; toast("Loan added."); loansDialog(uid); return false; });
+    });
+    var f = $("#dlg form"), upd = function () { var a = +f.amount.value, m = +f.instalment.value; $("#lmonths").textContent = a && m ? "Paid off in about " + Math.ceil(a / m) + " month(s)." : ""; };
+    f.addEventListener("input", upd);
+    f.onclick = function (e) {
+      var b = e.target.closest("[data-loan-act]"); if (!b) return; e.preventDefault();
+      var act = b.dataset.loanAct, body = { action: act }, l = loanById(b.dataset.id);
+      if (act === "payment") { var v = prompt("Amount paid back outside payroll (R)", ""); if (!v) return; body.amount = v; body.method = confirm("Paid in cash? (Cancel = EFT)") ? "cash" : "eft"; }
+      if (act === "instalment") { var w = prompt("New monthly repayment (R)", l.instalment); if (!w) return; body.instalment = w; }
+      if (act === "writeoff" && !confirm("Write off the " + R(l.balance) + " still owed? It counts as taxable pay for them: add it as a once-off line in this month’s payroll.")) return;
+      if (act === "delete" && !confirm("Delete this loan? Nothing has been repaid yet.")) return;
+      api("api/loans/" + b.dataset.id, "POST", body).then(function (r) { S.d = r.state; loansDialog(uid); toast("Saved."); }).catch(fail);
+    };
+  }
+
   function lineRow(x) {
     x = x || { name: "", amount: "", kind: "earning" };
     return '<div class="ln"><input type="text" data-n placeholder="e.g. Travel, Loan repayment" maxlength="40" value="' + esc(x.name) + '"><input type="number" step="0.01" min="0" data-a value="' + esc(x.amount) + '"><select data-k aria-label="Kind"><option value="earning">+</option><option value="deduction"' + (x.kind === "deduction" ? " selected" : "") + ">−</option></select></div>";
@@ -267,6 +357,8 @@ dialog h2{margin:0 0 6px}
     if (admin()) h += '<p class="hint">Everyone’s payslips are under Payroll: pick the month and tap a person. Your own (if you are on the payroll) are below.</p>';
     h += d.payslips.length ? '<div class="list">' + d.payslips.map(function (p) { return '<a class="card item" style="text-decoration:none;color:inherit" target="_blank" href="payslip.html?p=' + p.period + "&u=" + encodeURIComponent(d.me.id) + '"><span class="dot"></span><div class="who"><b>' + esc(mlabel(p.period)) + "</b><span>Gross " + R(p.gross) + '</span></div><div class="end"><b>' + R(p.net) + "</b></div></a>"; }).join("") + "</div>"
       : '<p class="empty">No payslips yet. They appear here once the month’s payroll is finalised.</p>';
+    var my = (d.loans || []).filter(function (l) { return !l.settled && l.status !== "closed"; });
+    if (my.length) h += '<h2 class="sec">My loans</h2><div class="list">' + my.map(function (l) { return '<div class="card item"><span class="dot"></span><div class="who"><b>Still owed ' + R(l.balance) + "</b><span>" + R(l.amount) + " lent " + dd(l.date) + " · " + R(l.instalment) + ' a month off your pay</span></div></div>'; }).join("") + "</div>";
     return h;
   }
 
@@ -289,20 +381,22 @@ dialog h2{margin:0 0 6px}
       '<label>Date of birth<input type="date" name="dob" value="' + v("dob") + '"></label><label>Income tax number<input type="text" name="taxNumber" inputmode="numeric" maxlength="12" value="' + v("taxNumber") + '"></label></div>' +
       '<label>ID number<input type="text" name="idNumber" inputmode="numeric" maxlength="20" value="' + v("idNumber") + '"></label>' +
       '<label>Work days</label><div class="days">' + days + '</div><div class="two"><label>Hours a week<input type="number" name="hoursPerWeek" min="1" max="60" value="' + v("hoursPerWeek") + '"></label><label>Monthly salary (R)<input type="number" step="0.01" min="0" name="salary" value="' + v("salary") + '"></label></div>' +
-      '<h3 style="margin-top:12px">Medical aid and pension</h3><div class="two"><label>Medical aid: she pays (R)<input type="number" step="0.01" min="0" name="medicalEmployee" value="' + v("medicalEmployee") + '"></label><label>Medical aid: practice pays (R)<input type="number" step="0.01" min="0" name="medicalEmployer" value="' + v("medicalEmployer") + '"></label>' +
+      '<h3 style="margin-top:12px">Medical aid and pension</h3><div class="two"><label>Medical aid: employee pays (R)<input type="number" step="0.01" min="0" name="medicalEmployee" value="' + v("medicalEmployee") + '"></label><label>Medical aid: practice pays (R)<input type="number" step="0.01" min="0" name="medicalEmployer" value="' + v("medicalEmployer") + '"></label>' +
       '<label>People on the medical aid<input type="number" min="0" max="20" name="medicalMembers" value="' + v("medicalMembers") + '"></label><span></span>' +
-      '<label>Pension: she pays (R)<input type="number" step="0.01" min="0" name="pensionEmployee" value="' + v("pensionEmployee") + '"></label><label>Pension: practice pays (R)<input type="number" step="0.01" min="0" name="pensionEmployer" value="' + v("pensionEmployer") + '"></label></div>' +
+      '<label>Pension: employee pays (R)<input type="number" step="0.01" min="0" name="pensionEmployee" value="' + v("pensionEmployee") + '"></label><label>Pension: practice pays (R)<input type="number" step="0.01" min="0" name="pensionEmployer" value="' + v("pensionEmployer") + '"></label></div>' +
+      '<h3 style="margin-top:12px">How pay is paid</h3><div class="two"><label>Usually paid by<select name="payMethod"><option value="eft">EFT</option><option value="cash">Cash</option><option value="both">EFT and cash</option></select></label><label>Cash part when both (R)<input type="number" step="0.01" min="0" name="cashPart" value="' + v("cashPart") + '"></label></div>' +
       '<label>Monthly allowances and deductions</label><div class="lines">' + al + de + '</div><button type="button" class="btn small" data-add-line>+ Add a line</button>' +
-      '<h3 style="margin-top:12px">Leave already on record</h3><p class="hint">If she had leave before this app, enter the position on a date and leave builds from there.</p><div class="two"><label>As on<input type="date" name="opAsOf" value="' + esc(op.asOf || "") + '"></label><label>Annual days in hand<input type="number" step="0.5" name="opAnnual" value="' + esc(op.annual || 0) + '"></label>' +
+      '<h3 style="margin-top:12px">Leave already on record</h3><p class="hint">If they had leave before this app, enter the position on a date and leave builds from there.</p><div class="two"><label>As on<input type="date" name="opAsOf" value="' + esc(op.asOf || "") + '"></label><label>Annual days in hand<input type="number" step="0.5" name="opAnnual" value="' + esc(op.annual || 0) + '"></label>' +
       '<label>Sick days used this cycle<input type="number" step="0.5" min="0" name="opSick" value="' + esc(op.sickUsed || 0) + '"></label><label>Family days used this year<input type="number" step="0.5" min="0" name="opFam" value="' + esc(op.familyUsed || 0) + '"></label></div>' +
-      btns("Save") + "</form>", function (f) {
+      btns("Save", '<button type="button" class="btn" data-act="loans" data-id="' + esc(id) + '" style="margin-right:auto">Loans (' + (D().loansAll || []).filter(function (l) { return l.userId === id && !l.settled && l.status !== "closed"; }).length + ")</button>") + "</form>", function (f) {
       var ln = [].map.call(f.querySelectorAll(".ln"), function (n) { return { name: n.querySelector("[data-n]").value, amount: n.querySelector("[data-a]").value, kind: n.querySelector("[data-k]").value }; }).filter(function (x) { return x.name; });
       var o = { include: f.include.checked, workDays: [].filter.call(f.querySelectorAll("[name=wd]"), function (c) { return c.checked; }).map(function (c) { return +c.value; }),
         allowances: ln.filter(function (x) { return x.kind === "earning"; }), deductions: ln.filter(function (x) { return x.kind === "deduction"; }),
         opening: { asOf: f.opAsOf.value, annual: f.opAnnual.value, sickUsed: f.opSick.value, familyUsed: f.opFam.value } };
-      ["jobTitle", "employeeNo", "start", "end", "dob", "taxNumber", "idNumber", "hoursPerWeek", "salary", "medicalEmployee", "medicalEmployer", "medicalMembers", "pensionEmployee", "pensionEmployer"].forEach(function (k) { o[k] = f[k].value; });
+      ["payMethod", "cashPart", "jobTitle", "employeeNo", "start", "end", "dob", "taxNumber", "idNumber", "hoursPerWeek", "salary", "medicalEmployee", "medicalEmployer", "medicalMembers", "pensionEmployee", "pensionEmployer"].forEach(function (k) { o[k] = f[k].value; });
       return api("api/staff/" + encodeURIComponent(id), "PUT", o).then(function (r) { S.d = r.state; render(); toast("Saved."); });
     });
+    $("#dlg form").payMethod.value = s.payMethod || "eft";
   }
 
   /* ---------- settings ---------- */
@@ -312,7 +406,7 @@ dialog h2{margin:0 0 6px}
       var s = d.settings, e = s.employer, p = s.policy;
       var inp = function (n, l, v, x) { return "<label>" + l + '<input type="' + (x || "text") + '" name="' + n + '" value="' + esc(v) + '"></label>'; };
       h += '<form class="card set" id="f-emp"><h3>Practice (shown on payslips)</h3>' + inp("name", "Registered name", e.name) + inp("tradingName", "Trading name", e.tradingName) +
-        '<div class="two">' + inp("payeRef", "PAYE reference", e.payeRef) + inp("uifRef", "UIF reference", e.uifRef) + inp("sdlRef", "SDL reference", e.sdlRef) +
+        '<div class="two">' + inp("payeRef", "PAYE reference (starts with 7)", e.payeRef) + inp("uifRef", "UIF reference (starts with U)", e.uifRef) + inp("sdlRef", "SDL reference (starts with L)", e.sdlRef) +
         '<label>Skills Development Levy<select name="sdl"><option value="auto">Automatic (over R500 000 a year)</option><option value="yes">Always</option><option value="no">Never</option></select></label></div>' +
         inp("address", "Address", e.address) + '<div class="acts"><button class="btn primary">Save</button></div></form>';
       h += '<form class="card set" id="f-pol"><h3>Leave rules</h3><p class="hint">Set to the BCEA minimums. You can give more; going lower shows a warning.</p><div class="two">' +
@@ -321,6 +415,10 @@ dialog h2{margin:0 0 6px}
         inp("maternityMonths", "Maternity leave (months)", p.maternityMonths, "number") + inp("maternityPaidPct", "Maternity: % of pay the practice pays", p.maternityPaidPct, "number") +
         '</div><div id="polw">' + s.warnings.map(function (w) { return '<div class="warn">' + esc(w) + "</div>"; }).join("") + '</div><div class="acts"><button class="btn primary">Save</button></div></form>';
       var opts = d.staff.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === s.follow.leader ? " selected" : "") + ">" + esc(x.name) + "</option>"; }).join("");
+      var th = s.thirteenth;
+      h += '<form class="card set" id="f-13"><h3>13th cheque</h3><label class="chk"><input type="checkbox" name="enabled"' + (th.enabled ? " checked" : "") + '> Show the 13th cheque calculator in Payroll</label><div class="two">' +
+        inp("pct", "% of basic salary", th.pct, "number") + inp("month", "Usually paid in month (1-12)", th.month, "number") + '</div><label class="chk"><input type="checkbox" name="prorata"' + (th.prorata ? " checked" : "") + '> Pro rata for people who started during the year</label><div class="acts"><button class="btn primary">Save</button></div></form>';
+      h += '<form class="card set" id="f-loan"><h3>Staff loans</h3><p class="hint">SARS’s official interest rate is ' + d.officialRateNow + '% now (it follows the repo rate). Loans below it are a taxable benefit. Leave this at 0 to use SARS’s rate; enter a rate only if it has changed and the app is not updated yet.</p>' + inp("officialRate", "Official rate override (%)", s.officialRate || 0, "number") + '<div class="acts"><button class="btn primary">Save</button></div></form>';
       h += '<form class="card set" id="f-fol"><h3>When the dentist is away</h3><p class="hint">The practice closes. The people ticked below get the same days off, taken from their annual leave.</p><label>Dentist<select name="leader">' + opts + "</select></label>" +
         d.staff.filter(function (x) { return x.id !== s.follow.leader; }).map(function (x) { return '<label class="chk"><input type="checkbox" name="fs" value="' + esc(x.id) + '"' + (s.follow.staff.indexOf(x.id) >= 0 ? " checked" : "") + "> " + esc(x.name) + "</label>"; }).join("") +
         '<label>If someone has too few annual days<select name="shortfall"><option value="advance">Let the balance go below zero (leave in advance)</option><option value="unpaid"' + (s.follow.shortfall === "unpaid" ? " selected" : "") + ">Take the rest as unpaid leave</option></select></label>" +
@@ -356,6 +454,16 @@ dialog h2{margin:0 0 6px}
     if (act === "cancel") { if (!window.confirm || confirm("Cancel this leave?")) api("api/leave/" + id + "/cancel", "POST", {}).then(function (r) { S.d = r.state; render(); toast("Cancelled."); }).catch(fail); return; }
     if (act === "finalise") { if (confirm("Finalise " + mlabel(S.period) + "? Staff will see their payslips, and the month is locked.")) api("api/payroll/" + S.period + "/finalise", "POST", {}).then(function (r) { S.run = r; render(); refresh(); toast("Finalised."); }).catch(fail); return; }
     if (act === "reopen") { if (confirm("Reopen " + mlabel(S.period) + "? Staff stop seeing these payslips until you finalise again.")) api("api/payroll/" + S.period + "/reopen", "POST", {}).then(function (r) { S.run = r; render(); refresh(); }).catch(fail); return; }
+    if (act === "thirteenth") return thirteenthDialog();
+    if (act === "goPeriod") { S.view = "payroll"; S.period = id; loadRun(); window.scrollTo(0, 0); return; }
+    if (act === "sarsUndo") return api("api/payroll/" + S.period + "/sars", "POST", { undo: true }).then(function (x) { S.run = x; refresh(); }).catch(fail);
+    if (act === "sarsPaid") {
+      var x = S.run.sars;
+      return open('<form method="dialog"><h2>Paid SARS · ' + esc(mlabel(S.period)) + '</h2><label>Payment reference number (PRN) from the EMP201<input type="text" name="prn" maxlength="25" autocapitalize="characters" placeholder="19 characters" required></label><div class="two"><label>Amount paid (R)<input type="number" step="0.01" min="0" name="amount" value="' + x.total + '"></label><label>Paid on<input type="date" name="paidOn" value="' + D().today + '"></label></div>' + btns("Save") + "</form>", function (f) {
+        return api("api/payroll/" + S.period + "/sars", "POST", { prn: f.prn.value, amount: f.amount.value, paidOn: f.paidOn.value }).then(function (y) { S.run = y; render(); refresh(); toast("Recorded."); });
+      });
+    }
+    if (act === "loans") return loansDialog(id);
     if (act === "quick" && QA) return QA.manage ? QA.manage() : QA.offer(true);
     if (act === "signout") return signOut();
   });
@@ -364,6 +472,8 @@ dialog h2{margin:0 0 6px}
     var v = function (k) { return f[k].value; }, body;
     if (id === "f-emp") body = { employer: { name: v("name"), tradingName: v("tradingName"), payeRef: v("payeRef"), uifRef: v("uifRef"), sdlRef: v("sdlRef"), address: v("address") }, sdl: v("sdl") };
     if (id === "f-pol") { if (polWarn(f).length && !confirm("These rules are below the legal minimum. Save anyway?")) return; body = { policy: { annual: v("annual"), sick: v("sick"), family: v("family"), parental: v("parental"), maternityMonths: v("maternityMonths"), maternityPaidPct: v("maternityPaidPct") } }; }
+    if (id === "f-13") body = { thirteenth: { enabled: f.enabled.checked, pct: v("pct"), month: v("month"), prorata: f.prorata.checked } };
+    if (id === "f-loan") body = { officialRate: v("officialRate") };
     if (id === "f-fol") body = { follow: { leader: v("leader"), staff: [].filter.call(f.querySelectorAll("[name=fs]"), function (c) { return c.checked; }).map(function (c) { return c.value; }), shortfall: v("shortfall") } };
     api("api/settings", "PUT", body).then(function (r) { S.d = r.state; render(); toast("Saved."); }).catch(fail);
   });

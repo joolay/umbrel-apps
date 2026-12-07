@@ -102,10 +102,12 @@ function state(user) {
   const o = {
     me: { ...accounts.publicUser(user), staff: pub(me) }, admin, today: t, version: VERSION, types: L.TYPES, holidays: hol,
     policy: s.policy, bcea: L.BCEA, follow: { leader: s.follow.leader, staff: s.follow.staff },
-    balances: store.balancesOf(user.id), leave: mine, payslips: store.payslips(user.id)
+    balances: store.balancesOf(user.id), leave: mine, payslips: store.payslips(user.id),
+    loans: store.loansOf(user.id).map(l => ({ id: l.id, amount: l.amount, instalment: l.instalment, date: l.date, startPeriod: l.startPeriod, rate: l.rate, note: l.note, balance: l.balance, repaid: l.repaid, settled: l.settled, status: l.status })),
+    thirteenth: { enabled: s.thirteenth.enabled }
   };
   if (admin) {
-    o.settings = s; o.staff = store.allStaff(); o.leaveAll = store.all();
+    o.settings = s; o.staff = store.allStaff(); o.leaveAll = store.all(); o.loansAll = store.allLoans(); o.reminders = store.reminders(); o.officialRateNow = require("./tax").officialRate(t.slice(0, 7));
     o.balancesAll = Object.fromEntries(o.staff.map(x => [x.id, store.balancesOf(x.id)]));
   } else {
     // Others see who is away (names, dates and type only) so the calendar makes sense, never anyone's balances or pay.
@@ -165,13 +167,23 @@ const server = http.createServer(async (req, res) => {
         mm = /^\/api\/staff\/([\w-]{1,40})$/.exec(p);
         if (mm && m === "PUT") { need(); store.setStaff(mm[1], await json(req)); return send(res, 200, { state: state(user) }); }
         if (p === "/api/settings" && m === "PUT") { need(); const s = store.setSettings(await json(req)); return send(res, 200, { warnings: s.warnings, state: state(user) }); }
-        mm = /^\/api\/payroll\/(\d{4}-\d{2})(?:\/(inputs\/[\w-]{1,40}|finalise|reopen))?$/.exec(p);
+        if (p === "/api/loans" && m === "POST") { need(); store.addLoan(user, await json(req)); return send(res, 201, { state: state(user) }); }
+        mm = /^\/api\/loans\/([a-f0-9]{16})$/.exec(p);
+        if (mm && m === "POST") { need(); store.loanAction(user, mm[1], await json(req)); return send(res, 200, { state: state(user) }); }
+        mm = /^\/api\/payroll\/(\d{4}-\d{2})\/thirteenth$/.exec(p);
+        if (mm) {
+          need();
+          if (m === "GET") return send(res, 200, store.thirteenth(mm[1], { pct: url.searchParams.get("pct"), ...(url.searchParams.has("prorata") ? { prorata: url.searchParams.get("prorata") === "1" } : {}) }));
+          if (m === "POST") { const b = await json(req); return send(res, 200, store.setThirteenth(mm[1], b.rows)); }
+        }
+        mm = /^\/api\/payroll\/(\d{4}-\d{2})(?:\/(inputs\/[\w-]{1,40}|finalise|reopen|sars))?$/.exec(p);
         if (mm) {
           need();
           if (!mm[2] && m === "GET") return send(res, 200, store.run(mm[1]));
           if (mm[2] && mm[2].startsWith("inputs/") && m === "PUT") return send(res, 200, store.setInputs(mm[1], mm[2].slice(7), await json(req)));
           if (mm[2] === "finalise" && m === "POST") return send(res, 200, store.finalise(user, mm[1]));
           if (mm[2] === "reopen" && m === "POST") return send(res, 200, store.reopen(mm[1]));
+          if (mm[2] === "sars" && m === "POST") return send(res, 200, store.setSarsPaid(user, mm[1], await json(req)));
         }
         mm = /^\/api\/payslip\/(\d{4}-\d{2})\/([\w-]{1,40})$/.exec(p);
         if (mm && m === "GET") {   // your own, or anyone's for an admin; finalised months only

@@ -9,3 +9,7 @@ Payroll and leave for Berea Dental Studio. Store app `joolay-bds-payroll`, port 
 - Roles: admin runs everything; everyone else sees their own balances, asks for leave and opens their own finalised payslips.
 - On start it adds a "Payroll & Leave" tile to the JAB dashboard once (no address: the admin links it there).
 - Tests: `node test-server.js`.
+- **Loans:** Staff > person > Loans. Repaid from pay each month from the chosen month (skip or change a month in that month's payslip). Optional interest. Loans over R3 000 at less than SARS's official rate (`OFFICIAL_RATE` in `tax.js`, or the override in Settings) add a taxable benefit to the payslip. Reopening a month undoes its repayments.
+- **13th cheque:** switch on in Settings; Payroll > 13th cheque calculator (% of basic, pro rata for the year) shows the extra PAYE and net and adds it as a once-off line.
+- **Paid by:** EFT, cash or both (cash part) per person, changeable per month; Payroll shows EFT and cash totals.
+- **SARS:** Payroll > Pay SARS: UIF (employee and employer halves), PAYE, SDL, due date (7th, or the last business day before), references, SARS-PAYE beneficiary; record the 19-character PRN when paid. Admins get a reminder banner from 7 days before until it is recorded.

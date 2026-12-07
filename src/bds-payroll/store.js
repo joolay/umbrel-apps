@@ -7,6 +7,7 @@ const L = require("./leave"), T = require("./tax");
 const str = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n);
 const money = (v, max = 1e7) => { v = +v; return Number.isFinite(v) ? T.r2(Math.min(max, Math.max(0, v))) : 0; };
 const fail = (status, message) => Object.assign(new Error(message), { status });
+const PAY = ["eft", "cash", "both"];
 const isPeriod = p => typeof p === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(p);
 const monthEnd = p => { const [y, m] = p.split("-").map(Number); return L.S(new Date(Date.UTC(y, m, 0))); };
 const today = () => { const d = new Date(Date.now() + 2 * 3600e3); return d.toISOString().slice(0, 10); };   // South African date (UTC+2, no daylight saving)
@@ -26,12 +27,13 @@ function cleanStaff(o, cur) {
     salary: pick("salary", v => money(v)), allowances: pick("allowances", v => cleanLines(v)),
     pensionEmployee: pick("pensionEmployee", v => money(v)), pensionEmployer: pick("pensionEmployer", v => money(v)),
     medicalEmployee: pick("medicalEmployee", v => money(v)), medicalEmployer: pick("medicalEmployer", v => money(v)), medicalMembers: pick("medicalMembers", v => Math.min(20, Math.max(0, Math.floor(+v || 0)))),
+    payMethod: pick("payMethod", v => (PAY.includes(v) ? v : "eft")), cashPart: pick("cashPart", v => money(v)),
     deductions: pick("deductions", v => cleanLines(v).map(({ name, amount }) => ({ name, amount }))),
     opening: pick("opening", v => v && typeof v === "object" ? { asOf: date(v.asOf), annual: T.r2(Math.max(-60, Math.min(200, +v.annual || 0))), sickUsed: Math.max(0, +v.sickUsed || 0), familyUsed: Math.max(0, +v.familyUsed || 0) } : { asOf: "", annual: 0, sickUsed: 0, familyUsed: 0 })
   };
 }
 const blankStaff = role => ({ include: role !== "admin", employeeNo: "", jobTitle: "", idNumber: "", taxNumber: "", dob: "", start: "", end: "", workDays: [1, 2, 3, 4, 5], hoursPerWeek: 45,
-  salary: 0, allowances: [], pensionEmployee: 0, pensionEmployer: 0, medicalEmployee: 0, medicalEmployer: 0, medicalMembers: 0, deductions: [], opening: { asOf: "", annual: 0, sickUsed: 0, familyUsed: 0 } });
+  salary: 0, allowances: [], pensionEmployee: 0, pensionEmployer: 0, medicalEmployee: 0, medicalEmployer: 0, medicalMembers: 0, payMethod: "eft", cashPart: 0, deductions: [], opening: { asOf: "", annual: 0, sickUsed: 0, familyUsed: 0 } });
 
 module.exports = function makeStore({ dataDir, people }) {
   const FILE = path.join(dataDir, "payroll.json");
@@ -40,7 +42,7 @@ module.exports = function makeStore({ dataDir, people }) {
   function load() {
     if (db) return db;
     try { db = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { db = {}; }
-    db.settings = db.settings || {}; db.staff = db.staff || {}; db.leave = Array.isArray(db.leave) ? db.leave : []; db.runs = db.runs || {};
+    db.settings = db.settings || {}; db.staff = db.staff || {}; db.leave = Array.isArray(db.leave) ? db.leave : []; db.runs = db.runs || {}; db.loans = Array.isArray(db.loans) ? db.loans : [];
     db.settings.policy = L.cleanPolicy(db.settings.policy);
     return db;
   }
@@ -59,6 +61,8 @@ module.exports = function makeStore({ dataDir, people }) {
     return {
       employer: { name: "", tradingName: "", payeRef: "", uifRef: "", sdlRef: "", address: "", ...(s.employer || {}) },
       policy: s.policy, warnings: L.policyWarnings(s.policy), sdl: s.sdl || "auto", payday: s.payday || 25,
+      officialRate: +s.officialRate || 0,
+      thirteenth: { enabled: false, pct: 100, prorata: true, month: 12, ...(s.thirteenth || {}) },
       follow: { leader, staff: ((s.follow && s.follow.staff) || []).filter(id => id !== leader && person(id)), shortfall: (s.follow && s.follow.shortfall) === "unpaid" ? "unpaid" : "advance" }
     };
   }
@@ -67,6 +71,8 @@ module.exports = function makeStore({ dataDir, people }) {
     if (o.employer) { const e = o.employer; s.employer = { name: str(e.name, 80), tradingName: str(e.tradingName, 80), payeRef: str(e.payeRef, 20), uifRef: str(e.uifRef, 20), sdlRef: str(e.sdlRef, 20), address: str(e.address, 200) }; }
     if (o.policy) s.policy = L.cleanPolicy(o.policy);
     if (o.sdl) s.sdl = ["auto", "yes", "no"].includes(o.sdl) ? o.sdl : "auto";
+    if (o.thirteenth) { const t = o.thirteenth; s.thirteenth = { enabled: !!t.enabled, pct: Math.min(200, Math.max(1, Math.round(+t.pct) || 100)), prorata: t.prorata !== false, month: Math.min(12, Math.max(1, Math.floor(+t.month) || 12)) }; }
+    if ("officialRate" in o) s.officialRate = Math.min(30, Math.max(0, +o.officialRate || 0));   // 0 = use the SARS table in tax.js
     if (o.payday) s.payday = Math.min(31, Math.max(1, Math.floor(+o.payday) || 25));
     if (o.follow) s.follow = { leader: person(o.follow.leader) ? o.follow.leader : "", staff: (Array.isArray(o.follow.staff) ? o.follow.staff : []).filter(id => typeof id === "string" && person(id)).slice(0, 50), shortfall: o.follow.shortfall === "unpaid" ? "unpaid" : "advance" };
     save(); return settings();
@@ -149,7 +155,9 @@ module.exports = function makeStore({ dataDir, people }) {
   function cleanInputs(o) {
     o = o || {};
     const hrs = v => Math.min(200, Math.max(0, Math.round((+v || 0) * 4) / 4));
-    return { ot15: hrs(o.ot15), ot2: hrs(o.ot2), bonus: money(o.bonus), extras: cleanLines(o.extras, true), note: str(o.note, 200) };
+    const loans = {}; if (o.loans && typeof o.loans === "object") for (const [k, v] of Object.entries(o.loans).slice(0, 20)) if (/^[a-f0-9]{16}$/.test(k) && v !== "" && v != null) loans[k] = money(v);
+    const pay = o.pay && PAY.includes(o.pay.method) ? { method: o.pay.method, cash: money(o.pay.cash) } : null;
+    return { ot15: hrs(o.ot15), ot2: hrs(o.ot2), bonus: money(o.bonus), thirteenth: money(o.thirteenth), extras: cleanLines(o.extras, true), loans, pay, note: str(o.note, 200) };
   }
   function slip(st, period, inp, sdl) {
     inp = cleanInputs(inp);
@@ -173,9 +181,24 @@ module.exports = function makeStore({ dataDir, people }) {
     if (inp.ot15) earn.push({ name: "Overtime (1.5x)", amount: T.r2(inp.ot15 * hourly * 1.5), detail: `${inp.ot15} h` });
     if (inp.ot2) earn.push({ name: "Sunday / public holiday (2x)", amount: T.r2(inp.ot2 * hourly * 2), detail: `${inp.ot2} h` });
     if (inp.bonus) earn.push({ name: "Bonus", amount: inp.bonus, onceOff: true });
+    if (inp.thirteenth) earn.push({ name: "13th cheque", amount: inp.thirteenth, onceOff: true });
     for (const x of inp.extras) (x.kind === "deduction" ? ded : earn).push({ name: x.name, amount: x.amount, taxable: x.taxable, onceOff: x.onceOff });
     const gross = T.r2(earn.reduce((s, x) => s + x.amount, 0));
-    const fringe = T.r2(st.medicalEmployer + st.pensionEmployer);   // employer contributions are taxable fringe benefits
+    // Staff loans: this month's interest (if any is charged) and repayment; a loan below SARS's official rate is a taxable benefit unless all loans together are R3 000 or less.
+    const loanRows = [], official = settings().officialRate || T.officialRate(period);
+    let loanBenefit = 0; const open = loansOf(st.id).filter(l => l.status !== "closed" && l.startPeriod <= period && l.date <= last);
+    const owedAll = open.reduce((a, l) => a + Math.max(0, balanceBefore(l, period)), 0);
+    for (const l of open) {
+      const bal = Math.max(0, balanceBefore(l, period)); if (!bal) continue;
+      const interest = l.rate ? T.r2(bal * l.rate / 1200) : 0, owed = T.r2(bal + interest);
+      const want = inp.loans[l.id] != null ? inp.loans[l.id] : l.instalment, repay = T.r2(Math.min(want, owed));
+      if (owedAll > T.SMALL_LOAN && l.rate < official) loanBenefit += bal * (official - l.rate) / 1200;
+      loanRows.push({ id: l.id, interest, repay, after: T.r2(owed - repay), note: l.note });
+      if (repay) ded.push({ name: "Loan repayment", amount: repay, detail: `still owed ${"R" + T.r2(owed - repay).toFixed(2)}`, loanId: l.id });
+      if (interest) notes.push(`Loan interest of R${interest.toFixed(2)} added this month.`);
+    }
+    loanBenefit = T.r2(loanBenefit);
+    const fringe = T.r2(st.medicalEmployer + st.pensionEmployer + loanBenefit);   // employer contributions and cheap loans are taxable fringe benefits
     const nonTaxable = earn.filter(x => x.taxable === false).reduce((s, x) => s + x.amount, 0), onceOff = earn.filter(x => x.onceOff && x.taxable !== false).reduce((s, x) => s + x.amount, 0);
     const remuneration = T.r2(gross - nonTaxable + fringe);
     const retirement = Math.min(st.pensionEmployee + st.pensionEmployer, (remuneration - onceOff) * T.RETIREMENT_CAP.pct, T.RETIREMENT_CAP.year / 12);
@@ -190,29 +213,72 @@ module.exports = function makeStore({ dataDir, people }) {
     if (st.pensionEmployee) ded.push({ name: "Pension / provident fund", amount: st.pensionEmployee });
     if (st.medicalEmployee) ded.push({ name: "Medical aid", amount: st.medicalEmployee });
     for (const d of st.deductions) ded.push({ name: d.name, amount: d.amount });
+    const loanDed = loanRows.reduce((a, x) => a + x.repay, 0);
     const totalDed = T.r2(ded.reduce((s, x) => s + x.amount, 0)), net = T.r2(gross - totalDed);
     if (net < 0) notes.push("Deductions are more than the pay: check this payslip.");
+    if (loanDed && loanDed > (gross - nonTaxable) * 0.25) notes.push("Loan repayments are more than a quarter of the pay this month.");
+    // How the net pay is paid: EFT, cash or both (this month's choice, else the person's usual one).
+    const pm = inp.pay || { method: st.payMethod || "eft", cash: st.cashPart || 0 }, netPos = Math.max(0, net);
+    const cash = pm.method === "cash" ? netPos : pm.method === "both" ? T.r2(Math.min(netPos, pm.cash)) : 0;
+    const payment = { method: pm.method, cash, eft: T.r2(netPos - cash) };
     const bal = balancesOf(st.id, last);
     return {
       userId: st.id, name: st.name, employeeNo: st.employeeNo, jobTitle: st.jobTitle, idNumber: st.idNumber, taxNumber: st.taxNumber, period, start: st.start,
       earnings: earn, deductions: ded, gross, net, paye, uif: uifE, uifEmployer: uifR, sdl: sdlAmt, taxable: T.r2(regularTaxable + onceOff), fringe,
       employer: [{ name: "UIF (employer 1%)", amount: uifR }, ...(sdlAmt ? [{ name: "SDL (1%)", amount: sdlAmt }] : []), ...(st.medicalEmployer ? [{ name: "Medical aid", amount: st.medicalEmployer }] : []), ...(st.pensionEmployer ? [{ name: "Pension / provident fund", amount: st.pensionEmployer }] : [])],
       leave: { annual: bal.annual.left, sick: bal.sick.left, family: bal.family.left },
-      inputs: inp, notes
+      loans: loanRows, loanBenefit, officialRate: loanBenefit ? official : undefined, payment, inputs: inp, notes
     };
+  }
+  // SARS: the EMP201 (PAYE + UIF + SDL) and its payment are due by the 7th of the next month, or the last business day before it.
+  function dueDate(period) {
+    let d = L.addDays(monthEnd(period), 7);
+    while ([0, 6].includes(L.D(d).getUTCDay()) || L.holidayName(d)) d = L.addDays(d, -1);
+    return d;
+  }
+  function sarsInfo(period, t, r) {
+    const e = settings().employer;
+    return { due: dueDate(period), paye: t.paye, uifEmployee: t.uifEmployee, uifEmployer: t.uifEmployer, uif: t.uif, sdl: t.sdl, total: t.emp201,
+      refs: { paye: e.payeRef, uif: e.uifRef, sdl: e.sdlRef }, beneficiary: "SARS-PAYE", paid: (r && r.sars) || null };
   }
   function run(period) {
     if (!isPeriod(period)) throw fail(400, "Pick a month.");
     const r = load().runs[period];
-    if (r && r.status === "final") return { period, status: "final", finalisedAt: r.finalisedAt, slips: Object.values(r.slips), totals: totals(Object.values(r.slips)), employer: r.employer };
+    if (r && r.status === "final") { const sl = Object.values(r.slips), t = totals(sl); return { period, status: "final", finalisedAt: r.finalisedAt, slips: sl, totals: t, employer: r.employer, sars: sarsInfo(period, t, r) }; }
     const sdl = sdlLiable(), inputs = (r && r.inputs) || {};
     const slips = allStaff().filter(x => x.include && (!x.start || x.start <= monthEnd(period)) && (!x.end || x.end >= period + "-01")).map(st => slip(st, period, inputs[st.id], sdl));
-    return { period, status: "draft", slips, totals: totals(slips), sdl, employer: settings().employer };
+    const t = totals(slips);
+    return { period, status: "draft", slips, totals: t, sdl, employer: settings().employer, sars: sarsInfo(period, t, r) };
+  }
+  // Record that the month's EMP201 was paid: the 19-digit PRN from the EMP201 on eFiling, the date and the amount.
+  function setSarsPaid(by, period, o) {
+    const r = load().runs[period];
+    if (!r || r.status !== "final") throw fail(409, "Finalise the month first.");
+    if (o && o.undo) { delete r.sars; save(); return run(period); }
+    const prn = str(o && o.prn, 30).replace(/\s/g, "").toUpperCase();
+    if (prn && !/^[0-9A-Z]{19}$/.test(prn)) throw fail(400, "The payment reference number (PRN) from the EMP201 has 19 characters.");
+    r.sars = { prn, paidOn: L.isDate(o && o.paidOn) ? o.paidOn : today(), amount: money(o && o.amount), by: by.id, at: new Date().toISOString() };
+    save(); return run(period);
+  }
+  // What is due to SARS and not marked paid: shown at the top of the app for admins (from the 1st of the month it is due).
+  function reminders() {
+    const t = today(), out = [], last = addMonths1(t.slice(0, 7), -1);
+    const periods = new Set(Object.keys(load().runs).filter(p => db.runs[p].status === "final" && !db.runs[p].sars));
+    // Last month counts even before it is finalised, once the payroll is in use here (a month was finalised before it).
+    const firstFinal = Object.keys(db.runs).filter(p => db.runs[p].status === "final").sort()[0];
+    if (firstFinal && firstFinal < last && allStaff().some(x => x.include)) periods.add(last);
+    for (const p of [...periods].sort()) {
+      if (p > last || (db.runs[p] && db.runs[p].sars)) continue;
+      const due = dueDate(p), fin = db.runs[p] && db.runs[p].status === "final", amt = fin ? totals(Object.values(db.runs[p].slips)).emp201 : null;
+      out.push({ period: p, due, amount: amt, finalised: !!fin, overdue: t > due, daysLeft: Math.round((L.D(due) - L.D(t)) / 864e5) });
+    }
+    return out;
   }
   function totals(slips) {
-    const t = { gross: 0, net: 0, paye: 0, uif: 0, sdl: 0, people: slips.length };
-    for (const s of slips) { t.gross += s.gross; t.net += s.net; t.paye += s.paye; t.uif += s.uif + s.uifEmployer; t.sdl += s.sdl; }
-    for (const k of ["gross", "net", "paye", "uif", "sdl"]) t[k] = T.r2(t[k]);
+    const t = { gross: 0, net: 0, paye: 0, uif: 0, sdl: 0, eft: 0, cash: 0, people: slips.length };
+    for (const s of slips) { t.gross += s.gross; t.net += s.net; t.paye += s.paye; t.uif += s.uif + s.uifEmployer; t.sdl += s.sdl; if (s.payment) { t.eft += s.payment.eft; t.cash += s.payment.cash; } }
+    for (const k of ["gross", "net", "paye", "uif", "sdl", "eft", "cash"]) t[k] = T.r2(t[k]);
+    t.uifEmployee = T.r2(slips.reduce((a, s) => a + s.uif, 0)); t.uifEmployer = T.r2(slips.reduce((a, s) => a + s.uifEmployer, 0));
     t.emp201 = T.r2(t.paye + t.uif + t.sdl);
     return t;
   }
@@ -226,17 +292,82 @@ module.exports = function makeStore({ dataDir, people }) {
   function finalise(by, period) {
     const cur = run(period); if (cur.status === "final") throw fail(409, "Already finalised.");
     if (!cur.slips.length) throw fail(400, "Nobody is on the payroll this month (Staff: switch on Include in payroll).");
+    for (const s of cur.slips) for (const x of s.loans || []) {
+      const l = db.loans.find(y => y.id === x.id); if (!l) continue;
+      if (x.interest) l.ledger.push({ period, kind: "interest", amount: x.interest, at: new Date().toISOString() });
+      if (x.repay) l.ledger.push({ period, kind: "repay", amount: x.repay, at: new Date().toISOString() });
+    }
     db.runs[period] = { ...(db.runs[period] || {}), status: "final", finalisedAt: new Date().toISOString(), by: by.id, employer: settings().employer, slips: Object.fromEntries(cur.slips.map(s => [s.userId, s])) };
     save(); return run(period);
   }
   function reopen(period) {
     const r = load().runs[period]; if (!r || r.status !== "final") throw fail(409, "That month is not finalised.");
+    for (const l of db.loans) l.ledger = l.ledger.filter(e => e.period !== period);   // that month's repayments come off the loans again
     r.status = "draft"; delete r.slips; delete r.finalisedAt; save(); return run(period);
   }
   // Finalised payslips only: that is what staff see.
   function payslips(userId) { return Object.entries(load().runs).filter(([, r]) => r.status === "final" && r.slips && r.slips[userId]).map(([p, r]) => ({ period: p, net: r.slips[userId].net, gross: r.slips[userId].gross })).sort((a, b) => b.period.localeCompare(a.period)); }
   function payslip(period, userId) { const r = load().runs[period]; if (!r || r.status !== "final" || !r.slips || !r.slips[userId]) return null; return { ...r.slips[userId], employerInfo: r.employer || settings().employer }; }
 
-  return { load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
+  /* ---------- staff loans ---------- */
+  // A loan: amount lent on a date, repaid from pay from a month on (instalment a month), optional interest. Its ledger holds payroll repayments and
+  // interest (tagged with the month, removed again if that month is reopened), payments made outside payroll, and a write-off.
+  const loansOf = id => load().loans.filter(l => l.userId === id);
+  function balanceBefore(l, period) {
+    let b = l.amount;
+    for (const e of l.ledger) { if (e.period ? e.period >= period : e.date >= period + "-01") continue; b += e.kind === "interest" ? e.amount : -e.amount; }
+    return T.r2(b);
+  }
+  const balanceNow = l => { let b = l.amount; for (const e of l.ledger) b += e.kind === "interest" ? e.amount : -e.amount; return T.r2(b); };
+  const loanView = l => ({ ...l, balance: balanceNow(l), repaid: T.r2(l.ledger.filter(e => e.kind === "repay" || e.kind === "payment").reduce((a, e) => a + e.amount, 0)), settled: balanceNow(l) <= 0 });
+  function addLoan(by, o) {
+    const st = staffOf(o.userId); if (!st) throw fail(404, "That person is not in JoolzApp Biz.");
+    const amount = money(o.amount, 1e6), instalment = money(o.instalment, 1e6);
+    if (!amount) throw fail(400, "Enter the amount lent.");
+    if (!instalment) throw fail(400, "Enter how much comes off the pay each month.");
+    const date = L.isDate(o.date) ? o.date : today(), startPeriod = isPeriod(o.startPeriod) ? o.startPeriod : date.slice(0, 7);
+    if (load().runs[startPeriod] && db.runs[startPeriod].status === "final") throw fail(409, "That month's payroll is finalised. Start repayments a later month.");
+    const l = { id: crypto.randomBytes(8).toString("hex"), userId: st.id, amount, instalment, date, startPeriod, rate: Math.min(30, Math.max(0, +o.rate || 0)),
+      paidBy: PAY.includes(o.paidBy) ? o.paidBy : "eft", note: str(o.note, 120), status: "open", by: by.id, at: new Date().toISOString(), ledger: [] };
+    db.loans.push(l); save(); return loanView(l);
+  }
+  function loanAction(by, id, o) {
+    const l = load().loans.find(x => x.id === id); if (!l) throw fail(404, "That loan is gone.");
+    if (o.action === "payment") {   // money paid back outside payroll (cash or EFT to the practice)
+      const amt = money(o.amount, 1e6); if (!amt) throw fail(400, "Enter the amount paid back.");
+      l.ledger.push({ kind: "payment", amount: Math.min(amt, Math.max(0, balanceNow(l))), date: L.isDate(o.date) ? o.date : today(), method: PAY.includes(o.method) ? o.method : "cash", by: by.id, at: new Date().toISOString() });
+    } else if (o.action === "instalment") { const v = money(o.instalment, 1e6); if (!v) throw fail(400, "Enter the monthly amount."); l.instalment = v; }
+    else if (o.action === "writeoff") { const b = balanceNow(l); if (b > 0) l.ledger.push({ kind: "writeoff", amount: b, date: today(), by: by.id, at: new Date().toISOString() }); l.status = "closed"; }
+    else if (o.action === "delete") {
+      if (l.ledger.some(e => e.kind === "repay")) throw fail(409, "Repayments have already come off the pay. Write the rest off instead.");
+      db.loans = db.loans.filter(x => x !== l);
+    } else throw fail(400, "Unknown action.");
+    save(); return true;
+  }
+
+  /* ---------- 13th cheque: what each person would get, and what it costs in tax ---------- */
+  function thirteenth(period, o) {
+    if (!isPeriod(period)) throw fail(400, "Pick a month.");
+    const set = settings().thirteenth, pct = Math.min(200, Math.max(1, Math.round(+(o && o.pct) || set.pct))), prorata = o && "prorata" in o ? !!o.prorata : set.prorata;
+    const r = load().runs[period]; if (r && r.status === "final") throw fail(409, "This month is finalised. Reopen it to add 13th cheques.");
+    const inputs = (r && r.inputs) || {}, sdl = sdlLiable(), yearStart = period.slice(0, 4) + "-01-01", end = monthEnd(period);
+    const rows = allStaff().filter(x => x.include && (!x.start || x.start <= end) && (!x.end || x.end >= period + "-01")).map(st => {
+      const from = st.start && st.start > yearStart ? st.start : yearStart, months = Math.min(12, L.monthsBetween(from, L.addDays(end, 1)));
+      const amount = T.r2(st.salary * pct / 100 * (prorata ? months / 12 : 1));
+      const base = { ...(inputs[st.id] || {}), thirteenth: 0 }, a = slip(st, period, base, sdl), b = slip(st, period, { ...base, thirteenth: amount }, sdl);
+      return { userId: st.id, name: st.name, salary: st.salary, months, amount, paye: T.r2(b.paye - a.paye), uif: T.r2(b.uif - a.uif), net: T.r2(b.net - a.net), current: (inputs[st.id] || {}).thirteenth || 0 };
+    });
+    return { period, pct, prorata, rows, total: T.r2(rows.reduce((a, x) => a + x.amount, 0)) };
+  }
+  function setThirteenth(period, list) {
+    const r = load().runs[period] = db.runs[period] || { status: "draft", inputs: {} };
+    if (r.status === "final") throw fail(409, "This month is finalised. Reopen it first.");
+    r.inputs = r.inputs || {};
+    for (const x of (Array.isArray(list) ? list : []).slice(0, 80)) if (staffOf(x.userId)) r.inputs[x.userId] = cleanInputs({ ...(r.inputs[x.userId] || {}), thirteenth: x.amount });
+    save(); return run(period);
+  }
+
+  function addMonths1(p, n) { const [y, m] = p.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); }
+  return { dueDate, setSarsPaid, reminders, loansOf: id => loansOf(id).map(loanView), allLoans: () => load().loans.map(loanView), addLoan, loanAction, thirteenth, setThirteenth, load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
 };
 Object.assign(module.exports, { cleanStaff, isPeriod, monthEnd });

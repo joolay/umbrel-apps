@@ -114,5 +114,58 @@ group("unpaid leave comes off pay", () => {
   const s = store.run("2027-01").slips.find(x => x.userId === "rec");
   assert.ok(s.earnings.some(e => e.name === "Unpaid leave" && e.amount === -T.r2(9000 * 12 / 260 * 2)));
 });
+group("staff loan: repaid from pay, balance carried, reopened months undo, cheap-loan benefit", () => {
+  const l = store.addLoan(doc, { userId: "asst", amount: 6000, instalment: 1000, date: "2027-02-10", startPeriod: "2027-02" });
+  let s = store.run("2027-02").slips.find(x => x.userId === "asst");
+  const d = s.deductions.find(x => x.name === "Loan repayment");
+  assert.strictEqual(d.amount, 1000); assert.strictEqual(s.loans[0].after, 5000);
+  const benefit = T.r2(6000 * T.officialRate("2027-02") / 1200);   // interest-free and over R3 000: taxable benefit at the official rate
+  assert.strictEqual(s.loanBenefit, benefit); assert.ok(s.fringe >= benefit);
+  store.finalise(doc, "2027-02");
+  assert.strictEqual(store.loansOf("asst")[0].balance, 5000);
+  s = store.setInputs("2027-03", "asst", { loans: { [l.id]: 0 } }).slips.find(x => x.userId === "asst");   // skip a month
+  assert.ok(!s.deductions.some(x => x.name === "Loan repayment"));
+  store.loanAction(doc, l.id, { action: "payment", amount: 500, method: "cash", date: "2027-02-20" });
+  assert.strictEqual(store.loansOf("asst")[0].balance, 4500);
+  store.reopen("2027-02");
+  assert.strictEqual(store.loansOf("asst")[0].balance, 5500);   // the payroll repayment is undone, the cash payment stays
+  store.finalise(doc, "2027-02");
+  assert.throws(() => store.loanAction(doc, l.id, { action: "delete" }), /Write the rest off/);
+  store.reopen("2027-02");
+  const small = store.addLoan(doc, { userId: "rec", amount: 2000, instalment: 500, startPeriod: "2027-02" });
+  assert.strictEqual(store.run("2027-02").slips.find(x => x.userId === "rec").loanBenefit, 0);   // R3 000 or less: no benefit
+  store.loanAction(doc, small.id, { action: "delete" });
+  assert.throws(() => store.addLoan(doc, { userId: "asst", amount: 100 }), /each month/);
+});
+group("13th cheque calculator", () => {
+  store.setStaff("rec", { start: "2027-07-01" });   // started in July: pro rata half a year by December
+  const c = store.thirteenth("2027-12", { pct: 100, prorata: true });
+  const a = c.rows.find(x => x.userId === "asst"), r = c.rows.find(x => x.userId === "rec");
+  assert.strictEqual(a.amount, 99999); assert.strictEqual(r.months, 6); assert.strictEqual(r.amount, 4500);
+  assert.ok(a.paye > 0 && a.net < a.amount);
+  const run = store.setThirteenth("2027-12", [{ userId: "rec", amount: r.amount }]);
+  assert.ok(run.slips.find(x => x.userId === "rec").earnings.some(e => e.name === "13th cheque" && e.amount === 4500));
+  assert.strictEqual(store.thirteenth("2027-12", { pct: 50, prorata: false }).rows.find(x => x.userId === "rec").amount, 4500);
+});
+group("paid by EFT, cash or both", () => {
+  store.setStaff("rec", { payMethod: "both", cashPart: 1000 });
+  let s = store.run("2027-11").slips.find(x => x.userId === "rec");
+  assert.strictEqual(s.payment.cash, 1000); assert.strictEqual(s.payment.eft, T.r2(s.net - 1000));
+  s = store.setInputs("2027-11", "rec", { pay: { method: "cash" } }).slips.find(x => x.userId === "rec");
+  assert.strictEqual(s.payment.cash, s.net); assert.strictEqual(s.payment.eft, 0);
+  const t = store.run("2027-11").totals; assert.strictEqual(T.r2(t.eft + t.cash), t.net);
+});
+group("SARS: due dates, paid records, reminders", () => {
+  assert.strictEqual(store.dueDate("2026-12"), "2027-01-07");
+  assert.strictEqual(store.dueDate("2027-02"), "2027-03-05");   // 7 March 2027 is a Sunday: the Friday before
+  assert.throws(() => store.setSarsPaid(doc, "2026-11", { prn: "123" }), /Finalise/);
+  store.finalise(doc, "2026-11");
+  const r = store.run("2026-11");
+  assert.strictEqual(r.sars.uif, T.r2(r.sars.uifEmployee + r.sars.uifEmployer)); assert.strictEqual(r.sars.total, r.totals.emp201);
+  assert.ok(store.reminders().some(x => x.period === "2026-11"));
+  assert.throws(() => store.setSarsPaid(doc, "2026-11", { prn: "12345" }), /19 characters/);
+  store.setSarsPaid(doc, "2026-11", { prn: "7123456789LC1234567", amount: r.sars.total, paidOn: "2026-12-05" });
+  assert.ok(!store.reminders().some(x => x.period === "2026-11"));
+});
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(`bds-payroll tests passed (${groups} groups)`);

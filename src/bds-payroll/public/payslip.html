@@ -55,8 +55,10 @@ tr.tot td{font-weight:700;border-bottom:0;padding-top:8px}
       "<div><span>ID number</span> " + esc(s.idNumber ? s.idNumber.slice(0, 6) + "•••••••" : "—") + "</div><div><span>Started</span> " + esc(s.start || "—") + "</div></div>" +
       '<div class="cols"><table><thead><tr><th>Earnings</th><th></th></tr></thead><tbody>' + rows(s.earnings) + '<tr class="tot"><td>Gross pay</td><td>' + R(s.gross) + "</td></tr></tbody></table>" +
       "<table><thead><tr><th>Deductions</th><th></th></tr></thead><tbody>" + rows(s.deductions) + '<tr class="tot"><td>Total deductions</td><td>' + R(ded) + "</td></tr></tbody></table></div>" +
-      '<div class="net"><span>Net pay</span><b>' + R(s.net) + "</b></div>" +
+      '<div class="net"><span>Net pay' + (s.payment ? '<small style="display:block;font-size:.8rem;color:#555">Paid by ' + esc(s.payment.method === "both" ? "EFT " + R(s.payment.eft) + " and cash " + R(s.payment.cash) : s.payment.method === "cash" ? "cash" : "EFT") + "</small>" : "") + '</span><b>' + R(s.net) + "</b></div>" +
       '<div class="foot"><div>Taxable income this month ' + R(s.taxable) + (s.fringe ? " (includes fringe benefits " + R(s.fringe) + ")" : "") + "</div><div>Paid by the practice on top: " + s.employer.map(function (x) { return esc(x.name) + " " + R(x.amount); }).join(" · ") + "</div>" +
+      (s.loans && s.loans.length ? "<div>Loan still owed after this payslip: " + s.loans.map(function (l) { return R(l.after); }).join(" · ") + "</div>" : "") +
+      (s.loanBenefit ? "<div>Taxable loan benefit (interest below SARS’s official rate of " + s.officialRate + "%, taxed but not paid out): " + R(s.loanBenefit) + "</div>" : "") +
       "<div>Leave left at month end: annual " + s.leave.annual + " · sick " + s.leave.sick + " · family responsibility " + s.leave.family + " days</div></div></div>";
   }).catch(function (e) { document.getElementById("out").innerHTML = '<p class="err">' + esc(e.message) + "</p>"; document.getElementById("print").hidden = true; });
 })();
