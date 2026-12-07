@@ -180,5 +180,21 @@ group("casual workers: paid for hours or days, no UIF under 24 hours, leave from
   store.renameOrRemoveCasual(c.id, { remove: true });
   assert.ok(!store.allStaff().some(x => x.id === c.id)); assert.ok(store.payslip("2026-10", c.id));   // gone from the list, payslips kept
 });
+group("shared staff: work logged, invoices, cash payments with proof, never on payroll", () => {
+  const sh = require("./shared")({ dataDir: dir, db: store.load, save: store.persist, today: store.today });
+  sh.setPractice({ name: "Dr Patel's practice" });
+  const pr = sh.summary().practices[0];
+  sh.setPerson({ name: "Nomsa (hygienist)", practiceId: pr.id, rate: 450, unit: "session" });
+  const pe = sh.summary().people[0];
+  sh.addWork({ personId: pe.id, qty: 2, date: "2026-12-03" });
+  sh.addInvoice({ practiceId: pr.id, number: "INV-41", amount: 900, date: "2026-12-05" });
+  sh.addPayment({ practiceId: pr.id, amount: 500, method: "cash", date: "2026-12-06" }, doc);
+  let x = sh.summary().practices[0];
+  assert.strictEqual(x.worked, 900); assert.strictEqual(x.invoiced, 900); assert.strictEqual(x.owed, 400); assert.strictEqual(x.cashNoProof, 1);
+  sh.addPayment({ practiceId: pr.id, amount: 400, method: "cash", receiptNo: "R-118", receivedBy: "Reception, Dr Patel", date: "2026-12-07" }, doc);
+  x = sh.summary().practices[0]; assert.strictEqual(x.owed, 0); assert.strictEqual(x.cashNoProof, 1); assert.strictEqual(sh.summary().months["2026-12"].cash, 900);
+  assert.ok(!store.allStaff().some(s => s.name.startsWith("Nomsa")));   // not staff, not on payroll
+  assert.throws(() => sh.saveFile("data:image/png;base64,AAAA"), /JPEG/);
+});
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(`bds-payroll tests passed (${groups} groups)`);

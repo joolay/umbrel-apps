@@ -404,6 +404,6 @@ module.exports = function makeStore({ dataDir, people: jabPeople }) {
   }
 
   function addMonths1(p, n) { const [y, m] = p.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); }
-  return { addCasual, renameOrRemoveCasual, daysWorked, dueDate, setSarsPaid, reminders, loansOf: id => loansOf(id).map(loanView), allLoans: () => load().loans.map(loanView), addLoan, loanAction, thirteenth, setThirteenth, load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
+  return { persist: () => save(), addCasual, renameOrRemoveCasual, daysWorked, dueDate, setSarsPaid, reminders, loansOf: id => loansOf(id).map(loanView), allLoans: () => load().loans.map(loanView), addLoan, loanAction, thirteenth, setThirteenth, load, staffOf, allStaff, setStaff, settings, setSettings, leavesOf, balancesOf, addLeave, decide, cancel, run, setInputs, finalise, reopen, payslips, payslip, today, all: () => load().leave };
 };
 Object.assign(module.exports, { cleanStaff, isPeriod, monthEnd });

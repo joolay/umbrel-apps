@@ -10,6 +10,7 @@ const JAB_DIR = path.resolve(process.env.JAB_DIR || path.join(__dirname, "jab-da
 const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const store = require("./store")({ dataDir: DATA_DIR, people: () => accounts.list() });
 const L = require("./leave");
+const shared = require("./shared")({ dataDir: DATA_DIR, db: store.load, save: store.persist, today: store.today });
 
 const PORT = +process.env.PORT || 3937;
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8")).version; } catch { return ""; } })();
@@ -42,14 +43,14 @@ function throttled(req, key, max, windowMs) {
   if (attempts.size > 2000) attempts.clear();
   return a.length > max;
 }
-function readBody(req) {
+function readBody(req, max = MAX_BODY) {
   return new Promise((ok, bad) => {
     const chunks = []; let size = 0;
-    req.on("data", c => { size += c.length; if (size > MAX_BODY) { bad(Object.assign(new Error("Too much data."), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on("data", c => { size += c.length; if (size > max) { bad(Object.assign(new Error("Too much data."), { status: 413 })); req.destroy(); } else chunks.push(c); });
     req.on("end", () => ok(Buffer.concat(chunks))); req.on("error", bad);
   });
 }
-const json = async req => { try { return JSON.parse((await readBody(req)).toString() || "{}"); } catch (e) { throw e.status ? e : Object.assign(new Error("Bad request."), { status: 400 }); } };
+const json = async (req, max) => { try { return JSON.parse((await readBody(req, max)).toString() || "{}"); } catch (e) { throw e.status ? e : Object.assign(new Error("Bad request."), { status: 400 }); } };
 const send = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
 const sendErr = (res, e) => send(res, e.status || 500, { code: e.status === 401 || e.status === 423 ? "bad_login" : "error", message: e.status ? e.message : "Something went wrong.", left: e.left });
 
@@ -107,7 +108,7 @@ function state(user) {
     thirteenth: { enabled: s.thirteenth.enabled }
   };
   if (admin) {
-    o.settings = s; o.staff = store.allStaff(); o.leaveAll = store.all(); o.loansAll = store.allLoans(); o.reminders = store.reminders(); o.officialRateNow = require("./tax").officialRate(t.slice(0, 7));
+    o.settings = s; o.staff = store.allStaff(); o.leaveAll = store.all(); o.loansAll = store.allLoans(); o.reminders = store.reminders(); o.shared = shared.summary(); o.officialRateNow = require("./tax").officialRate(t.slice(0, 7));
     o.balancesAll = Object.fromEntries(o.staff.map(x => [x.id, store.balancesOf(x.id)]));
   } else {
     // Others see who is away (names, dates and type only) so the calendar makes sense, never anyone's balances or pay.
@@ -167,6 +168,20 @@ const server = http.createServer(async (req, res) => {
         mm = /^\/api\/staff\/([\w-]{1,40})$/.exec(p);
         if (mm && m === "PUT") { need(); store.setStaff(mm[1], await json(req)); return send(res, 200, { state: state(user) }); }
         if (p === "/api/settings" && m === "PUT") { need(); const s = store.setSettings(await json(req)); return send(res, 200, { warnings: s.warnings, state: state(user) }); }
+        // Shared staff (another practice's employees who sometimes work here): supplier records only, never payroll.
+        mm = /^\/api\/shared\/(practice|person|work|invoice|payment)$/.exec(p);
+        if (mm && m === "POST") {
+          need(); const b = await json(req);
+          ({ practice: shared.setPractice, person: shared.setPerson, work: shared.addWork, invoice: shared.addInvoice, payment: o => shared.addPayment(o, user) })[mm[1]](b);
+          return send(res, 200, { state: state(user) });
+        }
+        mm = /^\/api\/shared\/(practices|people|work|invoices|payments)\/([a-f0-9]{16})\/delete$/.exec(p);
+        if (mm && m === "POST") { need(); shared.remove(mm[1], mm[2]); return send(res, 200, { state: state(user) }); }
+        mm = /^\/api\/shared\/payments\/([a-f0-9]{16})\/receipt$/.exec(p);
+        if (mm && m === "POST") { need(); shared.addReceipt(mm[1], await json(req)); return send(res, 200, { state: state(user) }); }
+        if (p === "/api/shared/file" && m === "POST") { need(); const b = await json(req, 2.2e6); return send(res, 201, { file: shared.saveFile(b.dataUrl) }); }
+        mm = /^\/api\/shared\/file\/([a-f0-9]{24}\.jpg)$/.exec(p);
+        if (mm && m === "GET") { need(); const f = shared.filePath(mm[1]); if (!f || !fs.existsSync(f)) return send(res, 404, { message: "Not found" }); res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" }); return fs.createReadStream(f).pipe(res); }
         if (p === "/api/casual" && m === "POST") { need(); const c = store.addCasual(await json(req)); return send(res, 201, { id: c.id, state: state(user) }); }
         mm = /^\/api\/casual\/(x[a-f0-9]{16})$/.exec(p);
         if (mm && m === "POST") { need(); store.renameOrRemoveCasual(mm[1], await json(req)); return send(res, 200, { state: state(user) }); }
