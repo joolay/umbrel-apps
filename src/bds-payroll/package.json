@@ -1,0 +1,9 @@
+{
+  "name": "bds-payroll",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BDS Payroll: payroll with SARS PAYE/UIF/SDL, payslips and BCEA leave for Berea Dental Studio, signing in with JoolzApp Biz accounts.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test-server.js" },
+  "license": "MIT"
+}

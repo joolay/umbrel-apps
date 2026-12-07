@@ -31,6 +31,7 @@ icons={
  'gatekeeper':('#334155','#64748b',f'<g transform="translate(124 128) scale(11)"><g {W} stroke-width="2.36"><path d="M5 20V9.5a7 7 0 0 1 14 0V20"/><path d="M5 20h14M9.5 20v-6.2a2.5 2.5 0 0 1 5 0V20"/></g></g>'),
  'jab':('#7e22ce','#e879f9',f'<g transform="translate(124 126) scale(11)"><g {W} stroke-width="2.2"><path d="M7.6 3.6C5.2 3.6 3.7 5.5 4 7.7c.2 1.9 1.2 3.1 1.6 5 .4 2 .5 4.5 1.2 6.4.3.8 1.2.8 1.6 0 .6-1.7.8-3.7 1.7-4.7.5-.5 1.1-.6 1.9-.6s1.4.1 1.9.6c.9 1 1.1 3 1.7 4.7.4.8 1.3.8 1.6 0 .7-1.9.8-4.4 1.2-6.4.4-1.9 1.4-3.1 1.6-5 .3-2.2-1.2-4.1-3.6-4.1-1.7 0-2.5.9-4.4.9s-2.7-.9-4.4-.9z"/></g></g>'),
  'bds-database':('#0e7490','#22d3ee',f'<g transform="translate(124 126) scale(11)"><g {W} stroke-width="2.2"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6.5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V5.5M4.5 12v6.5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V12"/></g></g>'),
+ 'bds-payroll':('#047857','#34d399',f'<g transform="translate(124 126) scale(11)"><g {W} stroke-width="2.2"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H18v3"/><path d="M4 8.5v9A2.5 2.5 0 0 0 6.5 20H20V9H6.5A2.5 2.5 0 0 1 4 6.5"/><path d="M16.5 14.5h.5"/></g></g>'),
  'kiosk-manager':('#be123c','#fb7185',f'<g {W} stroke-width="24"><rect x="126" y="150" width="260" height="170" rx="28"/><path d="M256 320v46M196 366h120"/></g>'),
 }
 def run(*a): subprocess.run(a,check=True)

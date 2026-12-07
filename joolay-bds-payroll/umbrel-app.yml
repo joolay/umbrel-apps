@@ -1,0 +1,25 @@
+manifestVersion: 1
+id: joolay-bds-payroll
+category: finance
+name: Payroll & Leave
+version: "1.0.0"
+tagline: Payslips and leave for Berea Dental Studio
+description: >-
+  Monthly payroll for the practice with PAYE, UIF and SDL worked out from the SARS tables, payslips staff can open themselves, and the EMP201 total for each month.
+  Leave follows the BCEA minimums (annual, sick, family responsibility, maternity, parental), which the admin can raise or lower with a warning below the legal minimum.
+  When the dentist is away the practice closes: the staff chosen in Settings get the same days off from their annual leave. Staff ask for leave and see their own balances and payslips.
+  Sign in with your JoolzApp Biz account (install JoolzApp Biz first).
+developer: joolay
+website: https://github.com/joolay/umbrel-apps/tree/main/src/bds-payroll
+dependencies: []
+repo: https://github.com/joolay/umbrel-apps
+support: https://github.com/joolay/umbrel-apps/issues
+port: 3937
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: "First version: payroll with SARS 2026/27 PAYE, UIF and SDL, payslips, casual workers paid by the hour or day (no login needed), staff loans repaid from pay, a 13th cheque calculator, EFT, cash or both per payslip, a monthly contribution to another practice for shared staff (with receipts for cash), a Pay SARS card (UIF split, references, SARS-PAYE, PRN) with due-date reminders, and BCEA leave with requests, approvals and the practice closing when the dentist is away."
+submitter: joolay
+submission: https://github.com/joolay/umbrel-apps
+icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-payroll/icon.svg

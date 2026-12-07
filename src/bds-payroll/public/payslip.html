@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payslip</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+/* A plain printable payslip: black on white, one A4 page. Print or "Save as PDF" from the browser. */
+*{box-sizing:border-box}
+body{margin:0;background:#eef2ef;color:#111;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.page{max-width:780px;margin:18px auto;background:#fff;padding:32px 36px;border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+header{display:flex;justify-content:space-between;gap:20px;border-bottom:3px solid #047857;padding-bottom:14px;margin-bottom:16px}
+h1{margin:0;font-size:1.4rem}h1 small{display:block;font-size:.85rem;color:#555;font-weight:400;margin-top:4px}
+.big{text-align:right}.big b{display:block;font-size:1.1rem}
+.who{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 24px;font-size:.88rem;margin-bottom:16px}
+.who span{color:#555}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+@media (max-width:640px){.cols,.who{grid-template-columns:1fr}.page{padding:20px;margin:0;border-radius:0}}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:#047857;border-bottom:1px solid #ccc;padding:6px 0}
+td{padding:5px 0;border-bottom:1px solid #eee;vertical-align:top}td:last-child,th:last-child{text-align:right;white-space:nowrap}
+td small{color:#666}
+tr.tot td{font-weight:700;border-bottom:0;padding-top:8px}
+.net{margin-top:18px;display:flex;justify-content:space-between;align-items:center;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:12px 16px;font-size:1.2rem}
+.net b{font-size:1.5rem;color:#047857}
+.foot{margin-top:16px;font-size:.8rem;color:#555;display:grid;gap:4px}
+.bar{max-width:780px;margin:12px auto 0;display:flex;justify-content:flex-end;gap:8px;padding:0 4px}
+.bar button{font:inherit;padding:9px 16px;border-radius:99px;border:0;background:#047857;color:#fff;cursor:pointer}
+.err{max-width:500px;margin:60px auto;text-align:center;color:#555}
+@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0}.bar{display:none}}
+</style>
+</head>
+<body>
+<div class="bar"><button type="button" id="print">Print or save as PDF</button></div>
+<main id="out"><p class="err">Loading…</p></main>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search), p = q.get("p") || "", u = q.get("u") || "";
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var R = function (n) { return "R" + (+n || 0).toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  var ml = function (s) { var x = s.split("-"); return MONTH[+x[1] - 1] + " " + x[0]; };
+  var tok = ""; try { tok = sessionStorage.getItem("pay.token") || localStorage.getItem("pay.token") || ""; } catch (e) {}
+  document.getElementById("print").onclick = function () { window.print(); };
+  fetch("api/payslip/" + encodeURIComponent(p) + "/" + encodeURIComponent(u), { headers: tok ? { "x-gd-token": tok } : {}, cache: "no-store" }).then(function (r) {
+    return r.json().then(function (j) { if (!r.ok) throw new Error(j.message || "Could not open this payslip."); return j; });
+  }).then(function (s) {
+    var e = s.employerInfo || {}, rows = function (xs) { return xs.map(function (x) { return "<tr><td>" + esc(x.name) + (x.detail ? " <small>" + esc(x.detail) + "</small>" : "") + "</td><td>" + R(x.amount) + "</td></tr>"; }).join(""); };
+    var ded = s.deductions.reduce(function (a, x) { return a + x.amount; }, 0);
+    document.title = "Payslip " + ml(s.period) + " " + s.name;
+    document.getElementById("out").innerHTML = '<div class="page"><header><h1>' + esc(e.tradingName || e.name || "Payslip") + "<small>" + esc(e.address || "") + (e.payeRef ? "<br>PAYE ref " + esc(e.payeRef) : "") + (e.uifRef ? " · UIF ref " + esc(e.uifRef) : "") + '</small></h1><div class="big"><b>Payslip</b>' + esc(ml(s.period)) + "</div></header>" +
+      '<div class="who"><div><span>Employee</span> ' + esc(s.name) + "</div><div><span>Employee no.</span> " + esc(s.employeeNo || "—") + "</div><div><span>Job title</span> " + esc(s.jobTitle || "—") + "</div><div><span>Tax number</span> " + esc(s.taxNumber || "—") + "</div>" +
+      "<div><span>ID number</span> " + esc(s.idNumber ? s.idNumber.slice(0, 6) + "•••••••" : "—") + "</div><div><span>Started</span> " + esc(s.start || "—") + "</div></div>" +
+      '<div class="cols"><table><thead><tr><th>Earnings</th><th></th></tr></thead><tbody>' + rows(s.earnings) + '<tr class="tot"><td>Gross pay</td><td>' + R(s.gross) + "</td></tr></tbody></table>" +
+      "<table><thead><tr><th>Deductions</th><th></th></tr></thead><tbody>" + rows(s.deductions) + '<tr class="tot"><td>Total deductions</td><td>' + R(ded) + "</td></tr></tbody></table></div>" +
+      '<div class="net"><span>Net pay' + (s.payment ? '<small style="display:block;font-size:.8rem;color:#555">Paid by ' + esc(s.payment.method === "both" ? "EFT " + R(s.payment.eft) + " and cash " + R(s.payment.cash) : s.payment.method === "cash" ? "cash" : "EFT") + "</small>" : "") + '</span><b>' + R(s.net) + "</b></div>" +
+      '<div class="foot"><div>Taxable income this month ' + R(s.taxable) + (s.fringe ? " (includes fringe benefits " + R(s.fringe) + ")" : "") + "</div><div>Paid by the practice on top: " + s.employer.map(function (x) { return esc(x.name) + " " + R(x.amount); }).join(" · ") + "</div>" +
+      (s.loans && s.loans.length ? "<div>Loan still owed after this payslip: " + s.loans.map(function (l) { return R(l.after); }).join(" · ") + "</div>" : "") +
+      (s.loanBenefit ? "<div>Taxable loan benefit (interest below SARS’s official rate of " + s.officialRate + "%, taxed but not paid out): " + R(s.loanBenefit) + "</div>" : "") +
+      "<div>Leave left at month end: annual " + s.leave.annual + " · sick " + s.leave.sick + " · family responsibility " + s.leave.family + " days</div></div></div>";
+  }).catch(function (e) { document.getElementById("out").innerHTML = '<p class="err">' + esc(e.message) + "</p>"; document.getElementById("print").hidden = true; });
+})();
+</script>
+</body>
+</html>
