@@ -12,7 +12,7 @@ services:
       PROXY_AUTH_ADD: "false"
 
   web:
-    image: ghcr.io/joolay/jab:1.3.0
+    image: ghcr.io/joolay/jab:1.3.1
     restart: on-failure
     stop_grace_period: 10s
     # Host port 3928 gives it the LAN / Tailscale-address routes like the other apps, and lets Port Master keep its Tailscale name.
