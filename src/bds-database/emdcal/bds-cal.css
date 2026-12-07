@@ -66,8 +66,8 @@ html .bds-wrap{height:auto!important;min-height:0!important}
 .bds-new{position:absolute;top:-11px;right:10px;z-index:4;display:flex;align-items:center;height:26px;box-sizing:border-box;padding:0 8px;border-radius:13px;background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35);color:#d62f2f;font-size:11px;font-weight:800;line-height:1;pointer-events:none}
 .bds-new-m{display:inline-block;margin-right:4px;padding:0 5px;border-radius:7px;background:#fff;box-shadow:0 1px 3px rgba(31,42,68,.35);color:#d62f2f;font-size:.8em;font-weight:800}
 .bds-new.bds-recent,.bds-new-m.bds-recent{color:#1f7a45}
-/* time since the last visit: -6m blue (2 to 6 months), +6m and longer amber-brown (due or overdue for a check-up) */
-.bds-new.bds-m6,.bds-new-m.bds-m6{color:#1d5fb4}.bds-new.bds-ago,.bds-new-m.bds-ago{color:#a35a00}
+/* time since the last visit: -6m blue (2 to 6 months), +6m amber-brown (due for a check-up), +1y and longer red (overdue) */
+.bds-new.bds-m6,.bds-new-m.bds-m6{color:#1d5fb4}.bds-new.bds-ago,.bds-new-m.bds-ago{color:#a35a00}.bds-new.bds-old,.bds-new-m.bds-old{color:#b3261e}
 html body{padding-left:6px!important;padding-right:10px!important;box-sizing:border-box}
 /* eMD's wrapper clipped 15px off each side of the grid (bootstrap row margins): the Saturday cell and its icon were cut off */
 html .bds-wrap{overflow:visible!important}

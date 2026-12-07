@@ -200,7 +200,7 @@
     for (var n = 18; n <= 600; n += 6) if (last >= back(d, n)) return "+" + (n - 6) / 12 + "y";
     return "+50y";
   }
-  function markClass(m) { return m === "Recent" ? " bds-recent" : m === "-6m" ? " bds-m6" : m.charAt(0) === "+" ? " bds-ago" : ""; }
+  function markClass(m) { return m === "Recent" ? " bds-recent" : m === "-6m" ? " bds-m6" : m === "+6m" ? " bds-ago" : m.charAt(0) === "+" ? " bds-ago bds-old" : ""; }      /* +1y and longer red (owner, 07/12/2026) */
   function markTitle(m) { return m === "New" ? "New patient: no previous history" : m === "Recent" ? "Last visit less than 2 months before this booking" : m === "-6m" ? "Last visit 2 to 6 months before this booking" : m === "+6m" ? "Last visit 6 months to 1 year before this booking" : "Last visit more than " + m.slice(1).replace("y", " year" + (m === "+1y" ? "" : "s")) + " before this booking"; }
   /* the bubble sits on the top border, just left of eMD's status icons */
   function bubble(box, ev) {
