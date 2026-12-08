@@ -86,6 +86,12 @@ const fake = http.createServer((req, res) => {
       assert.ok(cu.some(u => /show_cancelled=true/.test(u)), "asks eMD for cancelled appointments too");
       const mth = await c2.counts("2026-12-01", "2026-12-31"); assert.strictEqual(mth.booked, 6); assert.strictEqual(mth.present, 2);
       await assert.rejects(c2.counts("2026-01-01", "2026-12-31"), /two months/);
+      // the 10-year search by cell number: patients with record ID, name, cell, ID and their latest visit
+      const sr = [{ type: "app_record", _id: { vispatrefunid: "abcdef0123456789abcdef0123456701", vispatname: "Parent Person", vispatcell: "0825550001", vispatidnum: "850101", medaid: {} }, appcalendardatetime: [{ appcalendardatetime: "2024-03-01 09:00", visrefunid: "X" }, { appcalendardatetime: "2025-06-02 10:00", visrefunid: "Y" }] }, { type: "app_record", _id: "odd" }];
+      let sent = null; const fs2 = async (u, o) => { if (/patientSearch/.test(u)) { sent = JSON.parse(o.body); return { ok: true, json: async () => sr }; } return { ok: true, json: async () => (u.includes("doctorcal") ? [{ refunid: "D2A84A824CEF2BA842258B5E0", dr_namefull: "Dr Test" }] : []) }; };
+      const bn = await require("./cal")({ dataDir: process.env.DATA_DIR, fetchImpl: fs2 }).byNumber("27825550001");
+      assert.deepStrictEqual(bn, [{ unid: "ABCDEF0123456789ABCDEF0123456701", name: "Parent Person", cell: "0825550001", id: "850101", last: "2025-06-02 10:00" }]);
+      assert.strictEqual(sent.searchText, "0825550001"); assert.match(sent.startDate, /^\d\d [A-Z][a-z]{2} \d{4}$/); assert.ok(+sent.endDate.slice(-4) - +sent.startDate.slice(-4) === 11, "10 years back to a year ahead");
     }
   });
   await ok("POPIA: done only with a dated consent document; /api/popia answers 'cannot tell' until eMD's lookup is learnt; lookup learnt from a launchpad request", async () => {
@@ -310,6 +316,18 @@ const fake = http.createServer((req, res) => {
       assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27831112222").name, "Other Person", "once the patient's screen was opened, the inbox shows the name on file");
       await call("POST", "/api/whatsapp/send", { phone: "0845556666", text: "Hello", unid: UNID2, cell: true }, T.assistant);
       assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27845556666").name, "Other Person", "sending to the cell number on file ties it to the patient");
+    }
+    {      // calendar matching: a booked cell number gets the patient's name; the main member wins over a dependant; a tie made by staff is never replaced
+      const U1 = "11111111111111111111111111111111", U2 = "22222222222222222222222222222222", U3 = "33333333333333333333333333333333";
+      sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27825550001@s.whatsapp.net", id: "MATCH1" }, message: { conversation: "Hi" }, pushName: "Mom" }] });
+      wa.matchPatients([{ num: "27825550001", unid: U2, name: "Child Dependant", adult: false, last: "2026-12-01" }, { num: "27825550001", unid: U1, name: "Thandi Main Member", adult: true, last: "2025-01-01" }, { num: "27821234567", unid: U3, name: "Someone Else", adult: true }]);
+      const ib = (await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats, c1 = ib.find(c => c.phone === "27825550001");
+      assert.strictEqual(c1.name, "Thandi Main Member"); assert.strictEqual(c1.waName, "Mom");
+      assert.strictEqual(ib.find(c => c.phone === "27821234567").name, "Test Patient", "a tie made by staff stays");
+      wa.matchFromCalendar([{ num: "27825550001", unid: U3, name: "Someone Else", main: true }]);
+      assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27825550001").name, "Someone Else", "a calendar tie follows newer bookings");
+      wa.matchPatients([{ num: "27825550001", unid: U2, name: "Child Dependant", adult: false, last: "2026-12-07" }]);
+      assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27825550001").name, "Parent of Child Dependant", "only a child has the number");
     }
     assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "" }, T.assistant)).j.phone, ""); assert.strictEqual((await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.assistant)).j.phone, "");
     assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "0821234567" }, T.assistant)).j.phone, "27821234567");

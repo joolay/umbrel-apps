@@ -71,6 +71,28 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
     }
     cache.set(key, { t: Date.now(), v: n }); if (cache.size > 50) cache.clear(); return n;
   }
+  /* every patient whose bookings carry this cell number, 10 years back (owner, 08/12/2026: WhatsApp names for patients not booked recently).
+     The same search as the calendar's own Appointment Search; it answers per patient with the record ID, name, cell number, ID number (often only its
+     date-of-birth part) and every appointment. Kept 6 hours. */
+  const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], dmy = d => String(d.getDate()).padStart(2, "0") + " " + MON3[d.getMonth()] + " " + d.getFullYear();
+  async function byNumber(num) {
+    const local = "0" + String(num || "").replace(/^27/, ""); if (!/^0\d{9}$/.test(local)) return [];
+    const key = "p:" + local, hit = cache.get(key); if (hit && Date.now() - hit.t < 6 * 3600e3) return hit.v;
+    const c = cfg(), dr = (await doctors())[0]; if (!dr) return [];
+    const now = new Date(), from = new Date(now.getFullYear() - 10, now.getMonth(), now.getDate()), to = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
+    const gap = 500 - (Date.now() - last); if (gap > 0) await new Promise(r => setTimeout(r, gap)); last = Date.now();
+    let r; try { r = await doFetch(hostOf(c) + "/api/calendar/patientSearch", { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", accept: "application/json", "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" }, body: JSON.stringify({ drunid: dr.id, drdb: dbOf(c), searchText: local, startDate: dmy(from), endDate: dmy(to) }) }); }
+    catch { throw fail(502, "Could not reach the eMD calendar from the Umbrel."); }
+    if (!r.ok) throw fail(502, "The eMD calendar answered " + r.status + ".");
+    let j; try { j = await r.json(); } catch { throw fail(502, "The eMD calendar sent something unexpected."); }
+    const t = (v, n) => String(v == null || typeof v === "object" ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n), out = [];
+    for (const x of Array.isArray(j) ? j : []) {
+      const p = x && x._id && typeof x._id === "object" ? x._id : null, unid = p && String(p.vispatrefunid || "").toUpperCase(); if (!p || !/^[0-9A-F]{32}$/.test(unid)) continue;
+      const apps = Array.isArray(x.appcalendardatetime) ? x.appcalendardatetime : []; let lastAt = ""; for (const a of apps) { const d = t(a && a.appcalendardatetime, 20); if (d > lastAt) lastAt = d; }
+      out.push({ unid, name: t(p.vispatname, 120), cell: t(p.vispatcell, 20), id: t(p.vispatidnum, 20), last: lastAt });
+    }
+    cache.set(key, { t: Date.now(), v: out }); if (cache.size > 300) cache.clear(); return out;
+  }
   // eMD's own calendar calls this after every save: it pushes the calendar service's copy into the practice database. Without it an entry is saved but never reaches eMD.
   async function sync(c) {
     try { await doFetch(hostOf(c) + "/api/posts/sync/" + encodeURIComponent(dbOf(c)), { signal: AbortSignal.timeout(30000), headers: { "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" } }); return true; } catch { return false; }
@@ -186,5 +208,5 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
   const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
   const config = () => { const c = cfg(); return { host: hostOf(c), db: dbOf(c), origin: originOf(c) }; };
   async function ping() { const c = cfg(); await get(hostOf(c) + "/api/doctors/doctorcal/" + encodeURIComponent(dbOf(c)), c); return true; }   // is eMD's calendar service answering? (the green dot)
-  return { ping, events, counts, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
+  return { ping, events, counts, byNumber, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
 };

@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.12.4"
+version: "0.12.5"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Patient screen: the Pathology and Growth Chart tabs are no longer in the dock (they are still in eMD itself). POPIA: patients with no POPIA consent on file in eMD get a red ! on their calendar cells and on patient tiles (search, lists and the visit queue). Pressing the ! opens that patient on eMD's POPIA tab with the consent form ready to sign. Editing a patient: after Edit, the dock now shows Update patient (as eMD does), and BDS shows "Saved in eMD" or eMD's reason when a save fails, since eMD's own green banner is hidden in BDS."
+releaseNotes: "WhatsApp: chats are matched to patients in eMD by cell number, from recent bookings and from eMD's appointment search going 10 years back, so the patient's full name on file is shown, with the name they use on WhatsApp after it, smaller and in brackets, when there is room. Shared numbers: only patients whose own record carries the number count, an adult is preferred over a child, and a number only children have reads Parent of <child>. Reads made on the phone or WhatsApp Web now reach chats WhatsApp names by its hidden id."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg

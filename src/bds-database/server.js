@@ -145,7 +145,7 @@ async function api(req, res, p, user, url) {
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
   if (p.startsWith("/api/whatsapp")) {      // WhatsApp Web link: settings are admin-only, messaging only for the people the admin selected (and the admin)
-    const nameOf = u => { try { const x = store.patient(u); return x ? x.label.name : ""; } catch { return ""; } };      // the patient's full name as on file (eMD)
+    const nameOf = u => { try { const x = store.patient(u); return (x && x.label.name) || wa.pname(u); } catch { return wa.pname(u); } };      // the patient's full name as on file (eMD), else as the calendar has it
     const J2 = async () => JSON.parse((await readBody(req)).toString() || "{}"), ok = wa.isAllowed(user), cfg = wa.config(), s = wa.status();
     if (p === "/api/whatsapp/events" && m === "GET") {      // live: one "data: n" line whenever a chat or the link changes (no content); the page then refreshes what it shows
       if (!user) return send(res, 401, { code: "auth" });
@@ -157,7 +157,7 @@ async function api(req, res, p, user, url) {
       const done = () => { off(); clearInterval(ping); clearTimeout(life); }; req.on("close", done); res.on("close", done);
       return;
     }
-    if (p === "/api/whatsapp" && m === "GET") {
+    if (p === "/api/whatsapp" && m === "GET") { waMatch();
       const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
       if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
       return send(res, 200, o);
@@ -167,7 +167,7 @@ async function api(req, res, p, user, url) {
     if (p === "/api/whatsapp/unlink" && m === "POST") { need(user, "settings"); await wa.stop(true); audit(user, "whatsapp.unlink"); if (wa.config().enabled) await wa.start(); return send(res, 200, { ok: true }); }
     if (!ok) throw Object.assign(new Error("You have not been given WhatsApp access. Ask the admin."), { status: 403 });
     if (!cfg.enabled) throw Object.assign(new Error("WhatsApp is switched off."), { status: 409 });
-    if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); return send(res, 200, { chats: wa.inbox(nameOf), connected: s.state === "connected" }); }
+    if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); waMatch(); return send(res, 200, { chats: wa.inbox(nameOf), connected: s.state === "connected" }); }
     if (p === "/api/whatsapp/save-image" && m === "POST") {      // copy a shared photo or PDF into the patient's own images (kept for good, with the bin and audit trail)
       need(user, "search"); need(user, "img.write"); const b = await J2(), f = wa.media(String(b.id || "")), unid = String(b.unid || "");
       if (!f) return send(res, 404, { code: "not_found", message: "That file is no longer available." }); if (!/^[0-9A-F]{32}$/.test(unid) || !store.patient(unid)) return send(res, 404, { code: "not_found", message: "Open the patient first." });
@@ -358,6 +358,29 @@ async function api(req, res, p, user, url) {
   return send(res, 404, { code: "not_found" });
 }
 
+/* WhatsApp chats get the patient's name on file (owner, 08/12/2026). Two sources, in the background while WhatsApp screens are open:
+   1. bookings from 45 days back to 15 days ahead (one calendar read, every 10 minutes);
+   2. for chats still unmatched (then the others), eMD's calendar search by cell number, 10 years back: at most 6 numbers a run, each at most once a day.
+   Only patients whose own cell number is this number count; adults are preferred over children (age from the ID number), then the latest visit. */
+let waMatchAt = 0; const waSearched = new Map();
+const adultOf = id => { const i = idInfo(id); return i && typeof i.age === "number" ? i.age >= 18 : null; };
+async function waMatch() {
+  if (Date.now() - waMatchAt < 10 * 60e3) return; waMatchAt = Date.now();
+  try {
+    if (off.isDown()) { waMatchAt = Date.now() - 8 * 60e3; return; }
+    const day = n => { const x = new Date(Date.now() + n * 864e5); return x.toISOString().slice(0, 10); };
+    const evs = [].concat(((await cal.events(day(0), day(15))) || {}).events || [], ((await cal.events(day(-45), day(-1))) || {}).events || []);
+    const list = []; for (const e of evs) { if (!e || !e.unid || !e.phone) continue; let n = ""; try { n = wa.normalise(e.phone); } catch { n = ""; } if (n) list.push({ num: n, unid: e.unid, name: e.title, adult: adultOf(e.id13), last: String(e.start || "") }); }
+    if (list.length) wa.matchFromCalendar(list);
+    const todo = wa.unmatched().concat(wa.inbox().map(c => c.phone)).filter((n, i, a) => a.indexOf(n) === i && !(Date.now() - (waSearched.get(n) || 0) < 864e5)).slice(0, 6);
+    for (const num of todo) {
+      waSearched.set(num, Date.now()); if (waSearched.size > 2000) waSearched.clear();
+      const rows = await cal.byNumber(num), found = [];
+      for (const r of rows) { let n = ""; try { n = wa.normalise(r.cell); } catch { n = ""; } if (n === num) found.push({ num, unid: r.unid, name: r.name, adult: adultOf(r.id), last: r.last }); }
+      if (found.length) wa.matchPatients(found);
+    }
+  } catch (e) { waMatchAt = Date.now() - 8 * 60e3; }
+}
 // eMD's own calendar through BDS (see calproxy.js): /emdcal/ is its page and files, /emdcal/p3011/ and /emdcal/p3015/ its data calls
 function rawBody(req, max) { return new Promise((resolve, reject) => { const a = []; let n = 0; req.on("data", c => { n += c.length; if (n > max) { reject(Object.assign(new Error("Too big."), { status: 413 })); req.destroy(); } else a.push(c); }); req.on("end", () => resolve(Buffer.concat(a))); req.on("error", reject); }); }
 // eMD's patient launchpad through BDS (see lpproxy.js)
