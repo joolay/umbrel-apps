@@ -29,6 +29,17 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
   let conf = {}; try { conf = JSON.parse(fs.readFileSync(confFile, "utf8")); } catch {}
   const saveConf = () => { fs.writeFileSync(confFile + ".tmp", JSON.stringify(conf), { mode: 0o600 }); fs.renameSync(confFile + ".tmp", confFile); };
 
+  // The Music folder: where saved songs go. By default the app's own Saved folder; Settings can point it at any folder
+  // the app can reach (a folder granted to the app in Umbrel, mounted under /umbrel).
+  const saveRoot = () => conf.saveRoot || path.join(libraryDir, "Saved");
+  function setSaveRoot(dir) {
+    if (!path.isAbsolute(String(dir || ""))) throw fail(400, "Pick a folder with the folder picker.");   // resolve() would make anything absolute
+    dir = path.resolve(String(dir));
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { throw fail(400, "The app cannot write to that folder. Grant it to the app in Umbrel first."); }
+    if (conf.saveRoot !== dir) { conf.saveRoot = dir; saveConf(); }
+    return { ok: true };
+  }
+
   const fail = (status, message) => Object.assign(new Error(message), { status });
   const pending = new Map();   // state -> { verifier, redirect, at }
   const job = { running: false, label: "", done: 0, total: 0, errors: 0, finishedAt: "", message: "" };
@@ -38,7 +49,22 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
 
   // yt-dlp fetches the song's audio from a public match and ffmpeg turns it into the wanted format and bitrate.
   let activeProc = null;   // the yt-dlp at work right now, so Cancel can stop it
+  // Lyrics, best effort, from Spotify itself: the color-lyrics API the Spotify app shows, by track id, synced line times.
+  async function fetchLyrics(t) {
+    if (!validId(t && t.id)) return "";
+    const r = await fetchImpl(`https://spclient.wg.spotify.com/color-lyrics/v2/track/${t.id}?format=json&vocalfx=false&market=from_token`, { headers: { authorization: "Bearer " + await freshToken(), "app-platform": "WebPlayer" }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return "";
+    const j = await r.json().catch(() => null);
+    const lines = j && j.lyrics && Array.isArray(j.lyrics.lines) ? j.lyrics.lines : [];
+    if (!lines.length) return "";
+    return lines.map(l => {   // synced .lrc: [mm:ss.xx] per line
+      const s = +l.startTimeMs / 1000 || 0, m = Math.floor(s / 60), sec = (s % 60).toFixed(2).padStart(5, "0");
+      return "[" + String(m).padStart(2, "0") + ":" + sec + "]" + String(l.words || "");
+    }).join("\n").slice(0, 20000);
+  }
   async function defaultSaveAudio(t, format, rate, outFile, onPct) {
+    // Lyrics ride along: saved as .lrf/.lrc-style side file and written into the file's tags (ffmpeg uslt for mp3, ©lyr for m4a).
+    const lyrics = await fetchLyrics(t).catch(() => "");
     const args = ["-f", "bestaudio/best", "-x", "--audio-format", format, "--audio-quality", (format === "flac" || format === "wav" ? "" : rate + "K"),
       "--embed-thumbnail", "--add-metadata", "--no-playlist", "--quiet", "--no-warnings", "-o", outFile + ".%(ext)s",
       "ytsearch1:" + `${t.artist} ${t.title} audio`.slice(0, 120)];
@@ -50,13 +76,34 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
       const seen = d => { const m = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(String(d)); if (m && onPct) onPct(+m[1]); why = (why + d).slice(-400); };
       p.stdout.on("data", seen); p.stderr.on("data", seen);
       p.on("error", e => { clearTimeout(kill); err(Object.assign(new Error(e.code === "ENOENT" ? "yt-dlp is missing from the app image." : e.message), { status: 500 })); });
-      p.on("close", c => { clearTimeout(kill); activeProc = null; c ? err(Object.assign(new Error("no audio found (" + c + ") " + why), { status: 502 })) : ok(); });
+      p.on("close", async c => {
+        clearTimeout(kill); activeProc = null;
+        if (c) return err(Object.assign(new Error("no audio found (" + c + ") " + why), { status: 502 }));
+        try {   // embed the lyrics tag + a side file; a tagging failure still keeps the song
+          if (lyrics) {
+            fs.writeFileSync(outFile + ".lrc", "[" + String(t.artist || "") + " - " + String(t.title || "") + "]\n\n" + lyrics + "\n");
+            const f = findAudio(outFile);
+            if (f) await new Promise((ok2, err2) => {
+              const q = spawn("ffmpeg", ["-y", "-i", f, "-c", "copy", "-metadata:s:a:0", (format === "m4a" ? "lyrics=" : "lyrics=") + lyrics, f + ".tmp"], { stdio: "ignore" });
+              const k2 = setTimeout(() => { q.kill("SIGKILL"); }, 30000);
+              q.on("error", () => { clearTimeout(k2); ok2(); });   // no ffmpeg tag: the side file still has the words
+              q.on("close", () => { clearTimeout(k2); try { fs.renameSync(f + ".tmp", f); } catch { try { fs.unlinkSync(f + ".tmp"); } catch {} } ok2(); });
+            });
+          }
+        } catch { /* lyrics stay in the side file */ }
+        ok();
+      });
     });
+  }
+  function findAudio(outFile) {
+    for (const e of [".mp3", ".m4a"]) if (fs.existsSync(outFile + e)) return outFile + e;
+    try { return fs.readdirSync(path.dirname(outFile)).map(n => path.join(path.dirname(outFile), n)).find(f => f.startsWith(outFile + ".")); } catch { return null; }
   }
   async function defaultZipFiles(files, zipFile) {
     fs.mkdirSync(path.dirname(zipFile), { recursive: true });
+    const root = saveRoot();
     await new Promise((ok, err) => {
-      const p = spawn("zip", ["-q", "-X", zipFile, ...files.map(f => path.relative(libraryDir, f))], { cwd: libraryDir, stdio: ["ignore", "ignore", "pipe"] });
+      const p = spawn("zip", ["-q", "-X", zipFile, ...files.map(f => path.relative(root, f))], { cwd: root, stdio: ["ignore", "ignore", "pipe"] });
       const kill = setTimeout(() => { p.kill("SIGKILL"); }, 60000);
       p.on("error", e => { clearTimeout(kill); err(Object.assign(new Error(e.code === "ENOENT" ? "zip is missing from the app image." : e.message), { status: 500 })); });
       p.on("close", c => { clearTimeout(kill); c ? err(new Error("zip failed (" + c + ")")) : ok(); });
@@ -207,7 +254,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
   // Saving: one song, or every song of a playlist or album, as music files. "umbrel" keeps them in the library's Saved folder;
   // "device" also zips that folder for the browser to take. One job at a time, resumable: songs already saved are skipped.
   async function saveSong(t, format, rate, onPct) {
-    const dir = path.join(libraryDir, "Saved", safeName(String(t.artist).split(", ")[0]), safeName(t.album));
+    const dir = path.join(saveRoot(), safeName(String(t.artist).split(", ")[0]), safeName(t.album));
     const name = `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}.${format}`;
     const out = path.join(dir, name);
     if (!fs.existsSync(out)) { fs.mkdirSync(dir, { recursive: true }); await saveAudio(t, format, rate, path.join(dir, `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}`), onPct); }
@@ -275,24 +322,24 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
   }
   function recordSaved(file, t) {
     const base = path.basename(file, path.extname(file)).replace(/^\d+ - /, "");
-    db.prepare("INSERT OR REPLACE INTO saved VALUES(?,?,?,?,?,?,?,?)").run(path.relative(libraryDir, file), (t && t.id) || (db.prepare("SELECT id FROM tracks WHERE title=?").get(base) || {}).id || "", (t && t.title) || base, (t && String(t.artist).split(", ")[0]) || path.basename(path.dirname(path.dirname(file))), (t && t.album) || path.basename(path.dirname(file)), path.extname(file).slice(1).toLowerCase(), fs.statSync(file).size, new Date().toISOString());
+    db.prepare("INSERT OR REPLACE INTO saved VALUES(?,?,?,?,?,?,?,?)").run(path.relative(saveRoot(), file), (t && t.id) || (db.prepare("SELECT id FROM tracks WHERE title=?").get(base) || {}).id || "", (t && t.title) || base, (t && String(t.artist).split(", ")[0]) || path.basename(path.dirname(path.dirname(file))), (t && t.album) || path.basename(path.dirname(file)), path.extname(file).slice(1).toLowerCase(), fs.statSync(file).size, new Date().toISOString());
   }
   function scanSaved() {
-    const root = path.join(libraryDir, "Saved");
+    const root = saveRoot();
     if (!fs.existsSync(root)) { savedScanAt = new Date().toISOString(); return; }
-    const onDisk = new Set(walk(root, []).map(f => path.relative(libraryDir, f)));
+    const onDisk = new Set(walk(root, []).map(f => path.relative(root, f)));
     const gone = db.prepare("SELECT path FROM saved").all().filter(r => !onDisk.has(r.path));
     if (gone.length) { const d = db.prepare("DELETE FROM saved WHERE path=?"); gone.forEach(r => d.run(r.path)); }
     const known = new Set(db.prepare("SELECT path FROM saved").all().map(r => r.path));
-    for (const f of onDisk) if (!known.has(f)) { try { recordSaved(path.join(libraryDir, f), null); } catch { /* a file another app is still writing: the next scan picks it up */ } }
+    for (const f of onDisk) if (!known.has(f)) { try { recordSaved(path.join(root, f), null); } catch { /* a file another app is still writing: the next scan picks it up */ } }
     savedScanAt = new Date().toISOString();
   }
   const savedList = () => { if (!scanned) { scanned = true; scanSaved(); setInterval(scanSaved, 60000).unref(); } return db.prepare("SELECT path, track_id, title, artist, album, format, size FROM saved ORDER BY artist, album, title COLLATE NOCASE").all(); };
   function deleteSaved(rel) {
-    const file = path.resolve(libraryDir, String(rel || ""));
-    if (!file.startsWith(path.join(libraryDir, "Saved") + path.sep)) throw fail(400, "That file is not in the Saved folder.");
+    const root = saveRoot(), file = path.resolve(root, String(rel || ""));
+    if (!file.startsWith(root + path.sep)) throw fail(400, "That file is not in the Music folder.");
     fs.rmSync(file, { force: true });
-    db.prepare("DELETE FROM saved WHERE path=?").run(path.relative(libraryDir, file));
+    db.prepare("DELETE FROM saved WHERE path=?").run(path.relative(root, file));
     try { fs.rmdirSync(path.dirname(file)); fs.rmdirSync(path.dirname(path.dirname(file))); } catch { /* folders not empty: keep them */ }
     return { ok: true };
   }
@@ -345,11 +392,11 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
   const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
   const state = () => ({
     clientId: conf.clientId || "", connected: !!conf.refresh, spotifyName: conf.name || "", job: { ...job },
-    dl: { ...dl },
+    dl: { ...dl }, saveRoot: saveRoot(),
     savedScanAt,
     stats: { playlists: count("playlists"), albums: count("albums"), tracks: count("tracks") },
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
 };

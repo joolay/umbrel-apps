@@ -23,7 +23,12 @@ const fake = async (url, o) => {
   const saved = [], zipped = [];
   const fakeSave = async (t, format, rate, outFile, onPct) => { saved.push([t.id, format, rate, outFile]); if (onPct) onPct(57); fs.writeFileSync(outFile + "." + format, "audio"); };
   const db2 = new (require("node:sqlite").DatabaseSync)(path.join(dir, "spotify-sync.db"));   // a second connection, to peek at the rows
-  const lib = require("./library")({ dataDir: dir, libraryDir: path.join(dir, "lib"), fetchImpl: fake, saveAudio: fakeSave, zipFiles: async (files, zip) => { zipped.push(files); fs.writeFileSync(zip, "zip"); } });
+  const lyr = [];   // lyrics calls seen (Spotify's color-lyrics API)
+  const fake2 = async (url, o) => {
+    if (url.includes("color-lyrics")) { lyr.push([url, o && o.headers && o.headers.authorization]); return json({ lyrics: { lines: [{ startTimeMs: 0, words: "la la la" }, { startTimeMs: 4200, words: "second line" }] } }); }
+    return fake(url, o);
+  };
+  const lib = require("./library")({ dataDir: dir, libraryDir: path.join(dir, "lib"), fetchImpl: fake2, saveAudio: fakeSave, zipFiles: async (files, zip) => { zipped.push(files); fs.writeFileSync(zip, "zip"); } });
   lib.setClientId("a".repeat(32));
   const state = new URL(lib.authUrl("https://x/auth/spotify/callback")).searchParams.get("state");
   await assert.rejects(lib.finishAuth("c", "wrong"));
@@ -89,12 +94,33 @@ const fake = async (url, o) => {
   fs.rmSync(path.join(dir, "lib", "Saved", "AC_DC"), { recursive: true });   // another app removes a folder
   lib.scanSaved();
   assert(!lib.savedList().some(f => f.artist === "AC_DC"), "removed files are forgotten");
-  lib.deleteSaved(path.join("Saved", "New Artist", "New Album", "05 - Outside Song.mp3"));
+  lib.deleteSaved(path.join("New Artist", "New Album", "05 - Outside Song.mp3"));
   assert(!fs.existsSync(outside) && lib.savedList().length === 0);
-  assert.throws(() => lib.deleteSaved("../cover.jpg"), /not in the Saved folder/);   // no escape from the Saved folder
+  assert.throws(() => lib.deleteSaved("../cover.jpg"), /not in the Music folder/);   // no escape from the Saved folder
+  // Lyrics: fetchLyrics reads through fetchImpl; the save pipeline embeds + writes the .lrc side file.
+  fs.mkdirSync(path.join(dir, "d3"), { recursive: true });
+  const lib3 = require("./library")({ dataDir: path.join(dir, "d3"), libraryDir: path.join(dir, "l3"), fetchImpl: fake2 });
+  lib3.setClientId("b".repeat(32));
+  const st3 = new URL(lib3.authUrl("https://x/cb")).searchParams.get("state");
+  await lib3.finishAuth("c", st3);
+  const l3 = await lib3.fetchLyrics({ id: "t1" });
+  assert.strictEqual(l3, "[00:00.00]la la la\n[00:04.20]second line", l3);
+  assert(lyr.some(u => u[0].includes("color-lyrics/v2/track/t1") && u[1] === "Bearer a"), "lyrics come from Spotify, with its token");
+  assert.strictEqual(await lib3.fetchLyrics({}), "", "no id: no lyrics, no error");
   // The server builds the library without injections: the real savers must be reachable (a crash here broke 1.2.0).
   fs.mkdirSync(path.join(dir, "d2"), { recursive: true });
   require("./library")({ dataDir: path.join(dir, "d2"), libraryDir: path.join(dir, "l2"), fetchImpl: fake });
+  // The Music folder can live anywhere the app reaches: songs, the watcher and deletes follow it.
+  const music = path.join(dir, "music-folder");
+  lib.setSaveRoot(music);
+  assert.strictEqual(lib.state().saveRoot, music);
+  lib.startSave("track", "t2", "mp3", 192, "umbrel");
+  await new Promise(ok => setTimeout(ok, 50));
+  assert(fs.existsSync(path.join(music, ...lib.savedList()[0].path.split("/"))), "saves go to the chosen folder");
+  assert(lib.savedList()[0].path.indexOf("Deep cut") >= 0, "the watcher follows the folder");
+  lib.deleteSaved(lib.savedList()[0].path);
+  assert(lib.savedList().length === 0, "deletes follow the folder too");
+  assert.throws(() => lib.setSaveRoot("not/absolute"), /folder picker/);
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("library tests passed");
 })().catch(e => { console.error(e); process.exit(1); });

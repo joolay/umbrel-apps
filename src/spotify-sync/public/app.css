@@ -54,3 +54,11 @@ select.f{width:100%;font-size:16px;margin-top:4px}
 .ss-ptime{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
 #tbDl{position:relative}
 #tbDl b{position:absolute;top:2px;right:2px;background:var(--accent);color:var(--accent-t);font-size:.6rem;line-height:1;padding:2px 4px;border-radius:99px;min-width:14px;text-align:center}
+.btn.ic,.btn.small svg{pointer-events:none}
+.btn.small svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
+.btn.small svg path[fill]:not([stroke]){fill:currentColor;stroke:none}
+.ss-two .btn{min-width:38px;padding:6px 8px}
+.btn.small svg{width:18px;height:18px;display:block;margin:auto;pointer-events:none}
+.ss-two .btn{min-width:38px;padding:6px 8px}
+.ss-qrow{cursor:grab}
+.ss-qrow:active{cursor:grabbing}

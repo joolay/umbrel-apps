@@ -1,1 +1,1 @@
-{ "name": "spotify-sync", "version": "1.4.0", "private": true, "main": "server.js", "scripts": { "start": "node server.js", "test": "node test-library.js" }, "engines": { "node": ">=22.13" } }
+{ "name": "spotify-sync", "version": "1.4.1", "private": true, "main": "server.js", "scripts": { "start": "node server.js", "test": "node test-library.js" }, "engines": { "node": ">=22.13" } }
