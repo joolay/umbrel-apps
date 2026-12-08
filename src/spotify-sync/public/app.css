@@ -47,3 +47,10 @@ select.f{width:100%;font-size:16px;margin-top:4px}
 #tbQueue{position:relative}
 #tbQueue b{position:absolute;top:2px;right:2px;background:var(--accent);color:var(--accent-t);font-size:.6rem;line-height:1;padding:2px 4px;border-radius:99px;min-width:14px;text-align:center}
 .ss-now-row{background:var(--chip)}
+.ss-status{padding:8px 14px;display:flex;flex-direction:column;gap:4px}
+.ss-status p{margin:0;font-size:.85rem}
+.ss-mini{height:5px;margin-top:4px}
+.ss-grow{flex:1;min-width:0}
+.ss-ptime{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+#tbDl{position:relative}
+#tbDl b{position:absolute;top:2px;right:2px;background:var(--accent);color:var(--accent-t);font-size:.6rem;line-height:1;padding:2px 4px;border-radius:99px;min-width:14px;text-align:center}

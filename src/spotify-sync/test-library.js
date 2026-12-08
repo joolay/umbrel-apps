@@ -21,7 +21,7 @@ const fake = async (url, o) => {
 (async () => {
   // The save test writes the "music" itself: no network, no ffmpeg, but the same paths and job rules.
   const saved = [], zipped = [];
-  const fakeSave = async (t, format, rate, outFile) => { saved.push([t.id, format, rate, outFile]); fs.writeFileSync(outFile + "." + format, "audio"); };
+  const fakeSave = async (t, format, rate, outFile, onPct) => { saved.push([t.id, format, rate, outFile]); if (onPct) onPct(57); fs.writeFileSync(outFile + "." + format, "audio"); };
   const db2 = new (require("node:sqlite").DatabaseSync)(path.join(dir, "spotify-sync.db"));   // a second connection, to peek at the rows
   const lib = require("./library")({ dataDir: dir, libraryDir: path.join(dir, "lib"), fetchImpl: fake, saveAudio: fakeSave, zipFiles: async (files, zip) => { zipped.push(files); fs.writeFileSync(zip, "zip"); } });
   lib.setClientId("a".repeat(32));
@@ -48,6 +48,7 @@ const fake = async (url, o) => {
   // Saving songs: one song to the Umbrel folder, a playlist to the device (zipped), then re-saving skips what is already there.
   await assert.throws(() => lib.startSave("track", "nope", "mp3", 192, "umbrel"), /Sync first/);
   await assert.throws(() => lib.startSave("track", "t1", "mp3", 123, "umbrel"), /format/);
+  await assert.throws(() => lib.startSave("track", "t1", "flac", 192, "umbrel"), /format/);   // only mp3 and m4a
   lib.startSave("track", "t1", "mp3", 192, "umbrel");
   await new Promise(ok => setTimeout(ok, 50));
   assert(saved.length === 1 && saved[0][1] === "mp3" && saved[0][2] === 192);
@@ -57,8 +58,13 @@ const fake = async (url, o) => {
   await new Promise(ok => setTimeout(ok, 50));
   assert(zipped.length === 1 && zipped[0].length === 1, "only the new song is zipped");
   const key = lib.state().dl.key;
-  assert(lib.state().dl.ready && fs.existsSync(lib.savedZip(key)));
+  assert(lib.state().dl.ready && lib.savedZip(key).endsWith("saved-songs.zip"));
+  assert.strictEqual(lib.state().dl.items.length, 1, "each song has its own progress row");
   assert.throws(() => lib.savedZip("wrong key"), /Nothing to save/);
+  assert.throws(() => lib.cancelSave(), /No save is running/);
+  lib.startSave("track", "t1", "m4a", 192, "device");   // one song to the device: the file itself, no zip wrapper
+  await new Promise(ok => setTimeout(ok, 50));
+  assert(lib.state().dl.ready && lib.savedZip(lib.state().dl.key).endsWith(".m4a"), "a single song arrives as its own file");
   // Playlist editing: add a song on Spotify, remove the first copy of another, then the local list follows.
   await lib.addToPlaylist("p1", "t2");
   assert.deepStrictEqual(edits[0], ["POST", { uris: ["spotify:track:t2"] }]);

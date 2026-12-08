@@ -33,21 +33,24 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
   const pending = new Map();   // state -> { verifier, redirect, at }
   const job = { running: false, label: "", done: 0, total: 0, errors: 0, finishedAt: "", message: "" };
   // Saving songs as music files: one save job at a time, into the library's Saved folder; for a device the folder is zipped once.
-  const FORMATS = ["mp3", "m4a", "opus", "flac", "wav"], RATES = [128, 192, 256, 320];
-  const dl = { running: false, label: "", done: 0, total: 0, errors: 0, finishedAt: "", message: "", key: "", ready: false, dest: "", files: 0 };
+  const FORMATS = ["mp3", "m4a"], RATES = [128, 192, 256, 320];
+  const dl = { running: false, label: "", done: 0, total: 0, errors: 0, finishedAt: "", message: "", key: "", ready: false, dest: "", files: 0, cancel: false, items: [], singleFile: "" };
 
   // yt-dlp fetches the song's audio from a public match and ffmpeg turns it into the wanted format and bitrate.
-  async function defaultSaveAudio(t, format, rate, outFile) {
+  let activeProc = null;   // the yt-dlp at work right now, so Cancel can stop it
+  async function defaultSaveAudio(t, format, rate, outFile, onPct) {
     const args = ["-f", "bestaudio/best", "-x", "--audio-format", format, "--audio-quality", (format === "flac" || format === "wav" ? "" : rate + "K"),
-      "--embed-thumbnail", "--add-metadata", "--no-playlist", "--quiet", "--no-warnings", "--no-progress", "-o", outFile + ".%(ext)s",
+      "--embed-thumbnail", "--add-metadata", "--no-playlist", "--quiet", "--no-warnings", "-o", outFile + ".%(ext)s",
       "ytsearch1:" + `${t.artist} ${t.title} audio`.slice(0, 120)];
     await new Promise((ok, err) => {
-      const p = spawn("yt-dlp", args, { stdio: ["ignore", "ignore", "pipe"] });
+      const p = spawn("yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
+      activeProc = p;
       let why = "";
       const kill = setTimeout(() => { p.kill("SIGKILL"); }, 180000);
-      p.stderr.on("data", d => { why = (why + d).slice(-400); });
+      const seen = d => { const m = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(String(d)); if (m && onPct) onPct(+m[1]); why = (why + d).slice(-400); };
+      p.stdout.on("data", seen); p.stderr.on("data", seen);
       p.on("error", e => { clearTimeout(kill); err(Object.assign(new Error(e.code === "ENOENT" ? "yt-dlp is missing from the app image." : e.message), { status: 500 })); });
-      p.on("close", c => { clearTimeout(kill); c ? err(Object.assign(new Error("no audio found (" + c + ") " + why), { status: 502 })) : ok(); });
+      p.on("close", c => { clearTimeout(kill); activeProc = null; c ? err(Object.assign(new Error("no audio found (" + c + ") " + why), { status: 502 })) : ok(); });
     });
   }
   async function defaultZipFiles(files, zipFile) {
@@ -203,11 +206,12 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
 
   // Saving: one song, or every song of a playlist or album, as music files. "umbrel" keeps them in the library's Saved folder;
   // "device" also zips that folder for the browser to take. One job at a time, resumable: songs already saved are skipped.
-  async function saveSong(t, format, rate) {
+  async function saveSong(t, format, rate, onPct) {
     const dir = path.join(libraryDir, "Saved", safeName(String(t.artist).split(", ")[0]), safeName(t.album));
     const name = `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}.${format}`;
     const out = path.join(dir, name);
-    if (!fs.existsSync(out)) { fs.mkdirSync(dir, { recursive: true }); await saveAudio(t, format, rate, path.join(dir, `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}`)); }
+    if (!fs.existsSync(out)) { fs.mkdirSync(dir, { recursive: true }); await saveAudio(t, format, rate, path.join(dir, `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}`), onPct); }
+    else if (onPct) onPct(100);
     recordSaved(out, t);
     return out;
   }
@@ -220,24 +224,40 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
     else if (kind === "album") { list = albumTracks(id); label = (db.prepare("SELECT name FROM albums WHERE id=?").get(id) || {}).name || "Album"; }
     else throw fail(400, "Save a song, a playlist or an album.");
     if (!list.length) throw fail(404, "No songs saved yet. Sync the " + (kind === "album" ? "lists" : kind) + " first.");
-    Object.assign(dl, { running: true, label: `${label} (${list.length} songs)`, done: 0, total: list.length, errors: 0, finishedAt: "", message: "", key: crypto.randomBytes(8).toString("hex"), ready: false, dest, files: 0 });
+    Object.assign(dl, { running: true, label: `${label} (${list.length} songs)`, done: 0, total: list.length, errors: 0, finishedAt: "", message: "", key: crypto.randomBytes(8).toString("hex"), ready: false, dest, files: 0, cancel: false, items: list.map(x => ({ title: x.title, artist: x.artist || "", pct: 0, state: "waiting" })), singleFile: "" });
     (async () => {
       const saved = [];
       try {
-        for (const t of list) {
-          try { saved.push(await saveSong(t, format, rate)); } catch (e) { dl.errors++; dl.message = e.message; console.error("save", t.id, e.message); }
+        for (let i = 0; i < list.length; i++) {
+          if (dl.cancel) break;
+          const it = dl.items[i]; it.state = "saving";
+          try { saved.push(await saveSong(list[i], format, rate, p => { it.pct = p; })); it.pct = 100; it.state = "done"; }
+          catch (e) { dl.errors++; dl.message = e.message; console.error("save", list[i].id, e.message); it.state = dl.cancel ? "skipped" : "failed"; }
           dl.done++;
         }
-        if (dest === "device") await zipFiles(saved, path.join(dataDir, "saved-songs.zip"));
+        if (dest === "device" && saved.length && !dl.cancel) {
+          if (kind === "track") dl.singleFile = saved[0];
+          else await zipFiles(saved, path.join(dataDir, "saved-songs.zip"));
+        }
       } catch (e) { dl.errors++; dl.message = e.message; console.error("save:", e.message); }
-      dl.files = saved.length; dl.ready = dest === "device" && saved.length > 0 && dl.errors < dl.total;
+      if (dl.cancel) dl.message = "Cancelled";
+      dl.files = saved.length; dl.ready = dest === "device" && saved.length > 0 && !dl.cancel;
       dl.running = false; dl.finishedAt = new Date().toISOString();
     })();
     return { ok: true };
   }
+  function cancelSave() {
+    if (!dl.running) throw fail(409, "No save is running.");
+    dl.cancel = true;
+    if (activeProc) { try { activeProc.kill("SIGKILL"); } catch { /* already gone */ } }
+    return { ok: true };
+  }
   const saveArgsOk = (format, rate, dest) => FORMATS.includes(format) && RATES.includes(rate) && ["umbrel", "device"].includes(dest);
   function savedZip(key) {
-    if (dl.ready && key && key === dl.key && fs.existsSync(path.join(dataDir, "saved-songs.zip"))) return path.join(dataDir, "saved-songs.zip");
+    if (dl.ready && key && key === dl.key) {
+      if (dl.singleFile && fs.existsSync(dl.singleFile)) return dl.singleFile;
+      if (fs.existsSync(path.join(dataDir, "saved-songs.zip"))) return path.join(dataDir, "saved-songs.zip");
+    }
     throw fail(dl.running ? 409 : 404, dl.running ? "Still saving." : "Nothing to save to your device yet.");
   }
 
@@ -331,5 +351,5 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, savedZip, scanSaved, savedList, deleteSaved, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
 };
