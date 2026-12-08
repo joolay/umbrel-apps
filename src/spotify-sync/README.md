@@ -2,9 +2,10 @@
 
 Keeps a copy of your Spotify **playlists, saved albums, track details and artwork** on your Umbrel.
 
-## No offline music
-**Spotify Sync does not download songs.** Spotify's Web API does not provide audio files, even with Premium.
-What you get is a record of your library and the cover art. To listen offline, use the download button in Spotify's own app.
+## Songs and saving
+Playing streams from Spotify inside the app. **Save** makes a copy of a song, a playlist or an album as regular music files
+(mp3, m4a, opus, flac or wav, with a choice of bitrate) — into the app's `Saved/` folder on the Umbrel, or straight to the
+device you are using (a zip, offered when the save finishes). Songs already saved are skipped, so a save can be resumed.
 
 ## Playing music
 Press **Play** on a playlist or album, or tap a song. It streams from Spotify inside the app (Web Playback SDK):
@@ -26,7 +27,7 @@ Search looks through your library as you type; **Search all of Spotify** shows u
 
 ## Data
 In the app's data folder (`/data` in the container): `spotify-sync.db` (SQLite) and `spotify-library/`
-(`Music/<artist>/<album>/cover.jpg`, `Playlists/<name> (<id>).json`).
+(`Music/<artist>/<album>/cover.jpg`, `Playlists/<name> (<id>).json`, `Saved/<artist>/<album>/<nn> - <title>.<format>`).
 
 ## Access and updates
 Sign in with your JoolzApp account (admin only). Updates come through the JoolzApp store and App Updater.

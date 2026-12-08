@@ -2,11 +2,11 @@ manifestVersion: 1
 id: joolay-spotify-sync
 category: media
 name: Spotify Sync
-version: "1.1.0"
+version: "1.2.0"
 tagline: Your playlists, albums and artwork, saved on your Umbrel
 description: >-
   Spotify Sync keeps a copy of your Spotify playlists, saved albums, song details and cover art on your Umbrel.
-  Plays your music inside the app (Premium, streaming). It does not download songs: Spotify does not allow that, even with Premium. Sign in with your JoolzApp account (admin),
+  Plays your music inside the app (Premium, streaming) and saves songs as music files in common formats and bitrates, to the Umbrel or your device. Sign in with your JoolzApp account (admin),
   then connect Spotify from Settings on the app's https address.
 developer: joolay
 website: https://github.com/joolay/umbrel-apps/tree/main/src/spotify-sync
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Songs tab with a detail view, download of song details or cover (not audio), and search of your library and Spotify. Press Sync all once to list album songs."
+releaseNotes: "Save songs, playlists and albums as music files (mp3, m4a, opus, flac or wav, with a choice of bitrate) into the app's Saved folder or straight to your device. Songs already saved are skipped, so a save can be resumed."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-spotify-sync/icon.svg

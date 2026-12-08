@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { spawn } = require("child_process");
 const { DatabaseSync } = require("node:sqlite");
 
 const API = "https://api.spotify.com/v1", AUTH = "https://accounts.spotify.com";
@@ -12,7 +13,7 @@ const ART_HOSTS = /(^|\.)(scdn\.co|spotifycdn\.com)$/;
 const safeName = s => String(s || "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").trim().slice(0, 80) || "Unknown";
 const validId = s => typeof s === "string" && /^[A-Za-z0-9]{1,40}$/.test(s);
 
-module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }) {
+module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, saveAudio = defaultSaveAudio, zipFiles = defaultZipFiles }) {
   fs.mkdirSync(libraryDir, { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, "spotify-sync.db"));
   db.exec(`
@@ -29,6 +30,33 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
   const fail = (status, message) => Object.assign(new Error(message), { status });
   const pending = new Map();   // state -> { verifier, redirect, at }
   const job = { running: false, label: "", done: 0, total: 0, errors: 0, finishedAt: "", message: "" };
+  // Saving songs as music files: one save job at a time, into the library's Saved folder; for a device the folder is zipped once.
+  const FORMATS = ["mp3", "m4a", "opus", "flac", "wav"], RATES = [128, 192, 256, 320];
+  const dl = { running: false, label: "", done: 0, total: 0, errors: 0, finishedAt: "", message: "", key: "", ready: false, dest: "", files: 0 };
+
+  // yt-dlp fetches the song's audio from a public match and ffmpeg turns it into the wanted format and bitrate.
+  async function defaultSaveAudio(t, format, rate, outFile) {
+    const args = ["-f", "bestaudio/best", "-x", "--audio-format", format, "--audio-quality", (format === "flac" || format === "wav" ? "" : rate + "K"),
+      "--embed-thumbnail", "--add-metadata", "--no-playlist", "--quiet", "--no-warnings", "--no-progress", "-o", outFile + ".%(ext)s",
+      "ytsearch1:" + `${t.artist} ${t.title} audio`.slice(0, 120)];
+    await new Promise((ok, err) => {
+      const p = spawn("yt-dlp", args, { stdio: ["ignore", "ignore", "pipe"] });
+      let why = "";
+      const kill = setTimeout(() => { p.kill("SIGKILL"); }, 180000);
+      p.stderr.on("data", d => { why = (why + d).slice(-400); });
+      p.on("error", e => { clearTimeout(kill); err(Object.assign(new Error(e.code === "ENOENT" ? "yt-dlp is missing from the app image." : e.message), { status: 500 })); });
+      p.on("close", c => { clearTimeout(kill); c ? err(Object.assign(new Error("no audio found (" + c + ") " + why), { status: 502 })) : ok(); });
+    });
+  }
+  async function defaultZipFiles(files, zipFile) {
+    fs.mkdirSync(path.dirname(zipFile), { recursive: true });
+    await new Promise((ok, err) => {
+      const p = spawn("zip", ["-q", "-X", zipFile, ...files.map(f => path.relative(libraryDir, f))], { cwd: libraryDir, stdio: ["ignore", "ignore", "pipe"] });
+      const kill = setTimeout(() => { p.kill("SIGKILL"); }, 60000);
+      p.on("error", e => { clearTimeout(kill); err(Object.assign(new Error(e.code === "ENOENT" ? "zip is missing from the app image." : e.message), { status: 500 })); });
+      p.on("close", c => { clearTimeout(kill); c ? err(new Error("zip failed (" + c + ")")) : ok(); });
+    });
+  }
 
   function setClientId(id) {
     id = String(id || "").trim();
@@ -170,6 +198,46 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
   const songs = () => db.prepare("SELECT id, title, artist, album, duration_ms, art FROM tracks WHERE id IN (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks) ORDER BY title COLLATE NOCASE").all();
   const song = id => db.prepare("SELECT * FROM tracks WHERE id=?").get(id);
   const coverFile = t => albumFile(String(t.artist).split(", ")[0], t.album);
+
+  // Saving: one song, or every song of a playlist or album, as music files. "umbrel" keeps them in the library's Saved folder;
+  // "device" also zips that folder for the browser to take. One job at a time, resumable: songs already saved are skipped.
+  async function saveSong(t, format, rate) {
+    const dir = path.join(libraryDir, "Saved", safeName(String(t.artist).split(", ")[0]), safeName(t.album));
+    const name = `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}.${format}`;
+    const out = path.join(dir, name);
+    if (!fs.existsSync(out)) { fs.mkdirSync(dir, { recursive: true }); await saveAudio(t, format, rate, path.join(dir, `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}`)); }
+    return out;
+  }
+  function startSave(kind, id, format, rate, dest) {
+    if (!saveArgsOk(format, rate, dest)) throw fail(400, "Pick a format, a bitrate and a place to save.");
+    if (dl.running) throw fail(409, "A save is already running.");
+    let list = [], label = "";
+    if (kind === "track") { const t = song(id); if (!t) throw fail(404, "That song isn't in your library. Sync first."); list = [t]; label = t.title; }
+    else if (kind === "playlist") { list = tracksOf(id); label = (db.prepare("SELECT name FROM playlists WHERE id=?").get(id) || {}).name || "Playlist"; }
+    else if (kind === "album") { list = albumTracks(id); label = (db.prepare("SELECT name FROM albums WHERE id=?").get(id) || {}).name || "Album"; }
+    else throw fail(400, "Save a song, a playlist or an album.");
+    if (!list.length) throw fail(404, "No songs saved yet. Sync the " + (kind === "album" ? "lists" : kind) + " first.");
+    Object.assign(dl, { running: true, label: `${label} (${list.length} songs)`, done: 0, total: list.length, errors: 0, finishedAt: "", message: "", key: crypto.randomBytes(8).toString("hex"), ready: false, dest, files: 0 });
+    (async () => {
+      const saved = [];
+      try {
+        for (const t of list) {
+          try { saved.push(await saveSong(t, format, rate)); } catch (e) { dl.errors++; dl.message = e.message; console.error("save", t.id, e.message); }
+          dl.done++;
+        }
+        if (dest === "device") await zipFiles(saved, path.join(dataDir, "saved-songs.zip"));
+      } catch (e) { dl.errors++; dl.message = e.message; console.error("save:", e.message); }
+      dl.files = saved.length; dl.ready = dest === "device" && saved.length > 0 && dl.errors < dl.total;
+      dl.running = false; dl.finishedAt = new Date().toISOString();
+    })();
+    return { ok: true };
+  }
+  const saveArgsOk = (format, rate, dest) => FORMATS.includes(format) && RATES.includes(rate) && ["umbrel", "device"].includes(dest);
+  function savedZip(key) {
+    if (dl.ready && key && key === dl.key && fs.existsSync(path.join(dataDir, "saved-songs.zip"))) return path.join(dataDir, "saved-songs.zip");
+    throw fail(dl.running ? 409 : 404, dl.running ? "Still saving." : "Nothing to save to your device yet.");
+  }
+
   async function search(q) {
     q = String(q || "").trim().slice(0, 100);
     if (!q) return [];
@@ -179,9 +247,10 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
   const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
   const state = () => ({
     clientId: conf.clientId || "", connected: !!conf.refresh, spotifyName: conf.name || "", job: { ...job },
+    dl: { ...dl },
     stats: { playlists: count("playlists"), albums: count("albums"), tracks: count("tracks") },
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { albumTracks, songs, song, coverFile, search, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, savedZip, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
 };

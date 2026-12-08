@@ -1,6 +1,7 @@
 (function () {
   "use strict";
   var songs = [], songsKey = "", found = null, shown = [], q = "", view = null, S = null, tab = "playlists", settings = false, timer = 0, ver = null;
+  var lastZip = "";   // the save job we already offered to this device
   var main = document.getElementById("main"), dlg = document.getElementById("dlg");
   var gear = document.querySelector("[data-settings]"), menubar = document.querySelector(".menubar");
   var token = function () { try { return localStorage.getItem("gd.token") || sessionStorage.getItem("gd.token") || ""; } catch (e) { return ""; } };
@@ -63,6 +64,19 @@
   }
   function playBtn(type, id, name) { return '<button class="btn small primary" data-play="' + type + '" data-id="' + esc(id) + '" aria-label="Play ' + esc(name) + '">Play</button>'; }
 
+  // Saving songs as music files: format, bitrate and where they go. The same three picks serve a song, a playlist or an album.
+  function savePicks(what, id) {
+    return '<div class="ss-dl"><label class="f">Format<select class="f" id="dlf">' + ["mp3", "m4a", "opus", "flac", "wav"].map(function (f) { return '<option' + (f === "mp3" ? " selected" : "") + ">" + f + "</option>"; }).join("") + '</select></label>' +
+      '<label class="f">Bitrate<select class="f" id="dlr">' + [128, 192, 256, 320].map(function (r) { return '<option' + (r === 192 ? " selected" : "") + ">" + r + "</option>"; }).join("") + '</select></label>' +
+      '<label class="f">Save to<select class="f" id="dld"><option value="umbrel">Umbrel folder</option><option value="device">This device</option></select></label>' +
+      '<button class="btn primary" data-save="' + esc(what) + '" data-id="' + esc(id) + '">Save</button></div>';
+  }
+  function picks() { var f = document.getElementById("dlf"), r = document.getElementById("dlr"), d = document.getElementById("dld"); return { format: f ? f.value : "mp3", rate: r ? +r.value : 192, dest: d ? d.value : "umbrel" }; }
+  function startSave(what, id) {
+    var p = picks();
+    api("POST", "api/save", { kind: what, id: id, format: p.format, rate: p.rate, dest: p.dest }).then(function () { toast("Saving started"); load(); }).catch(oops);
+  }
+
   var box = document.getElementById("q");
   function match() { var words = q.toLowerCase().split(/\s+/); return function (x) { var s = [x.title, x.name, x.artist, x.album, x.owner].join(" ").toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); }; }
   function clock(ms) { var s = Math.round(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
@@ -89,8 +103,8 @@
     var get = function (what, label) { return '<a class="btn" download href="api/download?track=' + esc(t.id) + "&what=" + what + '">' + label + "</a>"; };
     dlg.innerHTML = '<div class="ss-head" style="margin:0 0 10px">' + (view ? '<button class="btn small" data-back>Back</button>' : "<span></span>") + '<button class="btn small" data-close>Close</button></div>' +
       '<div class="ss-song">' + img(t.art) + "<h2>" + esc(t.title) + '</h2><p class="muted">' + esc(t.artist) + '</p><p class="muted">' + esc(t.album) + " · " + clock(t.duration_ms) + "</p>" +
-      '<div class="ss-acts"><button class="btn primary" data-play="track" data-id="' + esc(t.id) + '">Play</button>' + (mine ? get("details", "Download details") + get("cover", "Download cover") : "") + "</div>" +
-      '<p class="muted">' + (mine ? "Downloads hold the details or the picture, not the music." : "Not in your synced library, so there is nothing to download.") + "</p></div>";
+      '<div class="ss-acts"><button class="btn primary" data-play="track" data-id="' + esc(t.id) + '">Play</button>' + (mine ? get("details", "Details file") + get("cover", "Cover") : "") + "</div>" +
+      (mine ? savePicks("track", t.id) : '<p class="muted">Not in your synced library, so there is nothing to save.</p>') + "</div>";
     if (!dlg.open) dlg.show();
   }
   // The song list is fetched again only after a sync changes the library.
@@ -106,6 +120,14 @@
       '<div class="ss-head"><p class="muted">' + (j.running ? "Syncing: " + esc(j.label) + (j.total ? " (" + j.done + " of " + j.total + ")" : "") : j.message ? esc(j.message) : j.finishedAt ? "Last sync " + when(j.finishedAt) : S.connected ? "Connected to Spotify" + (S.spotifyName ? " as " + esc(S.spotifyName) : "") : "Spotify is not connected yet") + '</p>' +
       (S.connected ? '<button class="btn primary" data-sync="all"' + (j.running ? " disabled" : "") + ">Sync all</button>" : '<button class="btn primary" data-open-settings>Connect Spotify</button>') + "</div>" +
       (j.running && j.total ? '<div class="ss-bar"><i style="width:' + Math.round(j.done / j.total * 100) + '%"></i></div>' : "") + "</section>";
+  }
+  function saving() {
+    var d = S.dl;
+    if (!d || (!d.running && !d.finishedAt)) return "";
+    if (d.ready && d.key && d.key !== lastZip) { lastZip = d.key; location.href = "api/save/zip?key=" + encodeURIComponent(d.key); }   // the finished folder, straight to this device
+    return '<section class="card"><div class="ss-head"><p class="muted">' + (d.running ? "Saving: " + esc(d.label) + " (" + d.done + " of " + d.total + (d.errors ? ", " + d.errors + " failed" : "") + ")" : d.errors ? "Saved " + d.files + " of " + d.total + " · " + esc(d.message || "Some songs failed") : "Saved " + d.files + " songs " + (d.dest === "device" ? "to this device" : "to the Umbrel folder") + " · " + when(d.finishedAt)) + '</p>' +
+      (d.ready ? '<a class="btn" download href="api/save/zip?key=' + encodeURIComponent(d.key) + '">Save to this device</a>' : "") + "</div>" +
+      (d.running && d.total ? '<div class="ss-bar"><i style="width:' + Math.round(d.done / d.total * 100) + '%"></i></div>' : "") + "</section>";
   }
   function playlists(list) {
     list = list || S.playlists;
@@ -126,7 +148,7 @@
       '<p class="muted">1. At developer.spotify.com create an app and add this Redirect URI:</p><code class="ss-code">' + esc(S.redirectUri) + "</code>" +
       (S.redirectUri.indexOf("https://") ? '<p class="muted">Spotify only accepts https. Open this app on its https (Tailscale) address to connect.</p>' : "") +
       '<label class="f">2. Client ID<input class="f" id="cid" autocomplete="off" spellcheck="false" value="' + esc(S.clientId) + '"></label><div class="ss-acts"><button class="btn primary" data-connect>Save and connect</button></div>') + "</section>" +
-      '<section class="card"><h2>No offline music</h2><p class="muted">Songs play here by streaming from Spotify (Premium, internet needed). This app saves playlists, album and song details and artwork. Spotify does not let any app download the songs, even with Premium.</p></section>' +
+      '<section class="card"><h2>Songs and saving</h2><p class="muted">Songs play here by streaming from Spotify (Premium, internet needed). Save makes a copy of each song as a music file (mp3, m4a, opus, flac or wav, with a bitrate of your choice) into the app\'s Saved folder on the Umbrel, or straight to the device you are using. Details and covers are saved too.</p></section>' +
       '<section class="card"><h2>Account</h2><div class="ss-acts">' + (QA ? '<button class="btn" data-quick>Quick Access (PIN or pattern)</button>' : "") + '<button class="btn danger" data-signout>Sign out</button></div></section>' +
       '<section class="card"><h2>Version history</h2>' + ((ver && ver.history) || []).slice().reverse().map(function (h) { return '<p class="muted"><b>v' + esc(h.version) + "</b> " + when(h.since) + (h.notes ? "<br>" + esc(h.notes) : "") + "</p>"; }).join("") + "</section>";
   }
@@ -136,11 +158,11 @@
     if (settings && document.activeElement && document.activeElement.id === "cid") return;
     menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
     if (!dlg.open) shown = [];
-    main.innerHTML = settings ? settingsView() : q ? results() : overview() + (tab === "albums" ? albums() : tab === "songs" ? songList(songs, "No songs yet. Press Sync all.") : playlists());
+    main.innerHTML = settings ? settingsView() : q ? results() : overview() + saving() + (tab === "albums" ? albums() : tab === "songs" ? songList(songs, "No songs yet. Press Sync all.") : playlists());
   }
   function load() {
     clearTimeout(timer);
-    return api("GET", "api/state").then(function (j) { var first = !S; S = j; if (first) start(); setupPlayer(); loadSongs(); render(); if (j.job.running) timer = setTimeout(load, 2000); }).catch(oops);
+    return api("GET", "api/state").then(function (j) { var first = !S; S = j; if (first) start(); setupPlayer(); loadSongs(); render(); if (j.job.running || (j.dl && j.dl.running)) timer = setTimeout(load, 2000); }).catch(oops);
   }
   function start() {
     var mine = pref("spotify-sync") || {};
@@ -160,17 +182,19 @@
   function drawList() {
     var p = view.p;
     dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><button class="btn small" data-close>Close</button></div>' +
+      (view.tracks.length ? savePicks(view.type, view.id) : "") +
       (view.tracks.length ? rows(view.tracks) : '<p class="muted">' + (view.type === "album" ? "Press Refresh lists in Settings to list its songs." : p.readable ? "Press Sync to list its songs." : "Spotify only shares the songs of playlists you own or help edit.") + "</p>");
     if (!dlg.open) dlg.show();   // not modal, so the player stays usable
   }
   function savePref(b) { api("POST", "api/prefs", b).catch(function () {}); }
   document.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button]")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout]");
+    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout],[data-save]");
     if (!t) return;
     var d = t.dataset;
     if (d.play) play(d.play, d.id, d.track);
     else if (d.ctl) { if (player) player[d.ctl](); }
+    else if (d.save) startSave(d.save, d.id);
     else if (d.tab) { closePanes(); q = box.value = ""; tab = d.tab; settings = false; savePref({ tab: tab }); render(); }
     else if (t.hasAttribute("data-settings") || t.hasAttribute("data-open-settings")) { closePanes(); settings = t.hasAttribute("data-open-settings") || !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; render(); }).catch(function () {}); }
     else if (d.sync) api("POST", "api/sync", { what: d.sync }).then(load).catch(oops);
