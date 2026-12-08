@@ -10,7 +10,7 @@ const fake = async (url, o) => {
   if (url.includes("/image/")) return json({});
   if (url.endsWith("/me")) return json({ id: "me", display_name: "Z" });
   if (url.includes("/me/playlists")) return json({ items: [{ id: "p1", name: "Mine", owner: { id: "me" }, items: { total: 1 }, images: img }, { id: "p2", name: "Theirs", owner: { id: "x" }, images: img }] });
-  if (url.includes("/me/albums")) return json({ items: [{ album: { id: "al1", name: "../..", artists: [{ name: ".." }], total_tracks: 2, images: img } }] });
+  if (url.includes("/me/albums")) return json({ items: [{ album: { id: "al1", name: "../..", artists: [{ name: ".." }], total_tracks: 2, images: img, tracks: { items: [{ id: "t2", name: "Deep cut", artists: [{ name: "B" }] }] } } }] });
   if (url.includes("/playlists/p1/items")) return json({ items: [{ item: { id: "t1", name: "Song", artists: [{ name: "AC/DC" }], album: { id: "al2", name: "LP", images: img }, duration_ms: 1000 } }, { item: null }] });
   throw new Error("unexpected " + url);
 };
@@ -22,7 +22,10 @@ const fake = async (url, o) => {
   await lib.finishAuth("c", state);
   await lib.start("all");
   const s = lib.state();
-  assert.deepStrictEqual(s.stats, { playlists: 2, albums: 1, tracks: 1 });
+  assert.deepStrictEqual(s.stats, { playlists: 2, albums: 1, tracks: 2 });
+  assert.deepStrictEqual(lib.songs().map(t => t.title), ["Deep cut", "Song"]);
+  assert.strictEqual(lib.albumTracks("al1")[0].id, "t2");
+  assert(fs.existsSync(lib.coverFile(lib.song("t1"))));
   assert.strictEqual(s.job.errors, 0, s.job.message);
   assert.deepStrictEqual(s.playlists.map(p => p.readable), [1, 0]);
   assert.strictEqual(lib.tracksOf("p1")[0].title, "Song");
@@ -32,6 +35,8 @@ const fake = async (url, o) => {
   await lib.play({ device: "abc123", type: "playlist", id: "p1", track: "t1" });
   assert.deepStrictEqual(played[0], { context_uri: "spotify:playlist:p1", offset: { uri: "spotify:track:t1" } });
   await assert.rejects(lib.play({ device: "a&b", type: "playlist", id: "p1" }));
+  await lib.play({ device: "abc123", type: "track", id: "t1" });
+  assert.deepStrictEqual(played[1], { uris: ["spotify:track:t1"] });
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("library tests passed");
 })().catch(e => { console.error(e); process.exit(1); });

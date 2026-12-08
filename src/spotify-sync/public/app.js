@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  var S = null, tab = "playlists", settings = false, timer = 0, ver = null;
+  var songs = [], songsKey = "", found = null, shown = [], q = "", view = null, S = null, tab = "playlists", settings = false, timer = 0, ver = null;
   var main = document.getElementById("main"), dlg = document.getElementById("dlg");
   var gear = document.querySelector("[data-settings]"), menubar = document.querySelector(".menubar");
   var token = function () { try { return localStorage.getItem("gd.token") || sessionStorage.getItem("gd.token") || ""; } catch (e) { return ""; } };
@@ -63,6 +63,43 @@
   }
   function playBtn(type, id, name) { return '<button class="btn small primary" data-play="' + type + '" data-id="' + esc(id) + '" aria-label="Play ' + esc(name) + '">Play</button>'; }
 
+  var box = document.getElementById("q");
+  function match() { var words = q.toLowerCase().split(/\s+/); return function (x) { var s = [x.title, x.name, x.artist, x.album, x.owner].join(" ").toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); }; }
+  function clock(ms) { var s = Math.round(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
+  function remember(list) { return list.map(function (t) { return shown.push(t) - 1; }); }
+  function rows(list) {
+    var at = remember(list);
+    return list.map(function (t, i) { return '<div class="ss-track" role="button" tabindex="0" data-song="' + at[i] + '"><img alt="" loading="lazy" src="' + esc(t.art) + '"><div>' + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + clock(t.duration_ms) + "</small></div>"; }).join("");
+  }
+  var LIMIT = 200;   // keeps big libraries quick; search narrows it down
+  function songList(list, empty) {
+    if (!list.length) return '<p class="muted">' + empty + "</p>";
+    return '<section class="card ss-list">' + rows(list.slice(0, LIMIT)) + "</section>" + (list.length > LIMIT ? '<p class="muted">Showing ' + LIMIT + " of " + list.length + ". Search to find the rest.</p>" : "");
+  }
+  function results() {
+    var m = match(), pl = S.playlists.filter(m), al = S.albums.filter(m);
+    return "<h2>Songs in your library</h2>" + songList(songs.filter(m), "No songs match.") +
+      (pl.length ? "<h2>Playlists</h2>" + playlists(pl) : "") + (al.length ? "<h2>Albums</h2>" + albums(al) : "") +
+      (S.connected ? "<h2>On Spotify</h2>" + (found === null ? '<button class="btn" data-find>Search all of Spotify</button>' : songList(found, "Nothing found on Spotify.")) : "");
+  }
+  // One song: its cover, details, play and download.
+  function showSong(i) {
+    var t = shown[i]; if (!t) return;
+    var mine = songs.some(function (x) { return x.id === t.id; });
+    var get = function (what, label) { return '<a class="btn" download href="api/download?track=' + esc(t.id) + "&what=" + what + '">' + label + "</a>"; };
+    dlg.innerHTML = '<div class="ss-head" style="margin:0 0 10px">' + (view ? '<button class="btn small" data-back>Back</button>' : "<span></span>") + '<button class="btn small" data-close>Close</button></div>' +
+      '<div class="ss-song">' + img(t.art) + "<h2>" + esc(t.title) + '</h2><p class="muted">' + esc(t.artist) + '</p><p class="muted">' + esc(t.album) + " · " + clock(t.duration_ms) + "</p>" +
+      '<div class="ss-acts"><button class="btn primary" data-play="track" data-id="' + esc(t.id) + '">Play</button>' + (mine ? get("details", "Download details") + get("cover", "Download cover") : "") + "</div>" +
+      '<p class="muted">' + (mine ? "Downloads hold the details or the picture, not the music." : "Not in your synced library, so there is nothing to download.") + "</p></div>";
+    if (!dlg.open) dlg.show();
+  }
+  // The song list is fetched again only after a sync changes the library.
+  function loadSongs() {
+    var key = S.job.finishedAt + ":" + S.stats.tracks;
+    if (key === songsKey || S.job.running) return;
+    songsKey = key; api("GET", "api/songs").then(function (j) { songs = j.songs; if (!settings && (q || tab === "songs")) render(); }).catch(function () { songsKey = ""; });
+  }
+
   function overview() {
     var j = S.job, st = S.stats;
     return '<section class="card"><div class="ss-stats"><div><b>' + st.playlists + '</b>Playlists</div><div><b>' + st.albums + '</b>Albums</div><div><b>' + st.tracks + '</b>Songs listed</div></div>' +
@@ -70,17 +107,19 @@
       (S.connected ? '<button class="btn primary" data-sync="all"' + (j.running ? " disabled" : "") + ">Sync all</button>" : '<button class="btn primary" data-open-settings>Connect Spotify</button>') + "</div>" +
       (j.running && j.total ? '<div class="ss-bar"><i style="width:' + Math.round(j.done / j.total * 100) + '%"></i></div>' : "") + "</section>";
   }
-  function playlists() {
-    if (!S.playlists.length) return '<p class="muted">No playlists yet.</p>';
-    return '<div class="ss-grid">' + S.playlists.map(function (p) {
+  function playlists(list) {
+    list = list || S.playlists;
+    if (!list.length) return '<p class="muted">No playlists yet.</p>';
+    return '<div class="ss-grid">' + list.map(function (p) {
       return '<article class="card ss-item"><div data-list="' + esc(p.id) + '" role="button" tabindex="0" aria-label="Show songs in ' + esc(p.name) + '">' + img(p.art) + "</div><strong>" + esc(p.name) + "</strong><small>" +
         (p.readable ? p.total + " songs</small><small>" + when(p.synced_at) : "By " + esc(p.owner) + " · cover only") + "</small>" +
         '<div class="ss-two">' + playBtn("playlist", p.id, p.name) + (p.readable ? '<button class="btn small" data-sync="' + esc(p.id) + '"' + (S.job.running ? " disabled" : "") + ">Sync</button>" : "") + "</div></article>";
     }).join("") + "</div>";
   }
-  function albums() {
-    if (!S.albums.length) return '<p class="muted">No saved albums yet.</p>';
-    return '<div class="ss-grid">' + S.albums.map(function (a) { return '<article class="card ss-item">' + img(a.art) + "<strong>" + esc(a.name) + "</strong><small>" + esc(a.artist) + "</small><small>" + a.total + " songs · " + esc(String(a.released).slice(0, 4)) + "</small>" + playBtn("album", a.id, a.name) + "</article>"; }).join("") + "</div>";
+  function albums(list) {
+    list = list || S.albums;
+    if (!list.length) return '<p class="muted">No saved albums yet.</p>';
+    return '<div class="ss-grid">' + list.map(function (a) { return '<article class="card ss-item"><div data-album="' + esc(a.id) + '" role="button" tabindex="0" aria-label="Show songs in ' + esc(a.name) + '">' + img(a.art) + "</div>" + "<strong>" + esc(a.name) + "</strong><small>" + esc(a.artist) + "</small><small>" + a.total + " songs · " + esc(String(a.released).slice(0, 4)) + "</small>" + playBtn("album", a.id, a.name) + "</article>"; }).join("") + "</div>";
   }
   function settingsView() {
     return '<section class="card"><h2>Spotify</h2>' + (S.connected ? '<p class="muted">Connected' + (S.spotifyName ? " as " + esc(S.spotifyName) : "") + '.</p><div class="ss-acts"><button class="btn" data-sync="lists">Refresh lists</button><button class="btn danger" data-disconnect>Disconnect</button></div>' :
@@ -93,14 +132,15 @@
   }
   function render() {
     if (!S) return;
-    menubar.hidden = settings; gear.setAttribute("aria-pressed", settings);
+    menubar.hidden = settings; box.parentNode.hidden = settings; gear.setAttribute("aria-pressed", settings);
     if (settings && document.activeElement && document.activeElement.id === "cid") return;
     menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
-    main.innerHTML = settings ? settingsView() : overview() + (tab === "albums" ? albums() : playlists());
+    if (!dlg.open) shown = [];
+    main.innerHTML = settings ? settingsView() : q ? results() : overview() + (tab === "albums" ? albums() : tab === "songs" ? songList(songs, "No songs yet. Press Sync all.") : playlists());
   }
   function load() {
     clearTimeout(timer);
-    return api("GET", "api/state").then(function (j) { var first = !S; S = j; if (first) start(); setupPlayer(); render(); if (j.job.running) timer = setTimeout(load, 2000); }).catch(oops);
+    return api("GET", "api/state").then(function (j) { var first = !S; S = j; if (first) start(); setupPlayer(); loadSongs(); render(); if (j.job.running) timer = setTimeout(load, 2000); }).catch(oops);
   }
   function start() {
     var mine = pref("spotify-sync") || {};
@@ -112,33 +152,40 @@
     if (location.search) history.replaceState(null, "", location.pathname);
     if (QA) QA.offer();
   }
-  function closePanes() { if (dlg.open) dlg.close(); if (document.activeElement) document.activeElement.blur(); }
-  function showList(id) {
-    var p = S.playlists.filter(function (x) { return x.id === id; })[0];
-    api("GET", "api/tracks?playlist=" + encodeURIComponent(id)).then(function (j) {
-      dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><button class="btn small" data-close>Close</button></div>' +
-        (j.tracks.length ? j.tracks.map(function (t) { var s = Math.round(t.duration_ms / 1000); return '<div class="ss-track" role="button" tabindex="0" data-play="playlist" data-id="' + esc(id) + '" data-track="' + esc(t.id) + '"><img alt="" loading="lazy" src="' + esc(t.art) + '"><div>' + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) + "</small></div>"; }).join("") :
-          '<p class="muted">' + (p.readable ? "Press Sync to list its songs." : "Spotify only shares the songs of playlists you own or help edit.") + "</p>");
-      if (!dlg.open) dlg.show();   // not modal, so the player stays usable
-    }).catch(oops);
+  function closePanes() { view = null; if (dlg.open) dlg.close(); if (document.activeElement) document.activeElement.blur(); }
+  function showList(type, id) {
+    var p = (type === "album" ? S.albums : S.playlists).filter(function (x) { return x.id === id; })[0];
+    api("GET", "api/tracks?" + type + "=" + encodeURIComponent(id)).then(function (j) { view = { type: type, p: p, id: id, tracks: j.tracks }; drawList(); }).catch(oops);
+  }
+  function drawList() {
+    var p = view.p;
+    dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><button class="btn small" data-close>Close</button></div>' +
+      (view.tracks.length ? rows(view.tracks) : '<p class="muted">' + (view.type === "album" ? "Press Refresh lists in Settings to list its songs." : p.readable ? "Press Sync to list its songs." : "Spotify only shares the songs of playlists you own or help edit.") + "</p>");
+    if (!dlg.open) dlg.show();   // not modal, so the player stays usable
   }
   function savePref(b) { api("POST", "api/prefs", b).catch(function () {}); }
+  document.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button]")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout]");
+    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout]");
     if (!t) return;
     var d = t.dataset;
     if (d.play) play(d.play, d.id, d.track);
     else if (d.ctl) { if (player) player[d.ctl](); }
-    else if (d.tab) { closePanes(); tab = d.tab; settings = false; savePref({ tab: tab }); render(); }
+    else if (d.tab) { closePanes(); q = box.value = ""; tab = d.tab; settings = false; savePref({ tab: tab }); render(); }
     else if (t.hasAttribute("data-settings") || t.hasAttribute("data-open-settings")) { closePanes(); settings = t.hasAttribute("data-open-settings") || !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; render(); }).catch(function () {}); }
     else if (d.sync) api("POST", "api/sync", { what: d.sync }).then(load).catch(oops);
-    else if (d.list) showList(d.list);
-    else if (t.hasAttribute("data-close")) dlg.close();
+    else if (d.list) { closePanes(); showList("playlist", d.list); }
+    else if (d.album) { closePanes(); showList("album", d.album); }
+    else if (d.song) showSong(+d.song);
+    else if (t.hasAttribute("data-back")) drawList();
+    else if (t.hasAttribute("data-find")) { var asked = q; api("GET", "api/search?q=" + encodeURIComponent(q)).then(function (j) { if (asked === q) { found = j.songs; render(); } }).catch(oops); }
+    else if (t.hasAttribute("data-close")) closePanes();
     else if (t.hasAttribute("data-connect")) api("POST", "api/spotify/client", { clientId: document.getElementById("cid").value }).then(function () { return api("POST", "api/spotify/connect"); }).then(function (j) { location.href = j.url; }).catch(oops);
     else if (t.hasAttribute("data-disconnect")) { if (confirm("Disconnect Spotify? What is already saved stays.")) { if (player) { player.disconnect(); nowPlaying(null); } api("POST", "api/spotify/disconnect").then(function () { location.reload(); }).catch(oops); } }
     else if (t.hasAttribute("data-quick")) QA.manage();
     else api("POST", "api/account/logout").catch(function () {}).then(function () { try { localStorage.removeItem("gd.token"); sessionStorage.removeItem("gd.token"); } catch (x) {} location.reload(); });
   });
+  box.addEventListener("input", function () { closePanes(); q = box.value.trim(); found = null; render(); });
   window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
   load();
 })();

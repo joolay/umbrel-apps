@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-spotify-sync
 category: media
 name: Spotify Sync
-version: "1.0.0"
+version: "1.1.0"
 tagline: Your playlists, albums and artwork, saved on your Umbrel
 description: >-
   Spotify Sync keeps a copy of your Spotify playlists, saved albums, song details and cover art on your Umbrel.
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "First version: sync playlists, saved albums, song details and artwork, and play them in the app. No audio downloads."
+releaseNotes: "Songs tab with a detail view, download of song details or cover (not audio), and search of your library and Spotify. Press Sync all once to list album songs."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-spotify-sync/icon.svg

@@ -65,7 +65,24 @@ http.createServer(async (req, res) => {
 
     const prefs = (user.portal && user.portal.prefs) || {};
     if (p === "/api/state") return send(res, 200, { ...lib.state(), redirectUri: redirectUri(req), user: { name: user.name || user.email || "", prefs } });
-    if (p === "/api/tracks") { const id = url.searchParams.get("playlist") || ""; return send(res, 200, { tracks: lib.validId(id) ? lib.tracksOf(id) : [] }); }
+    if (p === "/api/tracks") {
+      const pl = url.searchParams.get("playlist") || "", al = url.searchParams.get("album") || "";
+      return send(res, 200, { tracks: lib.validId(pl) ? lib.tracksOf(pl) : lib.validId(al) ? lib.albumTracks(al) : [] });
+    }
+    if (p === "/api/songs") return send(res, 200, { songs: lib.songs() });
+    if (p === "/api/search") return send(res, 200, { songs: await lib.search(url.searchParams.get("q")) });
+    // Downloads: a song's details as a text file, or its saved cover picture. Never audio.
+    if (p === "/api/download") {
+      const id = url.searchParams.get("track") || "", t = lib.validId(id) && lib.song(id);
+      if (!t) return send(res, 404, { message: "That song isn't in your library." });
+      const cover = url.searchParams.get("what") === "cover";
+      if (cover && !fs.existsSync(lib.coverFile(t))) return send(res, 404, { message: "No saved cover yet. Sync first." });
+      const name = `${t.artist} - ${t.title}`.replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").slice(0, 120) + (cover ? ".jpg" : ".txt");
+      res.writeHead(200, { "content-type": cover ? "image/jpeg" : "text/plain; charset=utf-8", "content-disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}` });
+      if (cover) return fs.createReadStream(lib.coverFile(t)).pipe(res);
+      const secs = Math.round(t.duration_ms / 1000);
+      return res.end(`Title: ${t.title}\nArtist: ${t.artist}\nAlbum: ${t.album}\nTrack: ${t.track_no || ""}\nLength: ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}\nSpotify: https://open.spotify.com/track/${t.id}\n`);
+    }
     // The player in the page needs a short-lived Spotify token. Admins only (checked above).
     if (p === "/api/spotify/token") return send(res, 200, { token: await lib.freshToken() });
     if (req.method === "POST") {
@@ -81,7 +98,7 @@ http.createServer(async (req, res) => {
       if (p === "/api/prefs") {
         const b = await body(req), next = { ...(prefs["spotify-sync"] || {}) };
         if (["light", "dark", ""].includes(b.theme)) next.theme = b.theme;
-        if (["playlists", "albums"].includes(b.tab)) next.tab = b.tab;
+        if (["playlists", "albums", "songs"].includes(b.tab)) next.tab = b.tab;
         await pb.setAppPref(user.id, next); return send(res, 200, { ok: true });
       }
     }

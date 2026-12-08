@@ -30,7 +30,7 @@ dialog#dlg::backdrop{background:rgba(10,12,24,.5)}
 .ss-two{display:flex;gap:6px;margin-top:auto}.ss-two .btn{flex:1;margin:0}
 .ss-track[data-play]{cursor:pointer}
 dialog#dlg[open]{position:fixed;inset:auto 0 auto 0;top:calc(var(--dock-h,100px) + 8px);margin:0 auto;overflow:auto;z-index:30;max-height:calc(100dvh - var(--dock-h,100px) - 130px)}
-body.playing .wrap{padding-bottom:120px}
+body.playing #main{padding-bottom:120px}
 .card.ss-player{position:fixed;left:max(10px,var(--safe-l));right:max(10px,var(--safe-r));bottom:calc(10px + var(--safe-b));max-width:640px;margin:0 auto;padding:10px 12px 14px;display:flex;align-items:center;gap:8px;z-index:40;background:var(--glass-strong);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 .card.ss-player[hidden]{display:none}
 .ss-player img{width:46px;height:46px;border-radius:10px;flex:none}
@@ -38,3 +38,6 @@ body.playing .wrap{padding-bottom:120px}
 .ss-player .btn{flex:none;margin:0;min-width:44px;height:44px;padding:0 10px;display:grid;place-items:center}
 .ss-player svg{width:20px;height:20px;fill:currentColor}
 .ss-player .ss-bar{position:absolute;left:12px;right:12px;bottom:5px;height:4px;margin:0}
+.ss-search{padding-bottom:0}.ss-search[hidden]{display:none}.ss-search+.wrap{padding-top:12px}
+.ss-list{overflow:hidden}.ss-track[data-song]{cursor:pointer}.ss-list .ss-track:first-child{border-top:0}
+.ss-song{text-align:center}.ss-song .ss-art{width:min(240px,70%);margin:0 auto 12px;cursor:default}.ss-song .ss-acts{justify-content:center;margin-bottom:10px}.ss-song a.btn{text-decoration:none}

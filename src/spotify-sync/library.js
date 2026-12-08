@@ -19,6 +19,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
     CREATE TABLE IF NOT EXISTS playlists(id TEXT PRIMARY KEY, name TEXT, description TEXT, owner TEXT, total INTEGER, art TEXT, readable INTEGER, synced_at TEXT, pos INTEGER);
     CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY, name TEXT, artist TEXT, released TEXT, total INTEGER, art TEXT, pos INTEGER);
     CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title TEXT, artist TEXT, album TEXT, album_id TEXT, track_no INTEGER, duration_ms INTEGER, art TEXT);
+    CREATE TABLE IF NOT EXISTS album_tracks(album_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(album_id, pos));
     CREATE TABLE IF NOT EXISTS playlist_tracks(playlist_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(playlist_id, pos));`);
 
   const confFile = path.join(dataDir, "spotify.json");
@@ -65,8 +66,9 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
   }
   // Start something on a player (the one inside this app's page): a playlist or album, optionally from one song.
   async function play({ device, type, id, track }) {
-    if (!/^[A-Za-z0-9]{1,80}$/.test(device || "") || !["playlist", "album"].includes(type) || !validId(id) || (track && !validId(track))) throw fail(400, "Nothing to play.");
-    const r = await fetchImpl(API + "/me/player/play?device_id=" + device, { method: "PUT", headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify({ context_uri: `spotify:${type}:${id}`, ...(track ? { offset: { uri: "spotify:track:" + track } } : {}) }), signal: AbortSignal.timeout(20000) });
+    const one = type === "track";
+    if (!/^[A-Za-z0-9]{1,80}$/.test(device || "") || !["playlist", "album", "track"].includes(type) || !validId(id) || (track && !validId(track))) throw fail(400, "Nothing to play.");
+    const r = await fetchImpl(API + "/me/player/play?device_id=" + device, { method: "PUT", headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify(one ? { uris: ["spotify:track:" + id] } : { context_uri: `spotify:${type}:${id}`, ...(track ? { offset: { uri: "spotify:track:" + track } } : {}) }), signal: AbortSignal.timeout(20000) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, "Spotify: " + ((j.error && j.error.message) || r.status)); }
   }
 
@@ -113,6 +115,12 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
       lists.forEach((l, i) => p.run(l.id, l.name || "", l.description || "", (l.owner && l.owner.display_name) || "", (l.items || l.tracks || {}).total || 0, art(l.images), (l.owner && l.owner.id === me.id) || l.collaborative ? 1 : 0, seen.get(l.id) || null, i));
       const a = db.prepare("INSERT OR REPLACE INTO albums VALUES(?,?,?,?,?,?,?)");
       albums.forEach((x, i) => a.run(x.id, x.name || "", (x.artists && x.artists[0] && x.artists[0].name) || "Unknown", x.release_date || "", x.total_tracks || (x.tracks && x.tracks.total) || 0, art(x.images), i));
+      db.exec("DELETE FROM album_tracks");
+      const t = db.prepare("INSERT OR REPLACE INTO tracks VALUES(?,?,?,?,?,?,?,?)"), l = db.prepare("INSERT INTO album_tracks VALUES(?,?,?)");
+      albums.forEach(x => ((x.tracks && x.tracks.items) || []).filter(s => s && validId(s.id)).forEach((s, i) => {
+        t.run(s.id, s.name || "", (s.artists || []).map(n => n.name).join(", "), x.name || "", x.id, s.track_number || 0, s.duration_ms || 0, art(x.images));
+        l.run(x.id, i, s.id);
+      }));
     });
     for (const x of albums) await saveArt(art(x.images), albumFile(x.artists && x.artists[0] && x.artists[0].name, x.name)).catch(() => job.errors++);
   }
@@ -157,6 +165,17 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
   }
 
   const tracksOf = id => db.prepare("SELECT t.id, t.title, t.artist, t.album, t.duration_ms, t.art FROM playlist_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.playlist_id=? ORDER BY l.pos").all(id);
+  const albumTracks = id => db.prepare("SELECT t.id, t.title, t.artist, t.album, t.duration_ms, t.art FROM album_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.album_id=? ORDER BY l.pos").all(id);
+  // Every song seen in a synced playlist or a saved album (not ones since removed from both).
+  const songs = () => db.prepare("SELECT id, title, artist, album, duration_ms, art FROM tracks WHERE id IN (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks) ORDER BY title COLLATE NOCASE").all();
+  const song = id => db.prepare("SELECT * FROM tracks WHERE id=?").get(id);
+  const coverFile = t => albumFile(String(t.artist).split(", ")[0], t.album);
+  async function search(q) {
+    q = String(q || "").trim().slice(0, 100);
+    if (!q) return [];
+    const j = await api("/search?" + new URLSearchParams({ q, type: "track", limit: "10" }));
+    return ((j.tracks && j.tracks.items) || []).filter(t => t && validId(t.id)).map(t => ({ id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: (t.album && t.album.name) || "", duration_ms: t.duration_ms || 0, art: art(t.album && t.album.images) }));
+  }
   const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
   const state = () => ({
     clientId: conf.clientId || "", connected: !!conf.refresh, spotifyName: conf.name || "", job: { ...job },
@@ -164,5 +183,5 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { albumTracks, songs, song, coverFile, search, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
 };
