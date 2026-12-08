@@ -6,7 +6,10 @@ Keeps a copy of your Spotify **playlists, saved albums, track details and artwor
 Playing streams from Spotify inside the app. **Save** makes a copy of a song, a playlist or an album as music files
 (mp3 or m4a, with a choice of bitrate) — into the app's `Saved/` folder on the Umbrel, or straight to the device you
 are using (a single song arrives as its own file; bigger saves as a zip). Songs already saved are skipped, so a save
-resumes. Format, bitrate and destination are picked once in Settings and serve every Save button.
+resumes. Lyrics come from Spotify itself (the lyrics the Spotify app shows) and are embedded in the file's tags, with a synced `.lrc` side file next to it.
+Format, bitrate and destination are picked once in Settings and serve every Save button. The Music folder
+(where songs go on the Umbrel) is chosen in Settings with a folder picker — grant a folder to the app in Umbrel's app
+settings first (it appears under `/umbrel/home` or `/umbrel/external` in the picker).
 The library syncs itself (full sync shortly after start, then every 6 hours) — there is no sync button.
 The **Saved** tab lists saved files with a delete button; the folder is rescanned every minute, so files other apps add or
 remove there show up on their own. The top bar's download icon shows save progress and opens the list of songs being
@@ -21,7 +24,7 @@ In a playlist's song list each song has a **✕** to remove it (the playlist on 
 can add it to any playlist you own or help edit. A playlist's view has **Rename** and **Delete** buttons (owned playlists rename; deleting removes the
 playlist from your Spotify account; followed ones are just unfollowed). The top bar has a play/pause button that mirrors the player and a queue
 button (with a count) that opens the queue: add songs from their details view, reorder, remove, clear, or play from any point.
-The queue lives on the device you're using.
+The queue lives on the device you're using; drag rows to reorder (or use ↑/↓).
 
 ## Playing music
 Press **Play** on a playlist or album, or tap a song. It streams from Spotify inside the app (Web Playback SDK):

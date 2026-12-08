@@ -71,6 +71,15 @@ http.createServer(async (req, res) => {
     }
     if (p === "/api/songs") return send(res, 200, { songs: lib.songs() });
     if (p === "/api/saved") return send(res, 200, { saved: lib.savedList() });
+    // Folder picker: only folders, only inside the roots the app can reach (its own data and anything granted in Umbrel).
+    if (p === "/api/fs") {
+      const ROOTS = ["/data", "/umbrel/home", "/umbrel/external", "/umbrel/network", "/music"].filter(r => fs.existsSync(r));
+      let dir = path.resolve(String(url.searchParams.get("dir") || ""));
+      if (!ROOTS.some(r => dir === r || dir.startsWith(r + path.sep))) dir = ROOTS[0] || "/data";
+      let dirs = [];
+      try { dirs = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith(".")).map(e => e.name).sort((a, b) => a.localeCompare(b)); } catch { /* not readable: show it empty */ }
+      return send(res, 200, { dir, dirs, roots: ROOTS, parent: path.dirname(dir) !== dir && ROOTS.some(r => path.dirname(dir) === r || path.dirname(dir).startsWith(r + path.sep)) ? path.dirname(dir) : "" });
+    }
     if (p === "/api/search") return send(res, 200, { songs: await lib.search(url.searchParams.get("q")) });
     // The zipped songs from a finished save job ("to this device"): the key belongs to that one job.
     if (p === "/api/save/zip") {
@@ -97,6 +106,7 @@ http.createServer(async (req, res) => {
       if (p === "/api/play") { await lib.play(await body(req)); return send(res, 200, { ok: true }); }
       if (p === "/api/save") { const b = await body(req); lib.startSave(String(b.kind || ""), String(b.id || ""), String(b.format || ""), +b.rate || 0, String(b.dest || "")); return send(res, 202, { ok: true }); }
       if (p === "/api/save/cancel") { lib.cancelSave(); return send(res, 200, { ok: true }); }
+      if (p === "/api/save-root") { lib.setSaveRoot(String((await body(req)).path || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/saved/delete") { lib.deleteSaved(String((await body(req)).path || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/playlist/add") { const b = await body(req); await lib.addToPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/playlist/remove") { const b = await body(req); await lib.removeFromPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
