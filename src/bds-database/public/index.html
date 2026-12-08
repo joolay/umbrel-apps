@@ -59,7 +59,7 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 .sbox{display:flex;gap:8px;margin:0 0 14px}.sbox input{flex:1;min-width:0}
 .list{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:8px}
 .pt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font:inherit;color:var(--text);padding:12px 14px;cursor:pointer}
-.pt b{display:block}.pt small{color:var(--muted)}.pt .sp{flex:1;min-width:0}
+.popx{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:7px;border-radius:50%;background:#d64545;color:#fff;font:800 12px/1 system-ui,-apple-system,sans-serif;font-style:normal;vertical-align:1px;cursor:help}.popx[hidden]{display:none}.pt b{display:block}.pt small{color:var(--muted)}.pt .sp{flex:1;min-width:0}
 .sec{font-weight:700;font-size:.8rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:18px 2px 8px}
 .ph{padding:14px;margin:0 0 12px}.ph h1{margin:0 0 2px;font-size:1.3rem}.ph p{margin:0;color:var(--muted);font-size:.9rem}
 #appv{font-size:.66em;font-weight:600;color:var(--muted,#6b7488);flex:none;margin-left:-4px;align-self:flex-end;padding-bottom:3px}#appv:empty{display:none}#emdlink{position:relative;display:inline-grid;place-items:center;text-decoration:none;color:inherit}#emdlink[hidden]{display:none}#emdlink::after{content:"";position:absolute;right:2px;top:2px;width:9px;height:9px;border-radius:50%;background:#9aa0a6;border:2px solid var(--solid,#fff);box-sizing:content-box;display:none}#emdlink.eo-up::after{display:block;background:#22b14c}#emdlink.eo-q::after{display:block;background:#f5a623}#emdlink.eo-down::after{display:block;background:#e5484d}.off-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-bottom:10px;border-radius:14px;background:var(--glass,rgba(255,255,255,.6));border:1px solid var(--line,rgba(0,0,0,.12))}.off-ev{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 4px;border-top:1px solid var(--line,rgba(0,0,0,.1))}.off-ev .t{min-width:48px;font-weight:700}.off-ev .w{flex:1;min-width:140px}.off-ev .btn{padding:6px 10px}#emdlink svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6}
@@ -258,7 +258,24 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   dlg.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && e.target.id === "nq") { e.preventDefault(); var b = dlg.querySelector('[data-act="nsearch"]'); if (b) b.click(); } });
 
   /* ---------- home: live eMD search + the patients with notes or images here ---------- */
-  function rowBtn(r) { return '<li><button type="button" class="pt card" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + '</b><small>' + esc([r.id && "ID " + r.id, r.dob && "DOB " + r.dob + " (" + r.age + "y)", gs(r.gender), r.plan].filter(Boolean).join(" · ")) + '</small></span>' + (r.local ? '<span class="chip">Has notes or images</span>' : "") + '</button></li>'; }
+  /* POPIA (owner, 08/12/2026): a red "!" after the name on patient tiles when eMD has no POPIA consent on file. The tiles carry a hidden mark, filled in
+     from /api/popia in batches of 40 as tiles appear; patients BDS cannot tell about stay unmarked and are asked again after 2 minutes */
+  var POP = {}, POPASK = {}, popT = 0;
+  function popMark(u) { u = String(u || "").toUpperCase(); return '<i class="popx" role="button" tabindex="0" data-act="popia" data-u="' + esc(u) + '" data-popia="' + esc(u) + '"' + (POP[u] === false ? "" : " hidden") + ' title="POPIA consent not on file in eMD: press to open the consent form" aria-label="POPIA consent not on file: open the consent form">!</i>'; }
+  /* pressing a POPIA "!" (tile or calendar cell) opens that patient on eMD's POPIA tab and presses eMD's "Create Now", the consent form to sign */
+  function popiaForm(u) { u = String(u || "").toUpperCase(); if (!/^[0-9A-F]{32}$/.test(u)) return; if (!lpOn()) { toast("The eMD patient screen is not available here.", true); return; } S.pendAct = { u: u, k: "popia", dr: "", t: Date.now() }; delete POP[u]; delete POPASK[u]; openPatient(u); }
+  window.BDS_POPIA = popiaForm;
+  function popScan() {
+    clearTimeout(popT); popT = setTimeout(function () {
+      if (!S.me) return; var need = [];
+      [].forEach.call(document.querySelectorAll("[data-popia]"), function (e) { var u = e.getAttribute("data-popia"); if (u in POP) e.hidden = POP[u] !== false; else if (!POPASK[u] && need.indexOf(u) < 0 && /^[0-9A-F]{32}$/.test(u)) need.push(u); });
+      need = need.slice(0, 40); if (!need.length) return; need.forEach(function (u) { POPASK[u] = 1; });
+      api("api/popia?u=" + need.join(",")).then(function (j) { need.forEach(function (u) { var v = j && j.s ? j.s[u] : null; if (v === true || v === false) POP[u] = v; else setTimeout(function () { delete POPASK[u]; }, 120000); }); popScan(); })
+        .catch(function () { need.forEach(function (u) { setTimeout(function () { delete POPASK[u]; }, 60000); }); });
+    }, 300);
+  }
+  try { new MutationObserver(popScan).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
+  function rowBtn(r) { return '<li><button type="button" class="pt card" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + popMark(r.unid) + '</b><small>' + esc([r.id && "ID " + r.id, r.dob && "DOB " + r.dob + " (" + r.age + "y)", gs(r.gender), r.plan].filter(Boolean).join(" · ")) + '</small></span>' + (r.local ? '<span class="chip">Has notes or images</span>' : "") + '</button></li>'; }
   function mainTabs() { return ""; }
   /* dock: drag the icons to put them in your own order (kept on your account) */
   function applyDock() { var vd = $("#vdock"), want = ((S.me && S.me.prefs && S.me.prefs.dock) || "home,queue,calendar").split(","); want.forEach(function (k) { var b = vd.querySelector('[data-v="' + k + '"]'); if (b) vd.appendChild(b); }); }
@@ -445,7 +462,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
       var by = {}, order = []; rows.forEach(function (r) { var k = r.doctor || "Doctor"; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(r); });
       if (!rows.length) h += '<p class="empty">' + (S.qShowDis ? "Nothing marked missed." : "Nothing left in the queue.") + "</p>";
       order.forEach(function (k) { h += "<h3 style=\"margin:14px 0 6px\">" + esc(k) + ' <small class="hint">' + by[k].length + "</small></h3><ul class=\"list\">" + by[k].sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).map(function (r) { var key = qKey(r);
-        return '<li class="qt card"><button type="button" class="qopen" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + "</b><small>" + esc([dayLabel(r.date) + " " + r.time, r.plan, r.member && "No " + r.member].filter(Boolean).join(" · ")) + "</small></span>" + (r.role && !/main/i.test(r.role) ? '<span class="chip">' + esc(r.role) + "</span>" : "") + (r.status ? '<span class="chip">' + esc(r.status) + "</span>" : "") + '</button><span class="qact">' + ["Visit", "Claim", "Payment"].map(function (w) { return '<button type="button" class="btn" data-act="qsoon" data-w="' + w + '" data-k="' + key + '" title="Coming soon">' + w + "</button>"; }).join("") + "</span></li>"; }).join("") + "</ul>"; });
+        return '<li class="qt card"><button type="button" class="qopen" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + popMark(r.unid) + "</b><small>" + esc([dayLabel(r.date) + " " + r.time, r.plan, r.member && "No " + r.member].filter(Boolean).join(" · ")) + "</small></span>" + (r.role && !/main/i.test(r.role) ? '<span class="chip">' + esc(r.role) + "</span>" : "") + (r.status ? '<span class="chip">' + esc(r.status) + "</span>" : "") + '</button><span class="qact">' + ["Visit", "Claim", "Payment"].map(function (w) { return '<button type="button" class="btn" data-act="qsoon" data-w="' + w + '" data-k="' + key + '" title="Coming soon">' + w + "</button>"; }).join("") + "</span></li>"; }).join("") + "</ul>"; });
       h += '<p class="hint">Updated ' + new Date(q.at).toTimeString().slice(0, 5) + ". The same list as eMD's Visit Queue." + (hidM ? " " + hidM + " not kept hidden." : "") + " The buttons on each card are coming soon.</p>"; }
     $("#main").innerHTML = h;
   }
@@ -459,6 +476,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (!shown) { window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; window.BDS_SHOW = calShowList(); m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; applyTDock(); document.getElementById("ecal").addEventListener("load", function () { pushBk(); var tk = 0, mob = window.matchMedia("(max-width:700px),(max-height:520px)").matches, dd = !!S.calStarted, iv = setInterval(function () { var f = document.getElementById("ecal"), m = ""; try { m = f.contentWindow.BDSCal.mode(); } catch (e) {} if (m && !dd) { dd = true; S.calStarted = true; var want = mob ? "day" : "week"; if (m !== want) { try { if (f.contentWindow.BDSCal.view(want)) m = want; } catch (e) {} } }   /* first time the calendar opens: week on desktop and tablet, day on a phone */ if (m && m !== S.cal.mode) { S.cal.mode = m; applySDock(); } if (++tk > 20 || !f) clearInterval(iv); }, 500); }); } }
   window.addEventListener("message", function (e) {   // the launchpad page tells BDS which tabs and buttons it has, or that it could not open
     var lf = lpFrame(), m = e.data; if (!lf || e.source !== lf.contentWindow || e.origin !== location.origin || !m || m.bdslp !== true) return;
+    if (m.type === "saved") { toast(m.ok ? "Saved in eMD" + (m.text && !/^(success|saved|ok)\.?$/i.test(m.text) ? ": " + m.text : ".") : "eMD did not save: " + (m.text || "it gave no reason."), !m.ok); return; }      /* eMD's own green banner is hidden in BDS */
     if (m.type === "info") { S.lp = { info: m.info }; applySDock(); runAct(); } else if (m.type === "error") { S.lpFail = true; toast(String(m.message || "eMD's launchpad did not open.") + " Showing the BDS patient screen instead.", true); if (S.view === "patient") { S.tab = S.pt && S.pt.notes === null ? "imaging" : "notes"; render(); } }
   });
   window.addEventListener("message", function (e) {   // the calendar talks to its parent page by messages: answer its handshake and pass its changes on to eMD
@@ -667,6 +685,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   }
   function hideLp() { var w = document.getElementById("lpwrap"); if (w) w.hidden = true; document.body.classList.remove("lp-on"); }
   var LPICON = [[/^general/i, "person"], [/clinical notes/i, "notes"], [/contact/i, "address"], [/prescr/i, "rx"], [/corresp/i, "mail"], [/associated/i, "people"], [/visit/i, "visits"], [/popia/i, "shield"]];
+  var LPSKIP = /^(pathology|growth chart)$/i;      /* eMD tabs left out of the patient dock (owner, 08/12/2026); they still exist in eMD itself */
   function lpIcon(l) { for (var i = 0; i < LPICON.length; i++) if (LPICON[i][0].test(l)) return LPICON[i][1]; return "list"; }
   function openPatient(u) {
     api("api/patients", "POST", { unid: u }).then(function () { return api("api/patients/" + u); }).then(function (j) { S.pt = j; pushHist("patient"); S.view = "patient"; if (lpOn()) S.tab = "lp"; else if (S.tab === "lp") S.tab = j.notes === null ? "imaging" : "notes"; if (S.tab === "aid") S.tab = j.notes === null ? "imaging" : "notes"; if (S.tab === "chart" && !j.chart || S.tab === "notes" && j.notes === null) S.tab = j.notes === null ? "imaging" : "notes"; render(); window.scrollTo(0, 0); setTimeout(runAct, 600); }).catch(fail);
@@ -1120,7 +1139,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (S.view === "home" || S.view === "newpt") return createOn() ? ["new", "auto", "self"].map(function (m) { return { act: "newgo", key: "m", v: m, label: NEWL[m], ic: "newpt_" + m, on: S.view === "newpt" && S.newMode === m }; }) : [];
     if (S.view === "calendar") { var em = calEmbed(); if (em !== true) return []; var vi = [["cmode", "m", "day", "Day"], ["cmode", "m", "week", "Week"], ["cmode", "m", "month", "Month"]].map(function (x) { return { act: x[0], key: x[1], v: x[2], label: x[3], on: S.cal.mode === x[2] }; }); return em === true ? [{ act: "cnav", key: "n", v: "prev", label: "Previous" }].concat(vi, [{ act: "cnav", key: "n", v: "next", label: "Next" }]) : vi; }
     if (S.view === "patient" && j && S.tab === "lp" || S.view === "patient" && j && lpOn() && S.tab !== "lp") {
-      var li = [], ti = S.lp && S.lp.info; ((ti && ti.tabs) || []).forEach(function (t) { if (/tooth chart/i.test(t.label)) { if (j.chart) li.push({ act: "tab", key: "t", v: "chart", label: "Odontogram", on: S.tab === "chart", ic: "chart" }); } else li.push({ act: "lptab", key: "i", v: t.i, label: t.label, on: S.tab === "lp" && t.on, ic: lpIcon(t.label) }); });
+      var li = [], ti = S.lp && S.lp.info; ((ti && ti.tabs) || []).forEach(function (t) { if (LPSKIP.test(t.label)) return; if (/tooth chart/i.test(t.label)) { if (j.chart) li.push({ act: "tab", key: "t", v: "chart", label: "Odontogram", on: S.tab === "chart", ic: "chart" }); } else li.push({ act: "lptab", key: "i", v: t.i, label: t.label, on: S.tab === "lp" && t.on, ic: lpIcon(t.label) }); });
       if (j.notes !== null) li.push({ act: "tab", key: "t", v: "notes", label: "Clinical notes (BDS)", on: S.tab === "notes", ic: "notes" }); if (waOn()) li.push({ act: "tab", key: "t", v: "wa", label: "WhatsApp", on: S.tab === "wa" }); li.push({ act: "tab", key: "t", v: "imaging", label: "Imaging", on: S.tab === "imaging" }); return li;
     }
     if (S.view === "patient" && j) { var l = []; if (j.notes !== null) l.push(["notes", "Clinical notes"]); if (j.chart) l.push(["chart", "Odontogram"]); if (waOn()) l.push(["wa", "WhatsApp"]); l.push(["imaging", "Imaging"]); return l.map(function (x) { return { act: "tab", key: "t", v: x[0], label: x[1], on: S.tab === x[0] }; }); }
@@ -1312,6 +1331,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (a === "cdone") return api("api/patients/" + S.pt.patient.unid + "/chart/" + id, "PUT", { status: "done" }).then(function () { toast("Marked done."); return refreshPatient(); }).catch(fail);
     if (a === "cdel") { if (confirm("Delete this entry? An admin can restore it from the bin.")) api("api/patients/" + S.pt.patient.unid + "/chart/" + id, "DELETE").then(function () { dlg.close(); toast("Moved to the bin."); return refreshPatient(); }).catch(fail); return; }
     if (a === "histclear") return api("api/recent/clear", "POST").then(function () { S.hist = []; renderHome(); }).catch(fail);
+    if (a === "popia") { if (e && e.stopPropagation) e.stopPropagation(); return popiaForm(t.dataset.u); }
     if (a === "open") return openPatient(t.dataset.u);
     if (a === "psel") { var rr = recentMerged().filter(function (x) { return x.unid === t.dataset.u; })[0] || {}; S.sel = { unid: t.dataset.u, dr: rr.dr || topDr(), ben: rr.ben, plan: rr.plan }; markSel(); return applySDock(); }
     if (a === "plaunch") { if (S.sel) openPatient(S.sel.unid); return; }

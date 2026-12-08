@@ -75,8 +75,29 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
   const slot = () => new Promise(ok => { if (passN < 6) { passN++; ok(); } else passQ.push(ok); });
   const free = () => { const n = passQ.shift(); if (n) n(); else passN--; };
   async function pass(a) { await slot(); try { return await pass1(a); } finally { free(); } }
+  /* POPIA (owner, 08/12/2026): eMD loads a patient's POPIA tab with its data agent and a lookup name of its own. When the tab is opened inside BDS that request
+     passes through here, so the lookup name is noted (<data>/emd-sections.json) and reused to check other patients: done = eMD lists a dated consent document. */
+  const SECT = path.join(dataDir, "emd-sections.json");
+  const sections = () => { try { return JSON.parse(fs.readFileSync(SECT, "utf8")) || {}; } catch { return {}; } };
+  function learn(p) {
+    try {
+      if (!/\(LoadData\)\?OpenAgent/i.test(p)) return; const q = new URLSearchParams(p.split("?")[1] || ""), wf = q.get("WF_Params") || "", lt = q.get("lookuptype") || "";
+      const m = /sectionLoad=(PatBodyPOPIA)\b/.exec(wf); if (!m || !/^[\w+\/=%\-.]{1,160}$/.test(lt)) return;
+      const cur = sections(); if (cur[m[1]] === lt) return; cur[m[1]] = lt; fs.writeFileSync(SECT, JSON.stringify(cur), { mode: 0o600 }); popCache.clear();
+    } catch { /* only a convenience */ }
+  }
+  const popCache = new Map();
+  const popiaKnown = () => !!sections().PatBodyPOPIA;
+  function popiaDone(t) { const x = String(t || "").replace(/<[^>]*>/g, " "); return /\.pdf\b|attach_file/i.test(x) && /\b(19|20)\d\d[-\/]\d\d[-\/]\d\d\b/.test(x); }
+  async function popia(unid) {      // true = consent on file, false = none, null = cannot tell (lookup not learnt yet, or eMD did not answer)
+    unid = String(unid || "").toUpperCase(); if (!/^[0-9A-F]{32}$/.test(unid)) return null;
+    const hit = popCache.get(unid); if (hit && Date.now() - hit.t < (hit.v ? 12 * 3600e3 : 10 * 60e3)) return hit.v;
+    const lt = sections().PatBodyPOPIA; if (!lt) return null;
+    try { const v = popiaDone(await agent("CRUD=read $$ sectionLoad=PatBodyPOPIA $$ WindowWidth=1400 $$", lt, unid, 30000)); popCache.set(unid, { t: Date.now(), v }); if (popCache.size > 3000) popCache.clear(); return v; }
+    catch { return null; }
+  }
   async function pass1({ path: p, method, headers, body }) {
-    const c = load(); if (!c.username || !c.password) throw fail(409, "eMD is not connected yet. An admin can add the login in Settings.");
+    learn(p); const c = load(); if (!c.username || !c.password) throw fail(409, "eMD is not connected yet. An admin can add the login in Settings.");
     if (!/^\/emd\/[\w\-.\/()$%~+,:@ ]*$/.test(p.split("?")[0]) || /\.\.|%2e/i.test(p.split("?")[0])) throw fail(400, "Not allowed.");
     if (!loggedAt || Date.now() - loggedAt > 25 * 60e3) await run(async () => { if (!loggedAt || Date.now() - loggedAt > 25 * 60e3) await login(); });
     const base = baseOf(c);
@@ -314,5 +335,5 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     if (!/^[0-9A-Fa-f]{32}$/.test(String(patUnid)) || !/^[0-9A-Fa-f]{32}$/.test(String(drUnid))) throw fail(400, "Missing patient or doctor reference.");
     return agent("patRefUNID=" + patUnid + " $$ drRefUNID=" + drUnid + " $$ userLN=" + String(userName || "").replace(/[$\r\n]/g, " ") + " $$ userAction=" + (action || "appointmentNotKept") + " $$ ", "calendarActions", "", 30000);
   }
-  return { pass, base: () => baseOf(load()), calendarAction, top, parseTop, publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
+  return { pass, popia, popiaKnown, popiaDone, base: () => baseOf(load()), calendarAction, top, parseTop, publicSettings, setSettings, clearSettings, search, test, parse, createPatient, schemes, autoSchemes, autoLookup, autoCreate, queue, parseQueue, parseMembers, webUrl, aid, parseAid, visit, parseVisit };
 };

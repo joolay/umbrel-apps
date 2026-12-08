@@ -22,6 +22,26 @@
     return out;
   }
   var TOOLDEF = [["edit", "Edit", "#addDependantAction button.btn", /^edit$/i], ["update", "Update patient", "#UpdateInclusivePatAction", null], ["claim", "New claim", "#addDependantAction button", /^claim$/i], ["dependant", "New dependant", "#newDependantBtn", null], ["benefits", "Patient benefits", "#addDependantAction button", /patient benefits$/i], ["tools", "Tools", "#addDependantAction button", /tools$/i], ["selfreg", "Self registration", "#patientSelfRegistrationBtn", null], ["credit", "Add credit", "#PatBodyPatient button, #PatBodyPatient a.btn, #PatBodyPatient a[onclick], #PatBodyPatient input[type=button]", /^add credit$/i]];
+  /* is one of eMD's buttons showing in eMD's own terms? Its bar sits in the header BDS hides (and off-screen), so only eMD's own display:none counts:
+     eMD swaps Edit for "Update Patient" while editing, and the dock follows (owner, 08/12/2026: Update was never offered, so edits could not be saved) */
+  function shown(e) { for (var x = e; x && x !== doc.body; x = x.parentElement) { if (x.classList && (x.classList.contains("bds-hide") || x.id === "addDependantAction")) continue; if (window.getComputedStyle(x).display === "none") return false; } return true; }
+  /* eMD answers a save with JSON carrying successMsg (its green banner) or error; BDS hides that banner, so the answer is passed to BDS to show as a message */
+  (function () {
+    try {
+      var X = window.XMLHttpRequest && window.XMLHttpRequest.prototype; if (!X || X.__bds) return; X.__bds = true; var open = X.open, send = X.send;
+      X.open = function (m, u) { this.__bdsm = String(m || "GET").toUpperCase(); this.__bdsu = String(u || ""); return open.apply(this, arguments); };
+      X.send = function () {
+        var x = this; try { x.addEventListener("load", function () {
+          var u = ""; try { u = decodeURIComponent(x.__bdsu.replace(/\+/g, " ")); } catch (e) { u = x.__bdsu; }
+          if (x.__bdsm === "GET" && !/crud=(create|update|delete)|lookuptype=[^&]*(save|update|delete|create|insert|remove|upload|submit)/i.test(u)) return;
+          var j = null; try { j = JSON.parse(x.responseText); } catch (e) { return; } if (!j || typeof j !== "object") return;
+          var ok = typeof j.successMsg === "string" && j.successMsg.trim(), er = typeof j.error === "string" && j.error.trim() || j.error === true;
+          if (ok || er) post({ type: "saved", ok: !!ok && !er, text: String(ok || (er === true ? "" : er) || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) });
+        }); } catch (e) { /* not watched */ }
+        return send.apply(this, arguments);
+      };
+    } catch (e) { /* old browser */ }
+  })();
   function tool(k) {
     for (var i = 0; i < TOOLDEF.length; i++) if (TOOLDEF[i][0] === k) {
       var d = TOOLDEF[i], l = $$(d[2]); if (d[3]) l = l.filter(function (b) { return d[3].test(txt(b).replace(/^[a-z_]+\s+(?=[A-Z])/, "")); });
@@ -32,7 +52,7 @@
   function info() {
     var hd = $$("#InclusivePatient .card-title, #InclusivePatient h4, #InclusivePatient h3").map(txt).filter(function (t) { return /Launchpad/i.test(t); })[0] || "";
     var cell = ""; $$("#PatBodyPatient .stats").forEach(function (w) { if (cell) return; var l = w.querySelector("label"), i = w.querySelector("input"); if (l && i && /^(cell|cellphone|cell phone|mobile)( ?(number|no\.?|#))?\s*\*?$/i.test(txt(l))) cell = String(i.value || "").trim(); });   /* the saved cell number, for WhatsApp */
-    return { unid: UNID, cell: cell, title: hd, tabs: tabs().map(function (t, i) { return { i: i, label: t.label, on: t.on }; }), tools: TOOLDEF.map(function (d) { var e = tool(d[0]); return e && (d[0] !== "update" && d[0] !== "dependant" || e.offsetParent) ? { k: d[0], label: d[1], w: !!WRITE[d[0]] } : null; }).filter(Boolean) };
+    return { unid: UNID, cell: cell, title: hd, tabs: tabs().map(function (t, i) { return { i: i, label: t.label, on: t.on }; }), tools: TOOLDEF.map(function (d) { var e = tool(d[0]); return e && shown(e) ? { k: d[0], label: d[1], w: !!WRITE[d[0]] } : null; }).filter(Boolean) };
   }
   var last = "", t0 = 0;
   function push() { var i = info(), s = JSON.stringify(i); if (s !== last) { last = s; post({ type: "info", info: i }); } }
@@ -96,6 +116,12 @@
     /* the same icon buttons eMD's Patients tab shows on every patient row: the page's own functions, called with the patient (dr = eMD's doctor reference, taken from eMD's list) */
     act: function (k, dr) {
       var fns = { claim: ["loadVisitinfo", [UNID, "patientsIndex", "", "3"]], queue: ["patientQueueGetDr", [UNID, dr || ""]], pay: ["PayWizzard", [UNID, "initialize", "patient"]], rec: ["QuickVoiceToText", [UNID]], ben: ["PatBenefitAll", [UNID]] }, f = fns[k];
+      if (k === "popia") {      /* the red POPIA "!" in BDS (owner, 08/12/2026): open the POPIA tab and press eMD's own "Create Now", which opens the consent form to sign */
+        var pt = tabs().filter(function (t) { return /popia/i.test(t.label); })[0]; if (!pt || !UNID) return false; pt.el.click(); soon();
+        var tries = 0, go = function () { var b = $$("#PatBodyPOPIA button, #PatBodyPOPIA a.btn").filter(function (x) { return /create\s*now/i.test(x.textContent) && x.offsetParent !== null; })[0];
+          if (b) { b.click(); soon(); } else if (++tries < 40) setTimeout(go, 250); };
+        setTimeout(go, 300); return true;
+      }
       if (!f || !UNID || typeof window[f[0]] !== "function" || (k === "queue" && !dr)) return false;
       try { window[f[0]].apply(window, f[1]); soon(); return true; } catch (e) { return false; }
     },

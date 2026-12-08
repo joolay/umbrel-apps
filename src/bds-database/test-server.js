@@ -88,6 +88,19 @@ const fake = http.createServer((req, res) => {
       await assert.rejects(c2.counts("2026-01-01", "2026-12-31"), /two months/);
     }
   });
+  await ok("POPIA: done only with a dated consent document; /api/popia answers 'cannot tell' until eMD's lookup is learnt; lookup learnt from a launchpad request", async () => {
+    const e = require("./emd")({ dataDir: process.env.DATA_DIR });
+    assert.strictEqual(e.popiaDone('<p>Protection of Personal Information Act</p><p>2026-06-18</p><a>privacy_of_medical_information_consent_20260618_092309.pdf <i>attach_file</i></a><button>Create Now</button>'), true);
+    assert.strictEqual(e.popiaDone('<p>Protection of Personal Information Act</p><button><i>gavel</i> Create Now</button>'), false);
+    assert.strictEqual(e.popiaDone('<p>2026-06-18</p>'), false, "a date alone is not consent");
+    const r = await call("GET", "/api/popia?u=ABCDEF0123456789ABCDEF0123456789,bad", null, T.rec); assert.strictEqual(r.s, 200); assert.deepStrictEqual(r.j.s, { ABCDEF0123456789ABCDEF0123456789: null });
+    assert.strictEqual((await call("GET", "/api/popia?u=ABCDEF0123456789ABCDEF0123456789")).s, 401);
+    const fk = async (u) => ({ ok: true, status: 200, headers: { get: () => "text/html", getSetCookie: () => [] }, arrayBuffer: async () => new ArrayBuffer(0), text: async () => "" });
+    const e2 = require("./emd")({ dataDir: process.env.DATA_DIR, fetchImpl: fk }); assert.strictEqual(e2.popiaKnown(), false);
+    try { await e2.pass({ path: "/emd/dr76/emdd7680a.nsf/(LoadData)?OpenAgent&WF_Params=" + encodeURIComponent("CRUD=read $$ sectionLoad=PatBodyPOPIA $$ WindowWidth=1396 $$") + "&lookuptype=QWJjRGVm%3D&lookupkey=ABCDEF0123456789ABCDEF0123456789&x", method: "GET" }); } catch { /* the fake eMD may refuse; the lookup is noted first */ }
+    assert.strictEqual(e2.popiaKnown(), true, "learnt from the launchpad's own request");
+    fs.unlinkSync(path.join(process.env.DATA_DIR, "emd-sections.json"));
+  });
   await ok("access: Doctor role exists, defaults to everything but admin-only, saves its own ticks", async () => {
     assert.ok(require("./accounts").ROLES.includes("doctor"));
     const g = await call("GET", "/api/access", null, T.admin); assert.ok(Array.isArray(g.j.roles.doctor) && g.j.roles.doctor.length >= g.j.roles.assistant.length && !g.j.roles.doctor.includes("bin"));
