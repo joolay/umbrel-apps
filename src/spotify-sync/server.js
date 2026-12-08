@@ -75,7 +75,8 @@ http.createServer(async (req, res) => {
     // The zipped songs from a finished save job ("to this device"): the key belongs to that one job.
     if (p === "/api/save/zip") {
       const f = lib.savedZip(String(url.searchParams.get("key") || ""));
-      res.writeHead(200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="saved-songs.zip"' });
+      const one = f.endsWith(".zip") ? "" : path.basename(f).replace(/[^\x20-\x7e]/g, "_");
+      res.writeHead(200, { "content-type": one ? ({ ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "audio/opus", ".flac": "audio/flac", ".wav": "audio/wav" }[path.extname(f)] || "application/octet-stream") : "application/zip", "content-disposition": "attachment; filename=\"" + (one || "saved-songs.zip") + "\"" });
       return fs.createReadStream(f).pipe(res);
     }
     // Downloads: a song's details as a text file, or its saved cover picture. Never audio.
@@ -95,9 +96,12 @@ http.createServer(async (req, res) => {
     if (req.method === "POST") {
       if (p === "/api/play") { await lib.play(await body(req)); return send(res, 200, { ok: true }); }
       if (p === "/api/save") { const b = await body(req); lib.startSave(String(b.kind || ""), String(b.id || ""), String(b.format || ""), +b.rate || 0, String(b.dest || "")); return send(res, 202, { ok: true }); }
+      if (p === "/api/save/cancel") { lib.cancelSave(); return send(res, 200, { ok: true }); }
       if (p === "/api/saved/delete") { lib.deleteSaved(String((await body(req)).path || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/playlist/add") { const b = await body(req); await lib.addToPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/playlist/remove") { const b = await body(req); await lib.removeFromPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
+      if (p === "/api/playlist/delete") { const b = await body(req); await lib.deletePlaylist(String(b.playlist || "")); return send(res, 200, { ok: true }); }
+      if (p === "/api/playlist/edit") { const b = await body(req); await lib.editPlaylist(String(b.playlist || ""), String(b.name || ""), String(b.description || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/client") { lib.setClientId((await body(req)).clientId); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/connect") return send(res, 200, { url: lib.authUrl(redirectUri(req)) });
       if (p === "/api/spotify/disconnect") { lib.disconnect(); return send(res, 200, { ok: true }); }
@@ -110,6 +114,9 @@ http.createServer(async (req, res) => {
         const b = await body(req), next = { ...(prefs["spotify-sync"] || {}) };
         if (["light", "dark", ""].includes(b.theme)) next.theme = b.theme;
         if (["playlists", "albums", "songs", "saved"].includes(b.tab)) next.tab = b.tab;
+        if (["mp3", "m4a"].includes(b.saveFormat)) next.saveFormat = b.saveFormat;
+        if ([128, 192, 256, 320].includes(+b.saveRate)) next.saveRate = +b.saveRate;
+        if (["umbrel", "device"].includes(b.saveDest)) next.saveDest = b.saveDest;
         await pb.setAppPref(user.id, next); return send(res, 200, { ok: true });
       }
     }
@@ -120,3 +127,6 @@ http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status >= 400 && e.status < 600 ? e.status : 500, { message: e.status ? e.message : "Something went wrong." });
   }
 }).listen(PORT, () => console.log("Spotify Sync on " + PORT + ", library in " + LIBRARY_DIR));
+// The library keeps itself fresh: a full sync shortly after start and every 6 hours after that (no button needed).
+const autoSync = () => { try { if (lib.state().connected) lib.start("all").catch(() => {}); } catch (e) { /* a sync is already running */ } };
+setTimeout(autoSync, 30000).unref(); setInterval(autoSync, 6 * 3600000).unref();

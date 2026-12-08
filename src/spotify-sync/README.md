@@ -3,15 +3,23 @@
 Keeps a copy of your Spotify **playlists, saved albums, track details and artwork** on your Umbrel.
 
 ## Songs and saving
-Playing streams from Spotify inside the app. **Save** makes a copy of a song, a playlist or an album as regular music files
-(mp3, m4a, opus, flac or wav, with a choice of bitrate) — into the app's `Saved/` folder on the Umbrel, or straight to the
-device you are using (a zip, offered when the save finishes). Songs already saved are skipped, so a save can be resumed.
-The **Saved** tab lists those files with a delete button; the folder is rescanned every minute, so files other apps add or
-remove there show up on their own.
+Playing streams from Spotify inside the app. **Save** makes a copy of a song, a playlist or an album as music files
+(mp3 or m4a, with a choice of bitrate) — into the app's `Saved/` folder on the Umbrel, or straight to the device you
+are using (a single song arrives as its own file; bigger saves as a zip). Songs already saved are skipped, so a save
+resumes. Format, bitrate and destination are picked once in Settings and serve every Save button.
+The library syncs itself (full sync shortly after start, then every 6 hours) — there is no sync button.
+The **Saved** tab lists saved files with a delete button; the folder is rescanned every minute, so files other apps add or
+remove there show up on their own. The top bar's download icon shows save progress and opens the list of songs being
+saved, each with its own progress and a Cancel button.
+
+## The player
+The bottom player has previous/next, 15-second back and forward, a time display, and a download arrow that saves the
+song now playing straight to the device.
 
 ## Playlists and the queue
 In a playlist's song list each song has a **✕** to remove it (the playlist on Spotify changes too), and a song's details view
-can add it to any playlist you own or help edit. The top bar has a play/pause button that mirrors the player and a queue
+can add it to any playlist you own or help edit. A playlist's view has **Rename** and **Delete** buttons (owned playlists rename; deleting removes the
+playlist from your Spotify account; followed ones are just unfollowed). The top bar has a play/pause button that mirrors the player and a queue
 button (with a count) that opens the queue: add songs from their details view, reorder, remove, clear, or play from any point.
 The queue lives on the device you're using.
 

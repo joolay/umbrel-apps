@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-spotify-sync
 category: media
 name: Spotify Sync
-version: "1.3.0"
+version: "1.4.0"
 tagline: Your playlists, albums and artwork, saved on your Umbrel
 description: >-
   Spotify Sync keeps a copy of your Spotify playlists, saved albums, song details and cover art on your Umbrel.
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Saved-songs view with deletes: the Saved folder is rescanned every minute, so changes by other apps appear too. Add and remove songs in your Spotify playlists. A play queue with top-bar play/pause and queue buttons; queue is editable and plays on."
+releaseNotes: "Rename and delete playlists. Save buttons on playlists, albums and songs (mp3 or m4a, format and destination picked in Settings). The library syncs itself. Player: 15-second seeks, time display and a save-current-song button. Top bar: downloads list with per-song progress and cancel. Queue on playlists and albums."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-spotify-sync/icon.svg
