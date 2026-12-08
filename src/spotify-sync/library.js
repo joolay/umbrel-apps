@@ -284,6 +284,24 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
     const j = await r.json().catch(() => ({}));
     throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Disconnect and connect Spotify again (Settings) to allow editing your playlists." : "Spotify: " + ((j.error && j.error.message) || r.status));
   }
+  // Removing a playlist (unfollow: for one you own, Spotify deletes it) and renaming it, both on Spotify itself, then here.
+  async function deletePlaylist(playlist) {
+    if (!validId(playlist)) throw fail(400, "Pick a playlist first.");
+    const row = db.prepare("SELECT name FROM playlists WHERE id=?").get(playlist);
+    const r = await fetchImpl(API + "/playlists/" + playlist + "/followers", { method: "DELETE", headers: { authorization: "Bearer " + await freshToken() }, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Reconnect Spotify in Settings to allow editing." : "Spotify: " + ((j.error && j.error.message) || r.status)); }
+    db.prepare("DELETE FROM playlists WHERE id=?").run(playlist);
+    db.prepare("DELETE FROM playlist_tracks WHERE playlist_id=?").run(playlist);
+    if (row) fs.rmSync(path.join(libraryDir, "Playlists", `${safeName(row.name)} (${playlist}).json`), { force: true });
+  }
+  async function editPlaylist(playlist, name, description) {
+    if (!validId(playlist)) throw fail(400, "Pick a playlist first.");
+    name = String(name || "").trim().slice(0, 100); description = String(description || "").slice(0, 300);
+    if (!name) throw fail(400, "A playlist needs a name.");
+    const r = await fetchImpl(API + "/playlists/" + playlist, { method: "PUT", headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify({ name, description }), signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Only playlists you own can be renamed." : "Spotify: " + ((j.error && j.error.message) || r.status)); }
+    db.prepare("UPDATE playlists SET name=?, description=? WHERE id=?").run(name, description, playlist);
+  }
   async function addToPlaylist(playlist, track) {
     if (!validId(playlist) || !validId(track)) throw fail(400, "Pick a playlist and a song first.");
     await changePlaylist("POST", playlist, { uris: ["spotify:track:" + track] });
@@ -313,5 +331,5 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, savedZip, scanSaved, savedList, deleteSaved, addToPlaylist, removeFromPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, savedZip, scanSaved, savedList, deleteSaved, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
 };

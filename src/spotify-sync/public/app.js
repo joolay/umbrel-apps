@@ -234,7 +234,7 @@
   function drawList() {
     var p = view.p;
     var at = view.tracks.length ? remember(view.tracks) : [];
-    dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><button class="btn small" data-close>Close</button></div>' +
+    dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><div class="ss-two">' + (view.type === "playlist" ? (p.readable ? '<button class="btn small" data-plrename>Rename</button>' : "") + '<button class="btn small danger" data-pldelete>Delete</button>' : "") + '<button class="btn small" data-close>Close</button></div></div>' +
       (view.tracks.length ? savePicks(view.type, view.id) : "") +
       (view.tracks.length ? view.tracks.map(function (t, i) {
         return '<div class="ss-track" role="button" tabindex="0" data-song="' + at[i] + '"><img alt="" loading="lazy" src="' + esc(t.art) + '"><div>' + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + clock(t.duration_ms) + "</small>" +
@@ -245,7 +245,7 @@
   function savePref(b) { api("POST", "api/prefs", b).catch(function () {}); }
   document.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button]")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout],[data-save],[data-queue],[data-pladd],[data-plremove],[data-savedel],[data-resaved],[data-qplay],[data-qup],[data-qdown],[data-qdel],[data-qclear]");
+    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout],[data-save],[data-queue],[data-pladd],[data-plremove],[data-savedel],[data-plrename],[data-pldelete],[data-resaved],[data-qplay],[data-qup],[data-qdown],[data-qdel],[data-qclear]");
     if (!t) return;
     var d = t.dataset;
     if (d.play) play(d.play, d.id, d.track);
@@ -253,6 +253,8 @@
     else if (d.save) startSave(d.save, d.id);
     else if (d.queue) addToQueue(shown[+d.queue]);
     else if (d.pladd) { var sel = document.getElementById("pladd"); api("POST", "api/playlist/add", { playlist: sel ? sel.value : "", track: d.pladd }).then(function () { toast("Added to playlist"); if (view) showList(view.type, view.id); load(); }).catch(oops); }
+    else if (t.hasAttribute("data-plrename")) { var nn = prompt("New name for the playlist (changes on Spotify too):", view.p.name); if (nn) api("POST", "api/playlist/edit", { playlist: view.id, name: nn, description: view.p.description || "" }).then(function () { view.p.name = nn; drawList(); load(); toast("Renamed"); }).catch(oops); }
+    else if (t.hasAttribute("data-pldelete")) { if (confirm("Delete this playlist? It is removed from your Spotify account too.")) api("POST", "api/playlist/delete", { playlist: view.id }).then(function () { closePanes(); load(); toast("Deleted"); }).catch(oops); }
     else if (d.plremove) { if (confirm("Remove this song from the playlist? This changes the playlist on Spotify too.")) api("POST", "api/playlist/remove", { playlist: d.pl, track: d.plremove }).then(function () { toast("Removed"); showList(view.type, view.id); load(); }).catch(oops); }
     else if (d.savedel) { if (confirm("Delete this saved file from the Umbrel?")) api("POST", "api/saved/delete", { path: d.savedel }).then(function () { savedKey = ""; loadSaved(); toast("Deleted"); }).catch(oops); }
     else if (t.hasAttribute("data-resaved")) { savedKey = ""; loadSaved(); }

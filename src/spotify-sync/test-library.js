@@ -14,12 +14,15 @@ const fake = async (url, o) => {
   if (url.includes("/me/albums")) return json({ items: [{ album: { id: "al1", name: "../..", artists: [{ name: ".." }], total_tracks: 2, images: img, tracks: { items: [{ id: "t2", name: "Deep cut", artists: [{ name: "B" }] }] } } }] });
   if (url.includes("/playlists/p1/items")) return json({ items: [{ item: { id: "t1", name: "Song", artists: [{ name: "AC/DC" }], album: { id: "al2", name: "LP", images: img }, duration_ms: 1000 } }, { item: null }] });
   if (url.endsWith("/playlists/p1/tracks")) { edits.push([o.method, JSON.parse(o.body)]); return json({ snapshot_id: "s" }); }
+  if (url.endsWith("/playlists/p1/followers")) { edits.push([o.method, "unfollow"]); return json({}); }
+  if (url.endsWith("/playlists/p1") && o && o.method === "PUT") { edits.push(["PUT", JSON.parse(o.body)]); return json({}); }
   throw new Error("unexpected " + url);
 };
 (async () => {
   // The save test writes the "music" itself: no network, no ffmpeg, but the same paths and job rules.
   const saved = [], zipped = [];
   const fakeSave = async (t, format, rate, outFile) => { saved.push([t.id, format, rate, outFile]); fs.writeFileSync(outFile + "." + format, "audio"); };
+  const db2 = new (require("node:sqlite").DatabaseSync)(path.join(dir, "spotify-sync.db"));   // a second connection, to peek at the rows
   const lib = require("./library")({ dataDir: dir, libraryDir: path.join(dir, "lib"), fetchImpl: fake, saveAudio: fakeSave, zipFiles: async (files, zip) => { zipped.push(files); fs.writeFileSync(zip, "zip"); } });
   lib.setClientId("a".repeat(32));
   const state = new URL(lib.authUrl("https://x/auth/spotify/callback")).searchParams.get("state");
@@ -62,6 +65,15 @@ const fake = async (url, o) => {
   await lib.removeFromPlaylist("p1", "t1");
   assert.deepStrictEqual(edits[1], ["DELETE", { tracks: [{ uri: "spotify:track:t1", positions: [0] }] }]);
   await assert.rejects(lib.removeFromPlaylist("p1", "nope"), /not in the playlist/);
+  // Playlist delete and rename: on Spotify, then the local rows follow.
+  await lib.editPlaylist("p1", "Mine 2", "notes");
+  assert.deepStrictEqual(edits[edits.length - 1], ["PUT", { name: "Mine 2", description: "notes" }]);
+  assert.strictEqual(db2.prepare("SELECT name, description FROM playlists WHERE id=?").get("p1").name, "Mine 2");
+  await lib.deletePlaylist("p1");
+  assert.deepStrictEqual(edits[edits.length - 1], ["DELETE", "unfollow"]);
+  assert(!lib.state().playlists.some(x => x.id === "p1") && lib.tracksOf("p1").length === 0, "local rows follow");
+  assert(!fs.existsSync(path.join(dir, "lib", "Playlists", "Mine 2 (p1).json")), "the playlist file goes too");
+  await assert.rejects(lib.editPlaylist("p1", "", ""), /needs a name/);
   // The Saved folder is watched: files other apps drop in are adopted, deletions are followed.
   const outside = path.join(dir, "lib", "Saved", "New Artist", "New Album", "05 - Outside Song.mp3");
   fs.mkdirSync(path.dirname(outside), { recursive: true }); fs.writeFileSync(outside, "audio");   // another app's change

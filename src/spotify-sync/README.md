@@ -11,7 +11,8 @@ remove there show up on their own.
 
 ## Playlists and the queue
 In a playlist's song list each song has a **✕** to remove it (the playlist on Spotify changes too), and a song's details view
-can add it to any playlist you own or help edit. The top bar has a play/pause button that mirrors the player and a queue
+can add it to any playlist you own or help edit. A playlist's view has **Rename** and **Delete** buttons (owned playlists rename; deleting removes the
+playlist from your Spotify account; followed ones are just unfollowed). The top bar has a play/pause button that mirrors the player and a queue
 button (with a count) that opens the queue: add songs from their details view, reorder, remove, clear, or play from any point.
 The queue lives on the device you're using.
 

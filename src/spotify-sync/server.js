@@ -98,6 +98,8 @@ http.createServer(async (req, res) => {
       if (p === "/api/saved/delete") { lib.deleteSaved(String((await body(req)).path || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/playlist/add") { const b = await body(req); await lib.addToPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/playlist/remove") { const b = await body(req); await lib.removeFromPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
+      if (p === "/api/playlist/delete") { const b = await body(req); await lib.deletePlaylist(String(b.playlist || "")); return send(res, 200, { ok: true }); }
+      if (p === "/api/playlist/edit") { const b = await body(req); await lib.editPlaylist(String(b.playlist || ""), String(b.name || ""), String(b.description || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/client") { lib.setClientId((await body(req)).clientId); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/connect") return send(res, 200, { url: lib.authUrl(redirectUri(req)) });
       if (p === "/api/spotify/disconnect") { lib.disconnect(); return send(res, 200, { ok: true }); }
