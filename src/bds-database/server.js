@@ -238,6 +238,11 @@ async function api(req, res, p, user, url) {
     const out = { count: items.length, items: items.slice(0, 20) }; if (!j.stale) { PENDING.t = Date.now(); PENDING.v = out; }
     return send(res, 200, out);
   }
+  if (p === "/api/popia" && m === "GET") {      // POPIA consent on file in eMD for up to 40 patients: { s: { UNID: true | false | null }, known } (null = cannot tell)
+    need(user, "search"); const list = String(url.searchParams.get("u") || "").toUpperCase().split(",").filter(x => /^[0-9A-F]{32}$/.test(x)).slice(0, 40), out = {};
+    if (off.isDown() || !emd.popiaKnown()) { for (const u of list) out[u] = null; return send(res, 200, { s: out, known: emd.popiaKnown() }); }
+    for (const u of list) out[u] = await emd.popia(u); return send(res, 200, { s: out, known: true });
+  }
   if (p === "/api/emd/status" && m === "GET") return send(res, 200, off.state());   // the dot on the eMD icon: up, how long, saved copy age, waiting changes
   if (p === "/api/offline/upcoming" && m === "GET") { need(user, "calendar"); return send(res, 200, off.upcoming()); }
   if (p === "/api/offline/queue" && m === "GET") { need(user, "calendar"); return send(res, 200, { items: off.list(), ...off.state() }); }

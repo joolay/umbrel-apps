@@ -266,6 +266,29 @@
     put(box, "bds-phone", h >= 56 ? ph : "", ".bds-note,.bds-ma", h >= 56 ? dm : null);
     put(box, "bds-ma", h >= 80 ? ma : "", null);
   }
+  /* POPIA (owner, 08/12/2026): a red "!" on the top-left corner of an appointment whose patient has no POPIA consent on file in eMD. Asked from /api/popia in
+     batches; a patient BDS cannot tell about (lookup not learnt yet, eMD down) gets nothing and is asked again later */
+  var POPC = {}, POPASK = {}, POPQ = [], popT = 0;
+  function popmark(box, ev) {
+    var u = String(ev && ev.pat_refunid || "").toUpperCase(), old = box.querySelector(".bds-popia");
+    if (!/^[0-9A-F]{32}$/.test(u)) { if (old) old.remove(); return; }
+    if (!(u in POPC)) { if (!POPASK[u]) { POPASK[u] = 1; POPQ.push(u); clearTimeout(popT); popT = setTimeout(popask, 250); } if (old) old.remove(); return; }
+    if (POPC[u] !== false) { if (old) old.remove(); return; }
+    if (!old) {
+      old = doc.createElement("b"); old.className = "bds-popia"; old.textContent = "!"; old.title = "POPIA consent not on file in eMD: press to open the consent form"; old.setAttribute("aria-label", old.title); old.setAttribute("role", "button");
+      var go = function (e) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); try { if (P && P.BDS_POPIA) { delete POPC[u]; delete POPASK[u]; P.BDS_POPIA(u); } } catch (x) { /* parent gone */ } };
+      old.addEventListener("click", go, true); ["mousedown", "pointerdown", "touchstart"].forEach(function (k) { old.addEventListener(k, function (e) { e.stopPropagation(); }, true); }); box.appendChild(old);
+    }
+  }
+  function popask() {
+    var list = POPQ.splice(0, 40); if (!list.length) return;
+    try {
+      fetch("/api/popia?u=" + list.join(","), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        list.forEach(function (u) { var v = j && j.s ? j.s[u] : null; if (v === true || v === false) POPC[u] = v; else setTimeout(function () { delete POPASK[u]; }, 120000); });
+        soon(); if (POPQ.length) setTimeout(popask, 300);
+      }).catch(function () { list.forEach(function (u) { setTimeout(function () { delete POPASK[u]; }, 60000); }); });
+    } catch (e) { /* old browser */ }
+  }
   function notes() {
     [].forEach.call(doc.querySelectorAll("mwl-calendar-week-view-event,mwl-calendar-day-view-event"), function (el) {   /* the day view draws its events with its own component */
       try {
@@ -273,7 +296,7 @@
         if (!box) return; box.classList.toggle("bds-plain", !!ev && !ev.pat_refunid);   /* an event (Lunch, Jumuah...) has no patient; an appointment does */
         if (ev && ev.pat_refunid) qa(box, ev);   /* status buttons only on appointments, not on events like Lunch */
         meta(box, ev);
-        bubble(box, ev);
+        bubble(box, ev); popmark(box, ev);
         var old = box.querySelector(".bds-note");
         if (!n) { if (old) old.remove(); return; }
         if (old) { if (old.textContent !== n) old.textContent = n; return; }
