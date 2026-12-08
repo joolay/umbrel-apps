@@ -1,0 +1,91 @@
+// Spotify Sync: keeps a copy of your Spotify playlists, saved albums, track details and artwork on the Umbrel. No audio (Spotify does not allow it).
+// Zero-dependency Node server. Sign-in is the shared JoolzApp account (admins only); Spotify is connected separately in Settings (PKCE, no client secret).
+"use strict";
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { pb, gateOf, currentUser, accountRoutes, readBody, send } = require("./auth");
+
+const PORT = +process.env.PORT || 3939;
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
+const LIBRARY_DIR = process.env.DOWNLOAD_DIR || path.join(DATA_DIR, "spotify-library");
+const PUBLIC_DIR = path.join(__dirname, "public");
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const lib = require("./library")({ dataDir: DATA_DIR, libraryDir: LIBRARY_DIR });
+const version = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-spotify-sync" });
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+// Pages and data need a sign-in; the sign-in page and its own files do not.
+const OPEN = new Set(["/gate.html", "/sso.html", "/gate.css", "/gate.js", "/pwtoggle.js", "/quick-ui.js", "/glass.css", "/theme-global.js", "/jz.js", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/icon-maskable-512.png"]);
+const SETUP = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5"><title>Spotify Sync</title><body style="font:16px system-ui;text-align:center;padding:15vh 20px"><h2>Almost there</h2><p>Spotify Sync is waiting to be linked to your JoolzApp account. In Portal Admin &gt; Changes, check "Limited login for each app". This page refreshes by itself.</p>';
+
+function file(res, name) {
+  const f = path.join(PUBLIC_DIR, path.normalize(name));
+  if (!f.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end("Not found"); }
+  res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" });
+  fs.createReadStream(f).pipe(res);
+}
+// Spotify only accepts https redirect addresses, so connecting works from the app's https (Tailscale) name.
+function redirectUri(req) {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  const https = String(req.headers["x-forwarded-proto"] || "").includes("https") || /\.ts\.net$/i.test(host);
+  return (https ? "https://" : "http://") + host + "/auth/spotify/callback";
+}
+const body = async req => JSON.parse((await readBody(req)).toString() || "{}");
+
+http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://x"), p = url.pathname;
+    if (p === "/api/version") return send(res, 200, version.info());
+    pb.reload();
+    // Spotify sends the browser back here. The one-time state (made for a signed-in admin) and the PKCE verifier protect it.
+    if (p === "/auth/spotify/callback") {
+      let result = "ok";
+      try { await lib.finishAuth(url.searchParams.get("code"), url.searchParams.get("state") || ""); lib.start("lists").catch(() => {}); }
+      catch (e) { console.error("connect:", e.message); result = "failed"; }
+      res.writeHead(302, { location: "../../?spotify=" + result }); return res.end();
+    }
+    if (OPEN.has(p)) return file(res, p);
+    if (await accountRoutes(req, res, p)) return;
+    if (p === "/api/app-config") return send(res, 200, { accounts: pb.enabled, ...(pb.enabled ? { signups: false, portalUrl: await pb.portalUrl().catch(() => "") } : {}) });
+
+    const isPage = p === "/" || p === "/index.html";
+    if (!pb.enabled) {   // fail closed
+      if (isPage) { res.writeHead(503, { "content-type": TYPES[".html"] }); return res.end(SETUP); }
+      return send(res, 503, { code: "accounts_unavailable", message: "Accounts aren't set up yet." });
+    }
+    const user = await currentUser(req);
+    if (!user || !gateOf(user).ok) {
+      if (isPage) return file(res, "/gate.html");
+      return user ? send(res, 403, { code: "no_access", message: gateOf(user).message }) : send(res, 401, { code: "signin_required", message: "Sign in to continue." });
+    }
+    // Changes must come from this app's own pages.
+    if (req.method !== "GET" && !/application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { message: "JSON only." });
+    if (isPage) return file(res, "/index.html");
+
+    const prefs = (user.portal && user.portal.prefs) || {};
+    if (p === "/api/state") return send(res, 200, { ...lib.state(), redirectUri: redirectUri(req), user: { name: user.name || user.email || "", prefs } });
+    if (p === "/api/tracks") { const id = url.searchParams.get("playlist") || ""; return send(res, 200, { tracks: lib.validId(id) ? lib.tracksOf(id) : [] }); }
+    if (req.method === "POST") {
+      if (p === "/api/spotify/client") { lib.setClientId((await body(req)).clientId); return send(res, 200, { ok: true }); }
+      if (p === "/api/spotify/connect") return send(res, 200, { url: lib.authUrl(redirectUri(req)) });
+      if (p === "/api/spotify/disconnect") { lib.disconnect(); return send(res, 200, { ok: true }); }
+      if (p === "/api/sync") {
+        const what = String((await body(req)).what || "");
+        if (what !== "all" && what !== "lists" && !lib.validId(what)) return send(res, 400, { message: "Nothing to sync." });
+        lib.start(what).catch(() => {}); return send(res, 202, { ok: true });
+      }
+      if (p === "/api/prefs") {
+        const b = await body(req), next = { ...(prefs["spotify-sync"] || {}) };
+        if (["light", "dark", ""].includes(b.theme)) next.theme = b.theme;
+        if (["playlists", "albums"].includes(b.tab)) next.tab = b.tab;
+        await pb.setAppPref(user.id, next); return send(res, 200, { ok: true });
+      }
+    }
+    if (req.method === "GET" && !p.startsWith("/api/")) return file(res, p);
+    send(res, 404, { message: "Not found" });
+  } catch (e) {
+    console.error(e.message);
+    if (!res.headersSent) send(res, e.status >= 400 && e.status < 600 ? e.status : 500, { message: e.status ? e.message : "Something went wrong." });
+  }
+}).listen(PORT, () => console.log("Spotify Sync on " + PORT + ", library in " + LIBRARY_DIR));

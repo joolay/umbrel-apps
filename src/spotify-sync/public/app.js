@@ -1,0 +1,104 @@
+(function () {
+  "use strict";
+  var S = null, tab = "playlists", settings = false, timer = 0, ver = null;
+  var main = document.getElementById("main"), dlg = document.getElementById("dlg");
+  var gear = document.querySelector("[data-settings]"), menubar = document.querySelector(".menubar");
+  var token = function () { try { return localStorage.getItem("gd.token") || sessionStorage.getItem("gd.token") || ""; } catch (e) { return ""; } };
+  function api(method, path, body) {
+    var h = {}; if (token()) h["x-gd-token"] = token(); if (method !== "GET") h["content-type"] = "application/json";
+    return fetch(path.replace(/^\//, ""), { method: method, headers: h, body: method === "GET" ? undefined : JSON.stringify(body || {}) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (r.ok) return j; var e = new Error(j.message || "Error " + r.status); e.status = r.status; throw e; });
+    });
+  }
+  var QA = window.JZQuick ? JZQuick({ app: "spotify-sync", name: "Spotify Sync", request: api }) : null;
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+  function pref(k) { return S && S.user && S.user.prefs ? S.user.prefs[k] : undefined; }
+  // Dates follow the account's regional settings; DD/MM/YYYY and 24-hour when unset.
+  function when(iso) {
+    if (!iso) return "Not synced";
+    var d = new Date(iso), p = function (n) { return (n < 10 ? "0" : "") + n; }, f = pref("dateFormat") || "DD/MM/YYYY";
+    var date = f.replace("YYYY", d.getFullYear()).replace("MM", p(d.getMonth() + 1)).replace("DD", p(d.getDate()));
+    var time = String(pref("timeFormat") || "24").indexOf("12") === 0 ? d.toLocaleTimeString("en-ZA", { hour: "numeric", minute: "2-digit", hour12: true }) : p(d.getHours()) + ":" + p(d.getMinutes());
+    return date + " " + time;
+  }
+  function img(url) { return url ? '<img class="ss-art" loading="lazy" alt="" src="' + esc(url) + '">' : '<span class="ss-art"></span>'; }
+  function toast(msg) { var t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3500); }
+  var oops = function (e) { if (e.status === 401) location.reload(); else toast(e.message); };
+
+  function overview() {
+    var j = S.job, st = S.stats;
+    return '<section class="card"><div class="ss-stats"><div><b>' + st.playlists + '</b>Playlists</div><div><b>' + st.albums + '</b>Albums</div><div><b>' + st.tracks + '</b>Songs listed</div></div>' +
+      '<div class="ss-head"><p class="muted">' + (j.running ? "Syncing: " + esc(j.label) + (j.total ? " (" + j.done + " of " + j.total + ")" : "") : j.message ? esc(j.message) : j.finishedAt ? "Last sync " + when(j.finishedAt) : S.connected ? "Connected to Spotify" + (S.spotifyName ? " as " + esc(S.spotifyName) : "") : "Spotify is not connected yet") + '</p>' +
+      (S.connected ? '<button class="btn primary" data-sync="all"' + (j.running ? " disabled" : "") + ">Sync all</button>" : '<button class="btn primary" data-open-settings>Connect Spotify</button>') + "</div>" +
+      (j.running && j.total ? '<div class="ss-bar"><i style="width:' + Math.round(j.done / j.total * 100) + '%"></i></div>' : "") + "</section>";
+  }
+  function playlists() {
+    if (!S.playlists.length) return '<p class="muted">No playlists yet.</p>';
+    return '<div class="ss-grid">' + S.playlists.map(function (p) {
+      return '<article class="card ss-item"><div data-list="' + esc(p.id) + '" role="button" tabindex="0" aria-label="Show songs in ' + esc(p.name) + '">' + img(p.art) + "</div><strong>" + esc(p.name) + "</strong><small>" +
+        (p.readable ? p.total + " songs</small><small>" + when(p.synced_at) : "By " + esc(p.owner) + " · cover only") + "</small>" +
+        (p.readable ? '<button class="btn small" data-sync="' + esc(p.id) + '"' + (S.job.running ? " disabled" : "") + ">Sync</button>" : "") + "</article>";
+    }).join("") + "</div>";
+  }
+  function albums() {
+    if (!S.albums.length) return '<p class="muted">No saved albums yet.</p>';
+    return '<div class="ss-grid">' + S.albums.map(function (a) { return '<article class="card ss-item">' + img(a.art) + "<strong>" + esc(a.name) + "</strong><small>" + esc(a.artist) + "</small><small>" + a.total + " songs · " + esc(String(a.released).slice(0, 4)) + "</small></article>"; }).join("") + "</div>";
+  }
+  function settingsView() {
+    return '<section class="card"><h2>Spotify</h2>' + (S.connected ? '<p class="muted">Connected' + (S.spotifyName ? " as " + esc(S.spotifyName) : "") + '.</p><div class="ss-acts"><button class="btn" data-sync="lists">Refresh lists</button><button class="btn danger" data-disconnect>Disconnect</button></div>' :
+      '<p class="muted">1. At developer.spotify.com create an app and add this Redirect URI:</p><code class="ss-code">' + esc(S.redirectUri) + "</code>" +
+      (S.redirectUri.indexOf("https://") ? '<p class="muted">Spotify only accepts https. Open this app on its https (Tailscale) address to connect.</p>' : "") +
+      '<label class="f">2. Client ID<input class="f" id="cid" autocomplete="off" spellcheck="false" value="' + esc(S.clientId) + '"></label><div class="ss-acts"><button class="btn primary" data-connect>Save and connect</button></div>') + "</section>" +
+      '<section class="card"><h2>No offline music</h2><p class="muted">This app saves playlists, album and song details and artwork. Spotify does not let any app download the songs, even with Premium.</p></section>' +
+      '<section class="card"><h2>Account</h2><div class="ss-acts">' + (QA ? '<button class="btn" data-quick>Quick Access (PIN or pattern)</button>' : "") + '<button class="btn danger" data-signout>Sign out</button></div></section>' +
+      '<section class="card"><h2>Version history</h2>' + ((ver && ver.history) || []).slice().reverse().map(function (h) { return '<p class="muted"><b>v' + esc(h.version) + "</b> " + when(h.since) + (h.notes ? "<br>" + esc(h.notes) : "") + "</p>"; }).join("") + "</section>";
+  }
+  function render() {
+    if (!S) return;
+    menubar.hidden = settings; gear.setAttribute("aria-pressed", settings);
+    if (settings && document.activeElement && document.activeElement.id === "cid") return;
+    menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
+    main.innerHTML = settings ? settingsView() : overview() + (tab === "albums" ? albums() : playlists());
+  }
+  function load() {
+    clearTimeout(timer);
+    return api("GET", "api/state").then(function (j) { var first = !S; S = j; if (first) start(); render(); if (j.job.running) timer = setTimeout(load, 2000); }).catch(oops);
+  }
+  function start() {
+    var mine = pref("spotify-sync") || {};
+    if (mine.tab) tab = mine.tab;
+    if (window.JZTheme && mine.theme !== undefined) JZTheme.set(mine.theme, true);
+    if (window.JZBar) JZBar.setUser({ name: S.user.name });
+    if (!S.connected) settings = true;
+    if (/spotify=failed/.test(location.search)) toast("Spotify did not connect. Try again.");
+    if (location.search) history.replaceState(null, "", location.pathname);
+    if (QA) QA.offer();
+  }
+  function closePanes() { if (dlg.open) dlg.close(); if (document.activeElement) document.activeElement.blur(); }
+  function showList(id) {
+    var p = S.playlists.filter(function (x) { return x.id === id; })[0];
+    api("GET", "api/tracks?playlist=" + encodeURIComponent(id)).then(function (j) {
+      dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><button class="btn small" data-close>Close</button></div>' +
+        (j.tracks.length ? j.tracks.map(function (t) { var s = Math.round(t.duration_ms / 1000); return '<div class="ss-track"><img alt="" loading="lazy" src="' + esc(t.art) + '"><div>' + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) + "</small></div>"; }).join("") :
+          '<p class="muted">' + (p.readable ? "Press Sync to list its songs." : "Spotify only shares the songs of playlists you own or help edit.") + "</p>");
+      dlg.showModal();
+    }).catch(oops);
+  }
+  function savePref(b) { api("POST", "api/prefs", b).catch(function () {}); }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-close],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout]");
+    if (!t) return;
+    var d = t.dataset;
+    if (d.tab) { closePanes(); tab = d.tab; settings = false; savePref({ tab: tab }); render(); }
+    else if (t.hasAttribute("data-settings") || t.hasAttribute("data-open-settings")) { closePanes(); settings = t.hasAttribute("data-open-settings") || !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; render(); }).catch(function () {}); }
+    else if (d.sync) api("POST", "api/sync", { what: d.sync }).then(load).catch(oops);
+    else if (d.list) showList(d.list);
+    else if (t.hasAttribute("data-close")) dlg.close();
+    else if (t.hasAttribute("data-connect")) api("POST", "api/spotify/client", { clientId: document.getElementById("cid").value }).then(function () { return api("POST", "api/spotify/connect"); }).then(function (j) { location.href = j.url; }).catch(oops);
+    else if (t.hasAttribute("data-disconnect")) { if (confirm("Disconnect Spotify? What is already saved stays.")) api("POST", "api/spotify/disconnect").then(load).catch(oops); }
+    else if (t.hasAttribute("data-quick")) QA.manage();
+    else api("POST", "api/account/logout").catch(function () {}).then(function () { try { localStorage.removeItem("gd.token"); sessionStorage.removeItem("gd.token"); } catch (x) {} location.reload(); });
+  });
+  window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
+  load();
+})();
