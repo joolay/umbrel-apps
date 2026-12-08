@@ -7,7 +7,7 @@ const crypto = require("crypto");
 const { DatabaseSync } = require("node:sqlite");
 
 const API = "https://api.spotify.com/v1", AUTH = "https://accounts.spotify.com";
-const SCOPES = "playlist-read-private playlist-read-collaborative user-library-read";
+const SCOPES = "playlist-read-private playlist-read-collaborative user-library-read streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
 const ART_HOSTS = /(^|\.)(scdn\.co|spotifycdn\.com)$/;
 const safeName = s => String(s || "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").trim().slice(0, 80) || "Unknown";
 const validId = s => typeof s === "string" && /^[A-Za-z0-9]{1,40}$/.test(s);
@@ -57,6 +57,18 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
     conf.name = (await api("/me")).display_name || ""; saveConf();
   }
   function disconnect() { conf = { clientId: conf.clientId }; saveConf(); }
+
+  async function freshToken() {
+    if (!conf.refresh) throw fail(409, "Spotify isn't connected.");
+    if (Date.now() > conf.until) await tokenCall({ grant_type: "refresh_token", refresh_token: conf.refresh });
+    return conf.access;
+  }
+  // Start something on a player (the one inside this app's page): a playlist or album, optionally from one song.
+  async function play({ device, type, id, track }) {
+    if (!/^[A-Za-z0-9]{1,80}$/.test(device || "") || !["playlist", "album"].includes(type) || !validId(id) || (track && !validId(track))) throw fail(400, "Nothing to play.");
+    const r = await fetchImpl(API + "/me/player/play?device_id=" + device, { method: "PUT", headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify({ context_uri: `spotify:${type}:${id}`, ...(track ? { offset: { uri: "spotify:track:" + track } } : {}) }), signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, "Spotify: " + ((j.error && j.error.message) || r.status)); }
+  }
 
   async function api(url, tries = 0) {
     if (!conf.refresh && !conf.access) throw fail(409, "Spotify isn't connected.");
@@ -152,5 +164,5 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
 };

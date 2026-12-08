@@ -66,7 +66,10 @@ http.createServer(async (req, res) => {
     const prefs = (user.portal && user.portal.prefs) || {};
     if (p === "/api/state") return send(res, 200, { ...lib.state(), redirectUri: redirectUri(req), user: { name: user.name || user.email || "", prefs } });
     if (p === "/api/tracks") { const id = url.searchParams.get("playlist") || ""; return send(res, 200, { tracks: lib.validId(id) ? lib.tracksOf(id) : [] }); }
+    // The player in the page needs a short-lived Spotify token. Admins only (checked above).
+    if (p === "/api/spotify/token") return send(res, 200, { token: await lib.freshToken() });
     if (req.method === "POST") {
+      if (p === "/api/play") { await lib.play(await body(req)); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/client") { lib.setClientId((await body(req)).clientId); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/connect") return send(res, 200, { url: lib.authUrl(redirectUri(req)) });
       if (p === "/api/spotify/disconnect") { lib.disconnect(); return send(res, 200, { ok: true }); }

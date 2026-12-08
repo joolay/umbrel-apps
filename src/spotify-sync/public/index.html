@@ -20,6 +20,12 @@
 <nav class="menubar" role="tablist" aria-label="Sections"><button type="button" class="mb-btn" role="tab" data-tab="playlists" aria-selected="true">Playlists</button><button type="button" class="mb-btn" role="tab" data-tab="albums" aria-selected="false">Albums</button></nav>
 <main class="wrap" id="main"><p class="muted">Loading…</p></main>
 <dialog id="dlg"></dialog>
+<div class="card ss-player" id="player" hidden>
+<img id="pArt" alt=""><div class="ss-now"><strong id="pTitle"></strong><small id="pArtist"></small></div>
+<button class="btn small" data-ctl="previousTrack" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
+<button class="btn primary" data-ctl="togglePlay" id="pPlay" aria-label="Play or pause"></button>
+<button class="btn small" data-ctl="nextTrack" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM5 5l10 7-10 7z"/></svg></button>
+<div class="ss-bar"><i id="pPos"></i></div></div>
 <script src="quick-ui.js"></script>
 <script src="app.js"></script>
 </body>

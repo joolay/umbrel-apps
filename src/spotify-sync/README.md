@@ -6,6 +6,10 @@ Keeps a copy of your Spotify **playlists, saved albums, track details and artwor
 **Spotify Sync does not download songs.** Spotify's Web API does not provide audio files, even with Premium.
 What you get is a record of your library and the cover art. To listen offline, use the download button in Spotify's own app.
 
+## Playing music
+Press **Play** on a playlist or album, or tap a song. It streams from Spotify inside the app (Web Playback SDK):
+Spotify Premium (not a mobile-only plan), the https address and an internet connection are needed. Nothing is saved for offline use.
+
 ## Set up (once)
 1. Open the app on its https address (`https://spotify-sync.<tailnet>.ts.net`). Spotify refuses plain http addresses.
 2. At https://developer.spotify.com/dashboard create an app, choose "Web API", and add the Redirect URI shown in the app's Settings.
