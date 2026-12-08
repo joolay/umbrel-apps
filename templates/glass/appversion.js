@@ -1,4 +1,4 @@
-/* App version banner (opt-in: <script src="jz.js" data-version="api/version">).
+/* App version in the title and update banner (opt-in: <script src="jz.js" data-version="api/version">; the standard for every app).
    The app serves a PUBLIC json { version, since, latest } at that address: version = what is running, since = when that version first started (ms),
    latest = the newest version in the store (may be null). A small glass banner slides in under the top bar, then fades away by itself:
      "v0.8.7 · Updated"                 this version started within the last 3 days (data-version-days changes that)   - shows 6 s
@@ -30,10 +30,19 @@
     if (!br) return; if (!old) { old = document.createElement("span"); old.id = "jz-upd"; old.className = "jz-upd"; old.setAttribute("role", "img"); old.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg>'; br.appendChild(old); }
     old.title = "Updated to v" + String(j.version).replace(/[^0-9.]/g, "") + " (you signed in on v" + String(base).replace(/[^0-9.]/g, "") + "). This mark stays until you sign in again."; old.setAttribute("aria-label", old.title);
   }
+  /* The running version next to the app's title ("Payroll & Leave v1.1.1"), on every app that sets data-version. An app that already has its own
+     <small id="appv"> in .brand (BDS, Neighbourly) gets it filled; any other app gets one added. Hidden until the version is known. */
+  function titleVersion(j) {
+    if (!j || !j.version) return; var br = document.querySelector(".topbar .brand"); if (!br) return;
+    var v = document.getElementById("appv");
+    if (!v) { v = document.createElement("small"); v.id = "appv"; var name = br.querySelector("span"); if (name && name.nextSibling) br.insertBefore(v, name.nextSibling); else br.appendChild(v); }
+    if (!document.getElementById("jz-appv-css")) { var st = document.createElement("style"); st.id = "jz-appv-css"; st.textContent = "#appv{font-size:.66em;font-weight:600;color:var(--muted,#6b7488);flex:none;margin-left:-4px;align-self:flex-end;padding-bottom:3px;white-space:nowrap}#appv:empty{display:none}"; document.head.appendChild(st); }
+    v.textContent = "v" + String(j.version).replace(/[^0-9.]/g, "");
+  }
   function hide() { if (timer) { clearTimeout(timer); timer = null; } if (el) { el.classList.remove("on"); el.setAttribute("aria-hidden", "true"); } }
   function mount() { if (el) return el; css(); el = document.createElement("button"); el.type = "button"; el.className = "jz-vb"; el.setAttribute("role", "status"); el.addEventListener("click", function () { if (el.dataset.reload) location.reload(); else hide(); }); document.body.appendChild(el); return el; }
   function show(j) {
-    mark(j); if (!j || !j.version) return; if (first === null) first = j.version;
+    titleVersion(j); mark(j); if (!j || !j.version) return; if (first === null) first = j.version;
     var cls = "", txt = "", ms = 6000, reload = false, title = "";
     if (j.version !== first) { txt = "Updated, tap to reload"; ms = 0; reload = true; title = "This app was updated to v" + j.version + ". Tap to load it."; }
     else if (j.latest && newer(j.latest, j.version)) { cls = "up"; txt = "Please update"; ms = 12000; title = "v" + j.latest + " is available. Update it in umbrelOS or App Updater."; }

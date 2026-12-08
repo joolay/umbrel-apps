@@ -82,7 +82,9 @@ JoolzApp bolt) with one tight shadow so it stays sharp at any size. That covers 
 On the home screen, artwork is shown as it is (no gloss or glow added on top, see "Crisp glass icons" in `src/portal-admin/public/style.css`). An app with no
 artwork gets a tinted glass tile with its first letter, so give every new app an icon from this script before it ships.
 
-## App version banner (opt-in)
+## App version in the title and update banner
+**Standard for every app** (owner, 08/12/2026): the running version sits next to the title (`Payroll & Leave v1.2.0`), filled in by `jz.js` itself into a `<small id="appv">` in `.topbar .brand` (added when the app has none), plus the update banner below and a Settings > Version history card. Every app sets `data-version` and serves `api/version` from `version.js`.
+
 `<script src="jz.js" data-version="api/version"></script>` slides a small glass banner in under the top bar when the page opens, then fades it away by itself (tap to dismiss), ONCE per news item per device (remembered in localStorage; nothing is shown when there is no news): `v<version> · Updated` for 3 days after a new version first starts
 (`data-version-days` changes that), amber `Please update` (12 s) while the store repo holds a newer version than the one running, and `Updated, tap to reload` (stays until tapped) when the app was updated while the page was open.
 The app serves a public `api/version` returning `{ version, since, latest }`: copy `src/bds-database/version.js` (reads `package.json` version, remembers when each version first started in its data folder,

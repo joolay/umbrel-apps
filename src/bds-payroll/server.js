@@ -15,6 +15,8 @@ const shared = require("./shared")({ dataDir: DATA_DIR, db: store.load, save: st
 const PORT = +process.env.PORT || 3937;
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8")).version; } catch { return ""; } })();
 const PUBLIC_DIR = path.join(__dirname, "public");
+// The running version, since when, the newest in the store and the history (public: the shared title version and update banner read it).
+const versionInfo = require("./version")({ dataDir: DATA_DIR, version: VERSION, id: "joolay-bds-payroll" });
 const MAX_BODY = 128 * 1024;
 
 /* ---------- sessions (same contract as JAB and BDS Database; each app keeps its own cookie) ---------- */
@@ -141,7 +143,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://x"), p = decodeURIComponent(url.pathname), m = req.method;
     if (p === "/healthz") { res.writeHead(200, { "content-type": "text/plain" }); return res.end("ok"); }
-    if (p === "/api/version") return send(res, 200, { version: VERSION });
+    if (p === "/api/version") return send(res, 200, versionInfo.info());
     const isPage = p === "/" || p === "/index.html" || p === "/payslip.html", isData = p.startsWith("/api/") && !p.startsWith("/api/account/") && p !== "/api/app-config";
     if (p === "/api/app-config") return send(res, 200, { accounts: true, signups: false, google: false, portalUrl: "", setup: false });
     if (await accountRoutes(req, res, p)) return;
