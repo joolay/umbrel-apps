@@ -48,6 +48,29 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
     out.sort((p, q) => p.start.localeCompare(q.start)); const v = { doctors: docs, events: out.filter(x => x.start.slice(0, 10) >= from && x.start.slice(0, 10) <= to) };
     cache.set(key, { t: Date.now(), v }); if (cache.size > 50) cache.clear(); if (raw.size > 3000) raw.clear(); return v;
   }
+  /* counts for the calendar's summary (owner, 07/12/2026): booked patient appointments in a range and how many were Present, Not kept and Cancelled.
+     Cancelled ones are asked for too (the calendar itself leaves them out). Online requests still pending or declined are not counted as booked.
+     Only numbers leave here: no names or other patient details. */
+  const KIND = st => /cancel/i.test(st) ? "cancelled" : /not\s*kept|no.?show|\bdna\b/i.test(st) ? "notKept" : /present|arrived|attend/i.test(st) ? "present" : "";
+  async function counts(from, to) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw fail(400, "Pick a valid date.");
+    const a = Date.parse(from + "T00:00:00Z"), b = Date.parse(to + "T00:00:00Z");
+    if (!(b >= a) || b - a > 62 * 86400e3) throw fail(400, "Pick a range of up to two months.");
+    const key = "n:" + from + "/" + to, hit = cache.get(key); if (hit && Date.now() - hit.t < 120e3) return hit.v;
+    const c = cfg(), shift = shiftOf(c), n = { from, to, booked: 0, present: 0, notKept: 0, cancelled: 0, pending: 0 }, seen = new Set();
+    for (const d of await doctors()) {
+      const s = new Date(a).toDateString(), e = new Date(b + 86400e3).toDateString();
+      const j = await get(hostOf(c) + "/api/doctors/calevents/" + d.id + "?start=" + encodeURIComponent(s) + "&end=" + encodeURIComponent(e) + "&show_cancelled=true&ts=" + Date.now(), c);
+      for (const x of Array.isArray(j) ? j : []) {
+        if (!x || x.id == null || seen.has(String(x.id)) || !/^[0-9A-Fa-f]{32}$/.test(String(x.pat_refunid || ""))) continue;   // patients only: not Lunch, Jumuah or blocked time
+        const day = wall(x.start, shift).slice(0, 10); if (!day || day < from || day > to) continue; seen.add(String(x.id));
+        const st = String(x.appointment_status == null ? "" : x.appointment_status);
+        if (/declin/i.test(st)) continue; if (/^pending$/i.test(st)) { n.pending++; continue; }
+        n.booked++; const k = KIND(st); if (k) n[k]++;
+      }
+    }
+    cache.set(key, { t: Date.now(), v: n }); if (cache.size > 50) cache.clear(); return n;
+  }
   // eMD's own calendar calls this after every save: it pushes the calendar service's copy into the practice database. Without it an entry is saved but never reaches eMD.
   async function sync(c) {
     try { await doFetch(hostOf(c) + "/api/posts/sync/" + encodeURIComponent(dbOf(c)), { signal: AbortSignal.timeout(30000), headers: { "user-agent": "BDS-Database/1", origin: originOf(c), referer: originOf(c) + "/" } }); return true; } catch { return false; }
@@ -163,5 +186,5 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
   const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
   const config = () => { const c = cfg(); return { host: hostOf(c), db: dbOf(c), origin: originOf(c) }; };
   async function ping() { const c = cfg(); await get(hostOf(c) + "/api/doctors/doctorcal/" + encodeURIComponent(dbOf(c)), c); return true; }   // is eMD's calendar service answering? (the green dot)
-  return { ping, events, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
+  return { ping, events, counts, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
 };

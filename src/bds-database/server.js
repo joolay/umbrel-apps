@@ -147,6 +147,16 @@ async function api(req, res, p, user, url) {
   if (p.startsWith("/api/whatsapp")) {      // WhatsApp Web link: settings are admin-only, messaging only for the people the admin selected (and the admin)
     const nameOf = u => { try { const x = store.patient(u); return x ? x.label.name : ""; } catch { return ""; } };      // the patient's full name as on file (eMD)
     const J2 = async () => JSON.parse((await readBody(req)).toString() || "{}"), ok = wa.isAllowed(user), cfg = wa.config(), s = wa.status();
+    if (p === "/api/whatsapp/events" && m === "GET") {      // live: one "data: n" line whenever a chat or the link changes (no content); the page then refreshes what it shows
+      if (!user) return send(res, 401, { code: "auth" });
+      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", connection: "keep-alive" });
+      if (res.socket && res.socket.setNoDelay) res.socket.setNoDelay(true); if (res.socket && res.socket.setTimeout) res.socket.setTimeout(0);
+      res.write("retry: 3000\n\n: ok\n\n");
+      const off = wa.onChange(n => { try { res.write("data: " + n + "\n\n"); } catch {} });
+      const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 20000), life = setTimeout(() => { try { res.end(); } catch {} }, 10 * 60000);      // re-opened by the page every 10 min, so a signed-out session does not linger
+      const done = () => { off(); clearInterval(ping); clearTimeout(life); }; req.on("close", done); res.on("close", done);
+      return;
+    }
     if (p === "/api/whatsapp" && m === "GET") {
       const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
       if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
@@ -211,6 +221,10 @@ async function api(req, res, p, user, url) {
   if (p === "/api/calendar" && m === "GET") { need(user, "calendar"); audit(user, "calendar"); const qf = url.searchParams.get("from") || "", qt = url.searchParams.get("to") || ""; let cr, stale = false; if (off.isDown()) { cr = off.cached(qf, qt); stale = true; } else { try { cr = await cal.events(qf, qt); off.mark(true); } catch (e) { if (e.status !== 502) throw e; off.mark(false, e.message); cr = off.cached(qf, qt); stale = true; } } remember(cr.events.filter(x => x.unid).map(x => ({ unid: x.unid, name: x.title, id: x.id13, plan: x.plan, acc: x.acc, file: "" }))); return send(res, 200, { stale, at: stale ? cr.at : Date.now(), doctors: cr.doctors, events: cr.events.map(x => { const { id13, ...o } = x; return o; }), emdUrl: emd.publicSettings().base + "/emd/dr76/emdd7680a.nsf/cloud?OpenForm" }); }
   if (p === "/api/medaids" && m === "GET") { need(user, "patients.create"); const l = await emd.schemes(url.searchParams.get("doctor") || ""); return send(res, 200, { schemes: l }); }
   if (p === "/api/queue/missed" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.guard("notkept", user, b, () => cal.markMissed(b)); off.stale(); PENDING.v = null; QUEUE.t = 0; audit(user, "appointment.missed", b.unid && String(b.unid).slice(0, 40), { date: String(b.date || "").slice(0, 10), time: String(b.time || "").slice(0, 5), told: !!r.told }); return send(res, 200, r); }
+  if (p === "/api/calendar/counts" && m === "GET") {      // totals for the calendar's summary panel: numbers only
+    need(user, "calendar"); if (off.isDown()) return send(res, 200, { offline: true });
+    try { return send(res, 200, await cal.counts(url.searchParams.get("from") || "", url.searchParams.get("to") || "")); } catch (e) { if (e.status === 502) return send(res, 200, { offline: true }); throw e; }
+  }
   if (p === "/api/calendar/embed" && m === "GET") { need(user, "calendar"); if (off.isDown()) return send(res, 200, { ok: false, offline: true }); return send(res, 200, await calProxy.status()); }   // can eMD's own calendar be shown inside BDS right now?
   if (p === "/api/calendar/action" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await cal.relay(b); audit(user, "emdcal." + String(b.cmd).slice(0, 30), String(b.patrefunid || "").slice(0, 40), { told: r.told }); return send(res, 200, r); }   // eMD's own calendar changed an appointment: tell eMD the way its page does
   if (p === "/api/calendar/cancel" && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.guard("cancel", user, b, () => cal.cancel(b.id, b)); off.stale(); PENDING.v = null; QUEUE.t = 0; audit(user, "appointment.cancel", undefined, { event: String(b.id).slice(0, 60), texted: r.texted }); return send(res, 200, r); }

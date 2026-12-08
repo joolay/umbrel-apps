@@ -164,6 +164,9 @@ html[data-hk] .cal-week-view,html[data-hk] .cal-day-view,html[data-hk] .cal-week
 /* mouse over an appointment: the cell grows and lifts, and its quick icons (Present, Cancelled, Not kept) get bigger and easier to hit */
 @media (hover:hover){
 .cal-week-view .cal-event,.cal-day-view .cal-event{transition:transform .15s ease,box-shadow .15s ease}
+/* eMD puts each appointment in its own positioned box, and a later box is drawn over an earlier one, so the whole box of the cell under the pointer is lifted too
+   (otherwise the next appointment covered the enlarged cell and its quick buttons; owner, 07/12/2026) */
+.cal-week-view .cal-event-container:hover,.cal-day-view .cal-event-container:hover,.cal-week-view .cal-event-container:has(.cal-event:hover),.cal-day-view .cal-event-container:has(.cal-event:hover){z-index:40!important}
 .cal-week-view .cal-event:hover,.cal-day-view .cal-event:hover{z-index:30!important;transform:scale(var(--hs,1.16));transform-origin:50% 50%;clip-path:none!important;box-shadow:0 12px 30px rgba(31,42,68,.34)!important}
 .cal-week-view .cal-event:hover .bds-qa,.cal-day-view .cal-event:hover .bds-qa{bottom:-23px;gap:8px}
 .cal-week-view .cal-event:hover .bds-q,.cal-day-view .cal-event:hover .bds-q{width:44px;height:44px}
@@ -450,3 +453,36 @@ html body .cal-week-view .cal-event .bds-q svg{width:calc(19px / var(--bdsz,1));
 html body .cal-day-view .cal-event .bds-q{width:calc(32px / var(--bdsz,1));height:calc(32px / var(--bdsz,1))}
 html body .cal-day-view .cal-event .bds-q svg{width:calc(20px / var(--bdsz,1));height:calc(20px / var(--bdsz,1))}
 }
+
+/* ---------- desktop day view: month calendar on the right (owner, 07/12/2026; built by daymini() in bds-cal.js) ---------- */
+html.bds-hasmini .bds-minihost{display:flex!important;align-items:flex-start;gap:16px}
+html.bds-hasmini .bds-minihost>mwl-calendar-day-view,html.bds-hasmini .bds-minihost>.cal-day-view{flex:1 1 auto;min-width:0;display:block}
+.bds-mini{flex:0 0 272px;box-sizing:border-box;position:sticky;top:12px;padding:14px 14px 16px;color:var(--text,#1b2233);background:var(--glass,rgba(255,255,255,.58));-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);border:1px solid var(--glass-line,rgba(255,255,255,.65));border-radius:var(--r,18px);box-shadow:0 8px 28px rgba(31,42,68,.12);font-family:inherit}
+.bds-mini button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+.bds-mini .mh{display:flex;align-items:center;gap:6px;margin:0 0 8px}
+.bds-mini .mh b{flex:1;text-align:center;font-size:16px;font-weight:700}
+.bds-mini .nv{width:34px;height:34px;border-radius:50%;background:var(--chip,#eef1f8);border:1px solid var(--line,#e1e5ee);font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center}
+.bds-mini .nv:hover,.bds-mini .d:hover{background:color-mix(in srgb,var(--accent,#3b6df0) 14%,transparent)}
+.bds-mini .g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.bds-mini .wd{font-size:11px;font-weight:700;color:var(--muted,#6b7488);padding:4px 0 2px}
+.bds-mini .d{height:32px;border-radius:50%;font-size:14px;font-variant-numeric:tabular-nums;display:flex;align-items:center;justify-content:center}
+.bds-mini .d.out{color:var(--muted,#6b7488);opacity:.55}
+.bds-mini .d.off{opacity:.4}
+.bds-mini .d.today{box-shadow:inset 0 0 0 2px var(--accent,#3b6df0);font-weight:700;color:var(--accent,#3b6df0)}
+.bds-mini .d.sel{background:var(--accent,#3b6df0)!important;color:#fff;font-weight:700;opacity:1}
+.bds-mini .d:focus-visible,.bds-mini .nv:focus-visible,.bds-mini .td:focus-visible{outline:2px solid var(--accent,#3b6df0);outline-offset:1px}
+.bds-mini .td{display:block;width:100%;height:36px;margin-top:12px;border-radius:999px!important;border:1.5px solid var(--accent,#3b6df0)!important;color:var(--accent,#3b6df0)!important;font-weight:600}
+.bds-mini .td:hover{background:color-mix(in srgb,var(--accent,#3b6df0) 10%,transparent)!important}
+/* the summary under the month calendar */
+.bds-mini .sm{margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#e1e5ee)}
+.bds-mini .sm h3{margin:0 0 8px;font-size:15px;font-weight:700}
+.bds-mini .sc{padding:10px 12px;margin-bottom:8px;border-radius:var(--r-sm,12px);background:var(--chip,#eef1f8);border:1px solid var(--line,#e1e5ee)}
+.bds-mini .st{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+.bds-mini .st b{font-size:14px}.bds-mini .st small{font-size:12px;color:var(--muted,#6b7488);white-space:nowrap}
+.bds-mini .sr{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:13.5px}
+.bds-mini .sr span{flex:1;min-width:0}
+.bds-mini .sr b{font-size:15px;font-variant-numeric:tabular-nums;min-width:2.5ch;text-align:right}
+.bds-mini .sr i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--muted,#6b7488)}
+.bds-mini .sr i.b{background:var(--accent,#3b6df0)}.bds-mini .sr i.p{background:#1f9d48}.bds-mini .sr i.n{background:#d98a00}.bds-mini .sr i.c{background:#d64545}
+.bds-mini .sr.q{color:var(--muted,#6b7488);font-size:12.5px}.bds-mini .sr.q i{background:transparent;box-shadow:inset 0 0 0 2px var(--muted,#6b7488)}
+.bds-mini .sn{margin:4px 2px 0;font-size:11.5px;color:var(--muted,#6b7488)}

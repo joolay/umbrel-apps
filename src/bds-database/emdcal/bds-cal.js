@@ -187,21 +187,28 @@
   /* the same day n calendar months before d (30 April minus 2 months is 28/29 February) */
   function back(d, n) { var f = new Date(d.getFullYear(), d.getMonth() - n, 1); f.setDate(Math.min(d.getDate(), new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate())); return iso(f); }
   /* the bubble for a booking, from the patient's last visit before the day of the booking (owner, 07/12/2026):
-     New = no history; Recent = under 2 months; -6m = 2 to 6 months; +6m = 6 months to 1 year; +1y = 1 to 1.5 years; +1.5y = 1.5 to 2 years; and on in half years (+2y, +2.5y ...) */
+     New = no history; 1d ... 14d; +2w, +3w ... up to 2 months; +2m, +3m, +4m, +5m up to 6 months; +6m = 6 months to 1 year; +1y = 1 to 1.5 years; +1.5y = 1.5 to 2 years; and on in half years */
   function mark(ev) {
     var u = String(ev && ev.pat_refunid || "").toUpperCase(); if (!u) return "";
     if (!(u in FIRST)) { history(u); return ""; }
     var d = new Date(ev.start), day = iso(d), h = FIRST[u];
     if (!h.first || h.first >= day) return "New";
     var last = ""; (h.visits || []).forEach(function (v) { if (v < day && v > last) last = v; }); if (!last) return "";
-    if (last >= back(d, 2)) return "Recent";
-    if (last >= back(d, 6)) return "-6m";
+    if (last >= back(d, 2)) {      // under 2 months (owner, 07/12/2026): 1d ... 14d, then +2w, +3w ... in whole weeks
+      var p = function (x) { x = x.split("-"); return Date.UTC(+x[0], +x[1] - 1, +x[2]); }, days = Math.round((p(day) - p(last)) / 864e5);
+      return days <= 14 ? days + "d" : "+" + Math.floor(days / 7) + "w";
+    }
+    for (var mo = 3; mo <= 6; mo++) if (last >= back(d, mo)) return "+" + (mo - 1) + "m";      // 2 to 6 months: +2m, +3m, +4m, +5m
     if (last >= back(d, 12)) return "+6m";
     for (var n = 18; n <= 600; n += 6) if (last >= back(d, n)) return "+" + (n - 6) / 12 + "y";
     return "+50y";
   }
-  function markClass(m) { return m === "Recent" ? " bds-recent" : m === "-6m" ? " bds-m6" : m === "+6m" ? " bds-ago" : m.charAt(0) === "+" ? " bds-ago bds-old" : ""; }      /* +1y and longer red (owner, 07/12/2026) */
-  function markTitle(m) { return m === "New" ? "New patient: no previous history" : m === "Recent" ? "Last visit less than 2 months before this booking" : m === "-6m" ? "Last visit 2 to 6 months before this booking" : m === "+6m" ? "Last visit 6 months to 1 year before this booking" : "Last visit more than " + m.slice(1).replace("y", " year" + (m === "+1y" ? "" : "s")) + " before this booking"; }
+  function markClass(m) { return /^\d+d$|w$/.test(m) ? " bds-recent" : /^\+[2-5]m$/.test(m) ? " bds-m6" : m === "+6m" ? " bds-ago" : m.charAt(0) === "+" ? " bds-ago bds-old" : ""; }      /* +1y and longer red (owner, 07/12/2026) */
+  function markTitle(m) {
+    if (m === "New") return "New patient: no previous history";
+    var n = m.replace(/\D*$/, "").replace("+", ""), u = m.slice(-1), w = { d: " day", w: " week", m: " month", y: " year" }[u] + (n === "1" ? "" : "s");
+    return m.charAt(0) === "+" ? "Last visit more than " + n + w + " before this booking" : "Last visit " + n + w + " before this booking";
+  }
   /* the bubble sits on the top border, just left of eMD's status icons */
   function bubble(box, ev) {
     var old = box.querySelector(".bds-new"), m = mark(ev);
@@ -340,6 +347,73 @@
         if (evs.length > show) { var m = doc.createElement("span"); m.className = "bds-more"; m.textContent = "+" + (evs.length - show) + " more"; old.appendChild(m); }
       } catch (e) { /* leave this day as eMD draws it */ }
     });
+  }
+  /* desktop day view: a month calendar in the space on the right (owner, 07/12/2026). The day shown is filled, today is ringed, the days BDS hides are dimmed;
+     click a day to open it, the arrows change the month shown, Today goes back to today. The day view moves the way eMD's own Today button moves it
+     (its viewDateChange, so eMD loads that day's bookings as usual), or else by stepping with eMD's arrows. */
+  var MINI = { m: null, k: "" }, MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function viewDate() { try { var dv = doc.querySelector("mwl-calendar-day-view"), v = dv && window.ng.probe(dv).componentInstance.viewDate; return v ? new Date(v) : null; } catch (e) { return null; } }
+  function goDate(t) {
+    t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    try {
+      var el = doc.querySelector("[mwlcalendartoday]"), dbg = el && window.ng.probe(el), inst = null;
+      ((dbg && dbg.providerTokens) || []).forEach(function (k) { try { var x = dbg.injector.get(k); if (x && x.viewDateChange && typeof x.viewDateChange.emit === "function") inst = x; } catch (e) { /* not this one */ } });
+      if (inst) { inst.viewDateChange.emit(t); return; }
+    } catch (e) { /* step instead */ }
+    var cur = viewDate(); if (!cur) return;
+    var n = Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - Date.UTC(cur.getFullYear(), cur.getMonth(), cur.getDate())) / 864e5);
+    if (Math.abs(n) > 93) return; for (var i = 0; i < Math.abs(n); i++) nav(n > 0 ? "next" : "prev");
+  }
+  /* the summary under the month calendar (owner, 07/12/2026): booked patients, Present, Not kept and Cancelled for the week (Monday to Sunday) and the month of the day shown.
+     Numbers only, from /api/calendar/counts (all doctors, as eMD records the status); read again after 90 s */
+  var CNT = {};
+  function cnt(from, to) {
+    var k = from + "/" + to, c = CNT[k] || (CNT[k] = { v: null, at: 0, busy: false });
+    if (!c.busy && Date.now() - c.at > 90e3) {
+      c.busy = true; c.at = Date.now();
+      try { fetch("/api/calendar/counts?from=" + from + "&to=" + to, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { c.busy = false; if (j && (typeof j.booked === "number" || j.offline)) { c.v = j; soon(); } else c.at = Date.now() - 60e3; }).catch(function () { c.busy = false; c.at = Date.now() - 60e3; }); } catch (e) { c.busy = false; }
+    }
+    return c.v;
+  }
+  function summary(vd) {
+    var ws = new Date(vd.getFullYear(), vd.getMonth(), vd.getDate() - ((vd.getDay() + 6) % 7)), we = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 6);
+    var ms = new Date(vd.getFullYear(), vd.getMonth(), 1), me = new Date(vd.getFullYear(), vd.getMonth() + 1, 0), sh = function (d) { return d.getDate() + " " + MON[d.getMonth()].slice(0, 3); };
+    var parts = [["This week", sh(ws) + " to " + sh(we), cnt(iso(ws), iso(we))], [MON[vd.getMonth()], String(vd.getFullYear()), cnt(iso(ms), iso(me))]];
+    var sig = JSON.stringify(parts.map(function (x) { return x[2]; }));
+    var h = '<div class="sm"><h3>Summary</h3>' + parts.map(function (x) {
+      var v = x[2], num = function (k) { return !v ? "\u2026" : v.offline ? "\u2013" : String(v[k] || 0); };
+      return '<div class="sc"><div class="st"><b>' + x[0] + "</b><small>" + x[1] + "</small></div>" +
+        [["booked", "Booked patients", "b"], ["present", "Present", "p"], ["notKept", "Not kept", "n"], ["cancelled", "Cancelled", "c"]].map(function (r) { return '<div class="sr"><i class="' + r[2] + '"></i><span>' + r[1] + "</span><b>" + num(r[0]) + "</b></div>"; }).join("") +
+        (v && v.pending ? '<div class="sr q"><i></i><span>Online requests waiting</span><b>' + v.pending + "</b></div>" : "") + "</div>";
+    }).join("") + '<p class="sn">' + (parts[0][2] && parts[0][2].offline ? "eMD can't be reached right now." : "All doctors, as eMD records each appointment.") + "</p></div>";
+    return { h: h, sig: sig };
+  }
+  function daymini() {
+    var dv = doc.querySelector(".cal-day-view"), host = dv && (dv.closest("mwl-calendar-day-view") || dv), old = doc.querySelector(".bds-mini");
+    var on = !!host && vmode() === "day" && (P || window).matchMedia("(hover:hover) and (pointer:fine) and (min-width:1000px)").matches;
+    if (!on) { if (old) old.remove(); root.classList.remove("bds-hasmini"); return; }
+    var par = host.parentElement; par.classList.add("bds-minihost"); root.classList.add("bds-hasmini");
+    var vd = viewDate() || new Date(), now = new Date();
+    if (!MINI.m || MINI.k !== vd.toDateString()) { MINI.m = new Date(vd.getFullYear(), vd.getMonth(), 1); MINI.k = vd.toDateString(); }
+    var sum = summary(vd), key = MINI.m.getFullYear() + "-" + MINI.m.getMonth() + "|" + vd.toDateString() + "|" + now.toDateString() + "|" + excl().join() + "|" + sum.sig;
+    if (old && old.parentElement === par && old.previousElementSibling === host && old.getAttribute("data-k") === key) return;
+    if (old) old.remove();
+    var y = MINI.m.getFullYear(), mo = MINI.m.getMonth(), first = new Date(y, mo, 1), start = new Date(y, mo, 1 - ((first.getDay() + 6) % 7)), x = excl();
+    var h = '<div class="mh"><button type="button" class="nv" data-mm="-1" aria-label="Previous month">&#8249;</button><b>' + MON[mo] + " " + y + '</b><button type="button" class="nv" data-mm="1" aria-label="Next month">&#8250;</button></div><div class="g">';
+    ["M", "T", "W", "T", "F", "S", "S"].forEach(function (w) { h += '<span class="wd">' + w + "</span>"; });
+    for (var i = 0; i < 42; i++) {
+      var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), c = "d";
+      if (d.getMonth() !== mo) c += " out"; if (x.indexOf(d.getDay()) >= 0) c += " off"; if (d.toDateString() === now.toDateString()) c += " today"; if (d.toDateString() === vd.toDateString()) c += " sel";
+      h += '<button type="button" class="' + c + '" data-d="' + iso(d) + '" aria-label="' + d.toDateString() + '">' + d.getDate() + "</button>";
+    }
+    h += '</div><button type="button" class="td" data-d="' + iso(now) + '">Today</button>' + sum.h;
+    var box = doc.createElement("aside"); box.className = "bds-mini"; box.setAttribute("data-k", key); box.innerHTML = h;
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("button"); if (!b) return;
+      if (b.hasAttribute("data-mm")) { MINI.m = new Date(MINI.m.getFullYear(), MINI.m.getMonth() + +b.getAttribute("data-mm"), 1); daymini(); return; }
+      var p = (b.getAttribute("data-d") || "").split("-"); if (p.length === 3) goDate(new Date(+p[0], +p[1] - 1, +p[2]));
+    });
+    host.insertAdjacentElement("afterend", box);
   }
   /* day view: eMD draws every appointment 150px wide at the left; here they grow with the page (overlapping ones share the width) */
   function dayfit() {
@@ -514,7 +588,7 @@
     [].forEach.call(body.querySelectorAll(".bds-half"), function (h) { if (h.textContent.trim().length > 24) h.classList.add("bds-wide"); });
     squeeze();
   }
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); dayfit(); widen(); sheet(); }, 60); }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); daymini(); dayfit(); widen(); sheet(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { refresh: function () { setTimeout(function () { redraw(); }, 2000); }, look: look, close: closeall, openBookings: function () { setmin(false); }, bookings: function (n, items, may) { if (items) { PENDING = items; MAYBOOK = !!may; } if (P) { if (n > (P.BDS_OBN || 0)) setmin(false); P.BDS_OBN = n; } root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };

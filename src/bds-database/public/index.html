@@ -376,8 +376,24 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     }
     $("#wastat").innerHTML = waAdminStatus(j);
   }
+  /* live WhatsApp: a long request to api/whatsapp/events (sent with the sign-in header) says the moment anything changes, and the screen refreshes at once;
+     the timed checks below stay as a back-up. Closed while the app is in the background, opened again when it comes back. */
+  var WAL = { on: false, ctl: null, t: null, k: null, fail: 0 };
+  function waLive() {
+    if (WAL.on || !S.me || document.hidden || !window.ReadableStream || !window.AbortController || !window.TextDecoder) return;
+    WAL.on = true; var ctl = new AbortController(), h = {}; WAL.ctl = ctl; if (tok()) h[HEAD] = tok();
+    fetch("api/whatsapp/events", { headers: h, cache: "no-store", signal: ctl.signal }).then(function (r) {
+      if (!r.ok || !r.body) throw new Error("events " + r.status); WAL.fail = 0; var rd = r.body.getReader(), dec = new TextDecoder(), buf = "";
+      function pump() { return rd.read().then(function (x) { if (x.done) return; buf += dec.decode(x.value, { stream: true }); var parts = buf.split("\n\n"); buf = parts.pop(); if (parts.some(function (q) { return /^data:/m.test(q); })) waKick(); return pump(); }); }
+      return pump();
+    }).catch(function () { WAL.fail++; }).then(function () {
+      WAL.on = false; if (ctl.signal.aborted || !S.me) return; clearTimeout(WAL.t); WAL.t = setTimeout(waLive, WAL.fail ? Math.min(30000, 1000 * Math.pow(2, Math.min(WAL.fail, 5))) : 500);
+    });
+  }
+  function waKick() { clearTimeout(WAL.k); WAL.k = setTimeout(pollWa, 80); }
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { if (WAL.ctl) WAL.ctl.abort(); WAL.on = false; } else if (S.me) { waLive(); pollWa(); } });
   function pollWa() {
-    if (!S.me) return; var b = $("#wabtn");
+    if (!S.me) { if (WAL.ctl) WAL.ctl.abort(); WAL.on = false; return; } waLive(); var b = $("#wabtn");
     api("api/whatsapp").then(function (j) {
       S.wa = j; var on = waOn(); b.hidden = !on; var n = $("#wan"); n.hidden = !j.unread; n.textContent = j.unread > 99 ? "99+" : String(j.unread || ""); var dt = $("#wadot"); if (dt) dt.className = "tb-dot " + (j.connected ? "on" : "bad"); b.title = (j.connected ? "WhatsApp online" : "WhatsApp offline") + (j.unread ? " · " + j.unread + " unread message" + (j.unread === 1 ? "" : "s") : "");
       if (S.view === "settings" && S.stab === "wa") waAdmin(j);

@@ -76,6 +76,17 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual(r.events.length, 2); assert.strictEqual(r.events[0].start, "2026-12-04T08:00"); assert.ok(hdrs.every(h => h && h.origin && h.referer), "sends the eMD origin"); const pe = r.events[1]; assert.deepStrictEqual([pe.title, pe.kind, pe.unid, pe.phone, pe.plan, pe.verified], ["Test Patient", "patient", "ABCDEF0123456789ABCDEF0123456789", "0821234567", "Discovery · Classic", true]); assert.strictEqual(r.events[0].kind, "booking"); assert.ok(urls.every(u => u.startsWith("https://node.e-md.co.za:3011/")));
     fs.writeFileSync(path.join(process.env.DATA_DIR, "emd.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR, "emd.json"), "utf8")), calShift: 2 }));
     const r2 = await require("./cal")({ dataDir: process.env.DATA_DIR, fetchImpl: fk }).events("2026-12-04", "2026-12-04"); assert.strictEqual(r2.events[0].start, "2026-12-04T10:00");
+    {      // summary counts: patients only (not Lunch), cancelled ones asked for too, pending and declined online requests not counted as booked, numbers only
+      const P = (id, day, st) => ({ id, start: day + "T08:00:00.000Z", end: day + "T08:30:00.000Z", patient_name: "Someone " + id, pat_refunid: "abcdef0123456789abcdef01234567" + String(id).padStart(2, "0"), appointment_status: st });
+      const rows = [P(1, "2026-12-07", "Present"), P(2, "2026-12-07", "Cancelled"), P(3, "2026-12-08", "Not Kept"), P(4, "2026-12-09", "Not Kept (Billed)"), P(5, "2026-12-10", "Accepted"), P(6, "2026-12-11", "Pending"), P(7, "2026-12-11", "Declined"), P(8, "2026-12-30", "Present"),
+        { id: "L", start: "2026-12-07T11:00:00.000Z", end: "2026-12-07T12:00:00.000Z", title: "LUNCH", appointment_status: "Accepted" }];
+      const cu = [], fc = async u => { cu.push(u); return { ok: true, json: async () => (u.includes("doctorcal") ? [{ refunid: "D2A84A824CEF2BA842258B5E0", dr_namefull: "Dr Test" }] : rows) }; };
+      const c2 = require("./cal")({ dataDir: process.env.DATA_DIR, fetchImpl: fc }), w = await c2.counts("2026-12-07", "2026-12-13");
+      assert.deepStrictEqual(w, { from: "2026-12-07", to: "2026-12-13", booked: 5, present: 1, notKept: 2, cancelled: 1, pending: 1 });
+      assert.ok(cu.some(u => /show_cancelled=true/.test(u)), "asks eMD for cancelled appointments too");
+      const mth = await c2.counts("2026-12-01", "2026-12-31"); assert.strictEqual(mth.booked, 6); assert.strictEqual(mth.present, 2);
+      await assert.rejects(c2.counts("2026-01-01", "2026-12-31"), /two months/);
+    }
   });
   await ok("access: Doctor role exists, defaults to everything but admin-only, saves its own ticks", async () => {
     assert.ok(require("./accounts").ROLES.includes("doctor"));
@@ -255,6 +266,16 @@ const fake = http.createServer((req, res) => {
     }
     sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN2" }, message: { extendedTextMessage: { text: "Hello?" } }, pushName: "Stranger" }] });
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 1);
+    {      // live updates: an open /api/whatsapp/events stream gets a "data:" line straight after a message is typed on the practice phone (no content in it), and needs a sign-in
+      assert.strictEqual((await fetch(`http://127.0.0.1:${port}/api/whatsapp/events`)).status, 401);
+      const ac = new AbortController(), r = await fetch(`http://127.0.0.1:${port}/api/whatsapp/events`, { headers: { "x-gd-token": T.assistant }, signal: ac.signal });
+      assert.strictEqual(r.status, 200); assert.match(r.headers.get("content-type"), /event-stream/);
+      const rd = r.body.getReader(), dec = new TextDecoder(); let got = ""; const t0 = Date.now();
+      const until = async re => { while (!re.test(got)) { const x = await Promise.race([rd.read(), new Promise((_, j) => setTimeout(() => j(new Error("no live update within 2 s")), 2000))]); if (x.done) break; got += dec.decode(x.value); } };
+      await until(/: ok/);
+      sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "LIVE1", fromMe: true }, message: { conversation: "secret words" } }] });
+      await until(/^data: \d+/m); assert.ok(Date.now() - t0 < 1500, "arrives at once"); assert.ok(!/secret/.test(got), "no message content in the stream"); ac.abort();
+    }
     {      // read on the practice phone: WhatsApp's read-self update, or the chat's unread count dropping to 0, marks it read in BDS too (no extra blue ticks sent)
       const before = readSent.length;
       sk.ev.emit("messages.update", [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN2", fromMe: false }, update: { status: 4 } }]);
