@@ -353,6 +353,8 @@ const fake = http.createServer((req, res) => {
     assert.deepStrictEqual(w.list().map(x => x.id), ["2", "3"]); assert.strictEqual(w.list()[0].doctor, "Dr Test"); assert.strictEqual(w.list()[0].unid, "ABCDEF0123456789ABCDEF0123456789"); assert.strictEqual(heard[1], "3:");
     w.sync([{ id: "2", status: "Present" }, { id: "3", status: "Submitted" }]); assert.deepStrictEqual(w.list().map(x => x.id), ["2"], "no longer Present drops off");
     w.dismiss("2"); assert.strictEqual(w.list().length, 0); w.mark({ id: "4", status: "Present" }, ""); w.mark({ id: "5", status: "Present" }, ""); w.dismissAll(); assert.strictEqual(w.list().length, 0);
+    assert.ok(w.isPresent("Patient Present") && w.isPresent("Arrived") && !w.isPresent("Not present") && !w.isPresent("Appointment Not Kept") && !w.isPresent("Cancelled"));
+    w.sync([{ id: "7", status: "Arrived" }], "u9"); assert.strictEqual(w.list().find(x => x.id === "7").by, "u9", "the person who just saved in BDS's calendar is the marker"); w.dismissAll();
     w.mark({ id: "6", status: "Present" }, ""); assert.ok(!w.sync([{ id: "6", status: "Present" }]), "already listed");
     const w2 = W({ dataDir: dir, today: () => d }); assert.deepStrictEqual(w2.list().map(x => x.id), ["6"], "kept across a restart");
     d = "2026-12-09"; assert.strictEqual(w2.list().length, 0, "a new day starts empty");

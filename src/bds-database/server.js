@@ -164,19 +164,27 @@ wait.onChange((rev, added) => {
   push.notify("present", { title: "BDS Database", body: n === 1 ? "A patient is waiting" : n + " patients are waiting", tag: "bds-present", view: "wait" }, id => calFor(id) && !watching.get(id) && !(markers.size === 1 && markers.has(id)))
     .catch(e => console.error("push", e.message));
 });
-const waitTick = async () => {
-  if (!streams || off.isDown()) return;
-  try { const day = cal.wallOf(new Date().toISOString()).slice(0, 10), r = await cal.events(day, day);
-    wait.sync((r.events || []).filter(e => e.kind === "patient").map(e => ({ id: e.id, status: e.status, unid: e.unid, name: e.title, start: e.start, doctor: e.doctor }))); } catch { /* eMD not reachable this minute */ }
+const SAVES = [], DIAG = { save: null, sync: null };      // DIAG: shapes only (endpoint, field names, status words), never names, for checking how eMD records Present
+const saverNow = () => { const t = Date.now(); while (SAVES.length && t - SAVES[0].t > 30000) SAVES.shift(); const ids = [...new Set(SAVES.map(x => x.id))]; return ids.length === 1 ? ids[0] : ""; };
+let ticking = null;
+const waitTick = async force => {
+  if ((!streams && !force) || off.isDown()) return; if (ticking) return ticking;
+  ticking = (async () => { try { const day = cal.wallOf(new Date().toISOString()).slice(0, 10), r = await cal.events(day, day, true), ev = (r.events || []).filter(e => e.kind === "patient");
+    DIAG.sync = { at: Date.now(), day, patients: ev.length, statuses: [...new Set(ev.map(e => e.status))].slice(0, 20), present: ev.filter(e => wait.isPresent(e.status)).length };
+    wait.sync(ev.map(e => ({ id: e.id, status: e.status, unid: e.unid, name: e.title, start: e.start, doctor: e.doctor })), saverNow()); } catch (e) { DIAG.sync = { at: Date.now(), error: String(e.message || e).slice(0, 120) }; } finally { ticking = null; } })();
+  return ticking;
 };
-const waitT = setInterval(waitTick, 60000); if (waitT.unref) waitT.unref();
-/* eMD's calendar inside BDS saved an appointment (POST .../calevents/<db>/<form>/<id> with the whole appointment): note Present straight away */
+const waitT = setInterval(waitTick, 30000); if (waitT.unref) waitT.unref();
+/* eMD's calendar inside BDS saved something: whoever it was is the likely marker for 30 s, and today's calendar is read again at once (and once more) */
 function sawSave(user, rest, body) {
-  try { if (!/calevents\//.test(rest) || !body || !body.length) return; const j = JSON.parse(body.toString()); if (!j || typeof j !== "object" || !("appointment_status" in j)) return;
-    const id = String(j.id || j._id || decodeURIComponent(rest.split("?")[0].split("/").pop() || "")); if (!id) return;
-    wait.mark({ id, status: j.appointment_status, unid: j.pat_refunid, name: j.patient_name || j.title, start: j.start ? cal.wallOf(j.start) : "" }, user.id);
-    setTimeout(waitTick, 4000);      // fills in the doctor and anything else from the calendar itself
-  } catch { /* not an appointment */ }
+  SAVES.push({ id: user.id, t: Date.now() });
+  let j = null; try { j = body && body.length ? JSON.parse(body.toString()) : null; } catch { j = null; }
+  DIAG.save = { at: Date.now(), path: String(rest).split("?")[0].replace(/[0-9A-Fa-f]{16,}/g, "<id>").replace(/\/\d+(?=\/|$)/g, "/<n>").slice(0, 120), json: !!j, keys: j && typeof j === "object" ? Object.keys(j).slice(0, 40) : [], status: j && typeof j === "object" ? String(j.appointment_status || "").slice(0, 40) : "" };
+  try { if (j && typeof j === "object" && "appointment_status" in j && /calevents\//.test(rest)) {
+    const id = String(j.id || j._id || decodeURIComponent(rest.split("?")[0].split("/").pop() || ""));
+    if (id) wait.mark({ id, status: j.appointment_status, unid: j.pat_refunid, name: j.patient_name || j.title, start: j.start ? cal.wallOf(j.start) : "" }, user.id);
+  } } catch { /* not an appointment */ }
+  setTimeout(() => waitTick(true), 2500); setTimeout(() => waitTick(true), 9000);
 }
 
 async function api(req, res, p, user, url) {
@@ -188,7 +196,7 @@ async function api(req, res, p, user, url) {
     need(user, "calendar");
     if (p === "/api/waiting" && m === "GET") {
       const rows = await Promise.all(wait.list().map(async x => { let mark = ""; if (x.unid && !off.isDown()) { try { mark = wait.bubble(x.start.slice(0, 10), await Promise.race([visits.first(x.unid), new Promise(r => setTimeout(() => r(null), 4000))])); } catch { mark = ""; } } return { ...x, time: x.start.slice(11, 16), mark }; }));
-      return send(res, 200, { rev: wait.rev(), list: rows });
+      return send(res, 200, { rev: wait.rev(), list: rows, diag: can(user, "settings") ? DIAG : undefined });
     }
     if (p === "/api/waiting/dismiss" && m === "POST") { const b = await J(); audit(user, "waiting.dismiss"); return send(res, 200, wait.dismiss(String(b.id || ""))); }
     if (p === "/api/waiting/dismiss-all" && m === "POST") { audit(user, "waiting.dismissall"); return send(res, 200, wait.dismissAll()); }
@@ -483,7 +491,7 @@ async function emdCal(req, res, url) {
       const key = api[1] + "/" + api[2] + url.search.replace(/([?&])ts=\d+/, "$1") + "|" + (req.headers.authorization || ""); let hit = LOOK.get(key);
       if (!hit || Date.now() - hit.t > 5000) { hit = { t: Date.now(), p: ask() }; if (LOOK.size > 200) LOOK.clear(); LOOK.set(key, hit); hit.p.catch(() => LOOK.delete(key)); }
       r = await hit.p;
-    } else { if (method !== "GET") LOOK.clear(); r = await ask(); if (method !== "GET") { LOOK.clear(); if (r.status >= 200 && r.status < 300) sawSave(user, api[2], body); } }
+    } else { if (method !== "GET") LOOK.clear(); r = await ask(); if (method !== "GET") { LOOK.clear(); if (r.status >= 200 && r.status < 300) sawSave(user, "p" + api[1] + "/" + api[2], body); } }
     res.writeHead(r.status, { "content-type": r.type, "cache-control": "no-store" }); return res.end(r.buf);
   }
   if (req.method !== "GET") { res.writeHead(405); return res.end(); }

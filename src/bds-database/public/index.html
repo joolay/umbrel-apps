@@ -448,6 +448,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
       if (can("calendar")) h += '<label class="chk" style="margin-top:10px"><input type="checkbox" data-act="chime"' + (chimeOn() ? " checked" : "") + '> Chime on this device when a patient is marked present</label>';
       h += '<p class="hint" style="margin-top:10px">Notifications say only how many messages are waiting, never who sent them or what they say. They are not sent while you have BDS open on screen.' + (DESK ? " On this computer the count also shows in the tab title and on the app icon while BDS is open in the background." : "") + "</p>";
       box.innerHTML = h;
+      if (can("settings") && can("calendar")) api("api/waiting").then(function (w) { if (w.diag && box.isConnected) box.insertAdjacentHTML("beforeend", waitDiag(w.diag)); }).catch(function () {});
     }).catch(function (e) { box.innerHTML = '<p class="hint">' + esc(e.message) + "</p>"; });
   }
   function pushOn(want) {
@@ -476,7 +477,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     var b = $("#waitbtn"); if (!S.me || !can("calendar")) { if (b) b.hidden = true; return; }
     api("api/waiting").then(function (j) {
       var list = j.list || [], first = WT.list === null, fresh = list.filter(function (x) { return !WT.ids[x.id]; });
-      WT.list = list; WT.ids = {}; list.forEach(function (x) { WT.ids[x.id] = 1; });
+      WT.list = list; WT.diag = j.diag || null; WT.ids = {}; list.forEach(function (x) { WT.ids[x.id] = 1; });
       if (!first && fresh.some(function (x) { return x.by !== S.me.id; }) && chimeOn()) chime();
       b.hidden = !list.length; var n = $("#waitn"); n.hidden = !list.length; n.textContent = list.length > 99 ? "99+" : String(list.length);
       b.title = list.length ? list.length + (list.length === 1 ? " patient" : " patients") + " waiting" : "Patients waiting";
@@ -484,11 +485,13 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
       if (S.goWait && list.length) { S.goWait = false; waitShow(); }
     }).catch(function () {});
   }
+  function waitDiag(g) { return '<p class="hint" style="font-size:12px">Check (admins only): ' + (g.sync ? (g.sync.error ? "calendar not read: " + esc(g.sync.error) : "today's calendar read " + hm(g.sync.at) + ", " + g.sync.patients + " patients, " + g.sync.present + " present; statuses: " + esc((g.sync.statuses || []).join(", "))) : "calendar not read yet") + (g.save ? ". Last calendar save " + hm(g.save.at) + ": " + esc(g.save.path) + (g.save.status ? " (" + esc(g.save.status) + ")" : g.save.json ? "" : " (not JSON)") : "") + ".</p>"; }
   function waitShow() {
     var l = WT.list || [], h = '<form method="dialog"><h2>Patients waiting</h2>';
     h += l.length ? '<ul class="wtl">' + l.map(function (x) {
       return '<li><span class="wtm">' + esc(x.time || "") + '</span><span class="wtx"><b>' + (x.unid ? '<button type="button" class="lnk" data-act="waitopen" data-u="' + esc(x.unid) + '">' + esc(x.name || "Patient") + "</button>" : esc(x.name || "Patient")) + wmark(x.mark) + (x.unid ? popMark(x.unid) : "") + '<span class="wpr" title="Marked present">Present ' + hm(x.at) + "</span></b>" + (x.doctor ? "<small>" + esc(x.doctor) + "</small>" : "") + '</span><button type="button" class="btn" data-act="waitdis" data-id="' + esc(x.id) + '">Dismiss</button></li>';
     }).join("") + "</ul>" : '<p class="hint wtnone">Nobody is waiting.</p>';
+    if (WT.diag) h += waitDiag(WT.diag);
     h += '<div class="dl-actions">' + (l.length > 1 ? '<button type="button" class="btn" data-act="waitall">Dismiss all</button>' : "") + '<button class="btn" value="cancel">Close</button></div></form>';
     open(h); popScan();
   }
