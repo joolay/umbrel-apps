@@ -4,7 +4,8 @@
 // (2) today's calendar is read every minute while BDS is open, which also catches Present set in eMD itself (then nobody is "the marker").
 "use strict";
 const fs = require("fs"), path = require("path");
-const PRESENT = /^present/i;
+// eMD's word for it is not certain ("Present", "Patient Present", "Arrived"...): anything saying present, arrived or attended, but not "not ..." or "cancelled"
+const isPresent = st => { st = String(st || ""); return /present|arrived|attend/i.test(st) && !/\bnot\b|cancel|declin/i.test(st); };
 
 module.exports = function waiting({ dataDir, today, now } = {}) {
   const FILE = path.join(dataDir, "waiting.json"), clock = now || Date.now;
@@ -24,23 +25,23 @@ module.exports = function waiting({ dataDir, today, now } = {}) {
   function mark(e, by) {
     const d = load(), id = clean(e && e.id, 40); if (!id) return false;
     const has = d.list.find(x => x.id === id);
-    if (!PRESENT.test(String(e.status || ""))) { if (!has) return false; d.list = d.list.filter(x => x.id !== id); changed(); return true; }
+    if (!isPresent(e.status)) { if (!has) return false; d.list = d.list.filter(x => x.id !== id); changed(); return true; }
     if (!d.seen.includes(id)) d.seen.push(id); if (d.seen.length > 2000) d.seen.splice(0, d.seen.length - 2000);
     if (has) return false;
     const x = entry({ ...e, id }, by); d.list.push(x); if (d.list.length > 100) d.list.splice(0, d.list.length - 100); changed([x]); return true;
   }
   /* today's calendar as read now: new Presents are added (by nobody); patients no longer Present drop off. The first read of a day only notes who is
      already Present, so opening BDS mid-morning does not chime for everyone who arrived earlier. */
-  function sync(events) {
+  function sync(events, who) {
     const d = load(), first = !d.seeded, added = [];
     const now = new Map((events || []).filter(e => e && e.id != null).map(e => [String(e.id), e]));
     for (const [id, e] of now) {
-      if (!PRESENT.test(String(e.status || ""))) continue;
+      if (!isPresent(e.status)) continue;
       if (d.seen.includes(id)) continue; d.seen.push(id);
-      if (!first) { const x = entry({ ...e, id }, ""); d.list.push(x); added.push(x); }
+      if (!first) { const x = entry({ ...e, id }, who || ""); d.list.push(x); added.push(x); }
     }
     for (const x of d.list) { const e = now.get(x.id); if (!e) continue; if (!x.doctor && e.doctor) x.doctor = clean(e.doctor, 80); if (!x.unid && e.unid) x.unid = String(e.unid).toUpperCase(); if (e.start) x.start = clean(e.start, 30); if (e.name) x.name = clean(e.name, 120); }
-    const before = d.list.length; d.list = d.list.filter(x => { const e = now.get(x.id); return !e || PRESENT.test(String(e.status || "")); });
+    const before = d.list.length; d.list = d.list.filter(x => { const e = now.get(x.id); return !e || isPresent(e.status); });
     d.seeded = true;
     if (added.length || before !== d.list.length) changed(added); else if (first) save();
     return added.length;
@@ -62,5 +63,5 @@ module.exports = function waiting({ dataDir, today, now } = {}) {
     for (let n = 18; n <= 600; n += 6) if (last >= back(n)) return "+" + (n - 6) / 12 + "y";
     return "+50y";
   }
-  return { bubble, mark, sync, dismiss, dismissAll, list, onChange, rev: () => rev, PRESENT };
+  return { bubble, mark, sync, dismiss, dismissAll, list, onChange, rev: () => rev, isPresent };
 };

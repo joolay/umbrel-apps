@@ -371,7 +371,7 @@
       } catch (e) { /* leave this day as eMD draws it */ }
     });
   }
-  /* desktop day view: a month calendar in the space on the right (owner, 07/12/2026). The day shown is filled, today is ringed, the days BDS hides are dimmed;
+  /* desktop day view (and tablets in landscape, 08/12/2026): a month calendar in the space on the right (owner, 07/12/2026). The day shown is filled, today is ringed, the days BDS hides are dimmed;
      click a day to open it, the arrows change the month shown, Today goes back to today. The day view moves the way eMD's own Today button moves it
      (its viewDateChange, so eMD loads that day's bookings as usual), or else by stepping with eMD's arrows. */
   var MINI = { m: null, k: "" }, MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -413,8 +413,9 @@
   }
   function daymini() {
     var dv = doc.querySelector(".cal-day-view"), host = dv && (dv.closest("mwl-calendar-day-view") || dv), old = doc.querySelector(".bds-mini");
-    var on = !!host && vmode() === "day" && (P || window).matchMedia("(hover:hover) and (pointer:fine) and (min-width:1000px)").matches;
-    if (!on) { if (old) old.remove(); root.classList.remove("bds-hasmini"); return; }
+    var mq = function (q) { return (P || window).matchMedia(q).matches; }, tab = mq("(hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:900px)");      /* and tablets held sideways (owner, 08/12/2026) */
+    var on = !!host && vmode() === "day" && (tab || mq("(hover:hover) and (pointer:fine) and (min-width:1000px)")); root.classList.toggle("bds-minitab", on && tab);
+    if (!on) { if (old) old.remove(); root.classList.remove("bds-hasmini"); root.classList.remove("bds-minitab"); return; }
     var par = host.parentElement; par.classList.add("bds-minihost"); root.classList.add("bds-hasmini");
     var vd = viewDate() || new Date(), now = new Date();
     if (!MINI.m || MINI.k !== vd.toDateString()) { MINI.m = new Date(vd.getFullYear(), vd.getMonth(), 1); MINI.k = vd.toDateString(); }

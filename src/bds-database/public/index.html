@@ -371,7 +371,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   function renderWa() {
     if (!waOn()) { $("#main").innerHTML = '<p class="empty">WhatsApp is not available to you. Ask the admin.</p>'; return; }
     if (WA.open) {
-      var T = WA.thread; $("#main").innerHTML = '<div class="card ph"><div class="row" style="margin-bottom:6px"><button class="btn" data-act="waall">All chats</button></div><div class="wahead">' + waAv(WA.open, T && T.pp) + '<div><h1 style="margin:0">' + esc((T && T.name) || "+" + WA.open) + (T ? waAlias(T) : "") + "</h1><p style=\"margin:0\">+" + esc(WA.open) + "</p>" + '</div></div><div class="wam" id="wamsgs">' + (T ? waMsgsHtml(T.messages) : '<p class="hint">Loading…</p>') + "</div>" + (T ? waComposer(WA.open, "", false, S.wa.connected) : "") + "</div>"; var el = $("#wamsgs"); if (el) el.scrollTop = el.scrollHeight; return;
+      var T = WA.thread; $("#main").innerHTML = '<div class="card ph"><div class="row" style="margin-bottom:6px"><button class="btn" data-act="waall">All chats</button>' + (T && T.unid ? '<button class="btn" data-act="waopenpt" data-u="' + esc(T.unid) + '">Open patient</button>' : "") + '</div><div class="wahead">' + waAv(WA.open, T && T.pp) + '<div><h1 style="margin:0">' + esc((T && T.name) || "+" + WA.open) + (T ? waAlias(T) : "") + "</h1><p style=\"margin:0\">+" + esc(WA.open) + "</p>" + '</div></div><div class="wam" id="wamsgs">' + (T ? waMsgsHtml(T.messages) : '<p class="hint">Loading…</p>') + "</div>" + (T ? waComposer(WA.open, T.unid || "", false, S.wa.connected) : "") + "</div>"; var el = $("#wamsgs"); if (el) el.scrollTop = el.scrollHeight; return;
     }
     $("#main").innerHTML = '<div class="card ph"><h1>WhatsApp</h1><p>Patient replies and the messages you have sent. Open a patient to start a new chat.</p></div><div id="walist"><p class="empty">Loading…</p></div>';
     waList();
@@ -448,6 +448,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
       if (can("calendar")) h += '<label class="chk" style="margin-top:10px"><input type="checkbox" data-act="chime"' + (chimeOn() ? " checked" : "") + '> Chime on this device when a patient is marked present</label>';
       h += '<p class="hint" style="margin-top:10px">Notifications say only how many messages are waiting, never who sent them or what they say. They are not sent while you have BDS open on screen.' + (DESK ? " On this computer the count also shows in the tab title and on the app icon while BDS is open in the background." : "") + "</p>";
       box.innerHTML = h;
+      if (can("settings") && can("calendar")) api("api/waiting").then(function (w) { if (w.diag && box.isConnected) box.insertAdjacentHTML("beforeend", waitDiag(w.diag)); }).catch(function () {});
     }).catch(function (e) { box.innerHTML = '<p class="hint">' + esc(e.message) + "</p>"; });
   }
   function pushOn(want) {
@@ -476,7 +477,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     var b = $("#waitbtn"); if (!S.me || !can("calendar")) { if (b) b.hidden = true; return; }
     api("api/waiting").then(function (j) {
       var list = j.list || [], first = WT.list === null, fresh = list.filter(function (x) { return !WT.ids[x.id]; });
-      WT.list = list; WT.ids = {}; list.forEach(function (x) { WT.ids[x.id] = 1; });
+      WT.list = list; WT.diag = j.diag || null; WT.ids = {}; list.forEach(function (x) { WT.ids[x.id] = 1; });
       if (!first && fresh.some(function (x) { return x.by !== S.me.id; }) && chimeOn()) chime();
       b.hidden = !list.length; var n = $("#waitn"); n.hidden = !list.length; n.textContent = list.length > 99 ? "99+" : String(list.length);
       b.title = list.length ? list.length + (list.length === 1 ? " patient" : " patients") + " waiting" : "Patients waiting";
@@ -484,11 +485,13 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
       if (S.goWait && list.length) { S.goWait = false; waitShow(); }
     }).catch(function () {});
   }
+  function waitDiag(g) { return '<p class="hint" style="font-size:12px">Check (admins only): ' + (g.sync ? (g.sync.error ? "calendar not read: " + esc(g.sync.error) : "today's calendar read " + hm(g.sync.at) + ", " + g.sync.patients + " patients, " + g.sync.present + " present; statuses: " + esc((g.sync.statuses || []).join(", "))) : "calendar not read yet") + (g.save ? ". Last calendar save " + hm(g.save.at) + ": " + esc(g.save.path) + (g.save.status ? " (" + esc(g.save.status) + ")" : g.save.json ? "" : " (not JSON)") : "") + ".</p>"; }
   function waitShow() {
     var l = WT.list || [], h = '<form method="dialog"><h2>Patients waiting</h2>';
     h += l.length ? '<ul class="wtl">' + l.map(function (x) {
       return '<li><span class="wtm">' + esc(x.time || "") + '</span><span class="wtx"><b>' + (x.unid ? '<button type="button" class="lnk" data-act="waitopen" data-u="' + esc(x.unid) + '">' + esc(x.name || "Patient") + "</button>" : esc(x.name || "Patient")) + wmark(x.mark) + (x.unid ? popMark(x.unid) : "") + '<span class="wpr" title="Marked present">Present ' + hm(x.at) + "</span></b>" + (x.doctor ? "<small>" + esc(x.doctor) + "</small>" : "") + '</span><button type="button" class="btn" data-act="waitdis" data-id="' + esc(x.id) + '">Dismiss</button></li>';
     }).join("") + "</ul>" : '<p class="hint wtnone">Nobody is waiting.</p>';
+    if (WT.diag) h += waitDiag(WT.diag);
     h += '<div class="dl-actions">' + (l.length > 1 ? '<button type="button" class="btn" data-act="waitall">Dismiss all</button>' : "") + '<button class="btn" value="cancel">Close</button></div></form>';
     open(h); popScan();
   }
@@ -1441,7 +1444,8 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (a === "wacfg") { var ids = [].map.call(document.querySelectorAll("#wapeople input:checked"), function (x) { return x.dataset.wid; }); return api("api/whatsapp/config", "PUT", { allowed: ids, cc: $("#wacc").value, keepDays: +$("#wakeep").value }).then(function () { toast("WhatsApp settings saved."); }).catch(fail); }
     if (a === "waall") { WA.open = ""; return render(); }
     if (a === "wainfo") { var wm = waFind(t.dataset.id); if (wm) waInfo(wm); return; }
-    if (a === "waopen") { if (t.dataset.unid) { WA.pt = null; S.tab = "wa"; return openPatient(t.dataset.unid); } return waOpenThread(t.dataset.phone); }
+    if (a === "waopen") return waOpenThread(t.dataset.phone);      /* always the chat itself (0.13.1): matched patients used to jump to the eMD patient screen instead */
+    if (a === "waopenpt") return openPatient(t.dataset.u);
     if (a === "wasave") { return api("api/whatsapp/link", "PUT", { unid: S.pt.patient.unid, phone: $("#waphone").value.trim() }).then(function () { toast("Number saved."); WA.pt = null; loadWaPt(); }).catch(fail); }
     if (a === "wasend") { var tx = $("#watext"), ph = $("#waphone") ? ($("#waphone").value.trim() || (S.view === "patient" ? waCell() : "")) : t.dataset.phone, usedCell = S.view === "patient" && !($("#waphone") && $("#waphone").value.trim()) && !!ph; if (!tx.value.trim()) return toast("Write a message first.", true); if (t.disabled) return; t.disabled = true; return api("api/whatsapp/send", "POST", { phone: ph, text: tx.value, cell: usedCell, unid: t.dataset.unid || (S.view === "patient" && S.pt ? S.pt.patient.unid : "") }).then(function () { tx.value = ""; toast("Sent."); if (S.view === "patient") { WA.pt = null; loadWaPt(); } else waRefresh(); }).catch(fail).then(function () { t.disabled = false; }); }
     if (a === "stab") { S.stab = t.dataset.t; renderSettings(); applySDock(); window.scrollTo(0, 0); return; }

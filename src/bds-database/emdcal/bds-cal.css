@@ -486,6 +486,15 @@ html.bds-hasmini .bds-minihost>mwl-calendar-day-view,html.bds-hasmini .bds-minih
 .bds-mini .sr i.b{background:var(--accent,#3b6df0)}.bds-mini .sr i.p{background:#1f9d48}.bds-mini .sr i.n{background:#d98a00}.bds-mini .sr i.c{background:#d64545}
 .bds-mini .sr.q{color:var(--muted,#6b7488);font-size:12.5px}.bds-mini .sr.q i{background:transparent;box-shadow:inset 0 0 0 2px var(--muted,#6b7488)}
 .bds-mini .sn{margin:4px 2px 0;font-size:11.5px;color:var(--muted,#6b7488)}
+/* tablets in landscape (owner, 08/12/2026): the same panel, a little narrower, with larger touch targets; it scales with the page like the rest of eMD's calendar */
+html.bds-minitab .bds-mini{flex-basis:250px;padding:12px 12px 14px;top:8px}
+html.bds-minitab .bds-mini .d{height:36px;font-size:15px}
+html.bds-minitab .bds-mini .nv{width:40px;height:40px}
+html.bds-minitab .bds-mini .td{height:40px}
+html.bds-minitab .bds-mini .sm{margin-top:12px;padding-top:10px}
+html.bds-minitab .bds-mini .sc{padding:8px 10px;margin-bottom:6px}
+html.bds-minitab .bds-mini .sr{font-size:14px}
+html.bds-minitab .bds-mini .sr b{font-size:16px}
 /* POPIA consent not on file: a red "!" on the top-left corner of the cell (owner, 08/12/2026) */
 .cal-event .bds-popia{position:absolute;top:-9px;left:6px;z-index:6;width:18px;height:18px;border-radius:50%;background:#d64545;color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgba(31,42,68,.35);display:flex;align-items:center;justify-content:center;font:800 11px/1 system-ui,-apple-system,sans-serif;pointer-events:auto;cursor:help}
 @media (hover:none) and (pointer:coarse) and (min-width:701px) and (min-height:521px){html body .cal-week-view .cal-event .bds-popia{top:calc(-11px / var(--bdsz,1));left:calc(6px / var(--bdsz,1));width:calc(22px / var(--bdsz,1));height:calc(22px / var(--bdsz,1));font-size:calc(13px / var(--bdsz,1));border-width:calc(2px / var(--bdsz,1))}}

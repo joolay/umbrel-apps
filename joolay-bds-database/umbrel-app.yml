@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.13.0"
+version: "0.13.1"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Patients waiting: when a patient is marked Present on the calendar, a dental chair with a count shows in the top bar on every BDS screen and the other screens chime (not the one that marked them; the chime can be switched off per device in Settings > Notifications). Tap it for the list: time of the booking, name, the calendar bubble and POPIA mark, when they were marked present and the doctor, with Dismiss and Dismiss all; the chair goes when nobody is waiting. Devices with notifications on also get \"A patient is waiting\". Notifications: switch them on per device in Settings > Notifications. iPad and iPhone get a notification for new WhatsApp messages from the BDS Home Screen app opened from the secure address (https://bds-database.macaw-chroma.ts.net), and computers get them in the browser too. Each says only how many messages are waiting, never who or what, and none is sent while BDS is open on your screen. The unread count also shows on the app icon and in the tab title; on computers BDS keeps listening in the background so the count stays current. Before: WhatsApp names from eMD, shared numbers, read sync (0.12.5)."
+releaseNotes: "Fix: tapping a chat in WhatsApp opens the chat again (chats matched to a patient were sending you to the patient screen instead); the chat has an Open patient button. Patients waiting: Present is now picked up from today's calendar within seconds of a save in BDS's calendar (and every 30 s otherwise), whatever word eMD uses for it (Present, Patient Present, Arrived); admins see a short check line under Settings > Notifications. Calendar: the month calendar and summary now also show beside the day view on tablets held sideways. Patients waiting: when a patient is marked Present on the calendar, a dental chair with a count shows in the top bar on every BDS screen and the other screens chime (not the one that marked them; the chime can be switched off per device in Settings > Notifications). Tap it for the list: time of the booking, name, the calendar bubble and POPIA mark, when they were marked present and the doctor, with Dismiss and Dismiss all; the chair goes when nobody is waiting. Devices with notifications on also get \"A patient is waiting\". Notifications: switch them on per device in Settings > Notifications. iPad and iPhone get a notification for new WhatsApp messages from the BDS Home Screen app opened from the secure address (https://bds-database.macaw-chroma.ts.net), and computers get them in the browser too. Each says only how many messages are waiting, never who or what, and none is sent while BDS is open on your screen. The unread count also shows on the app icon and in the tab title; on computers BDS keeps listening in the background so the count stays current. Before: WhatsApp names from eMD, shared numbers, read sync (0.12.5)."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
