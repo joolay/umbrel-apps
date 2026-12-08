@@ -37,7 +37,13 @@ module.exports = function whatsapp(opts) {
   /* ---------- messages ---------- */
   let db = null, saveT = null;
   const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {}, pats: j.pats && typeof j.pats === "object" ? j.pats : {} }; })());
-  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { writeJson(CHATS, data()); } catch (e) { console.error("whatsapp save", e.message); } }, 300); if (saveT.unref) saveT.unref(); };
+  /* live updates (owner, 07/12/2026: chats were only refreshed every 6 to 30 s): every change to the chats, and every change of the link's state, tells the open
+     BDS screens straight away through /api/whatsapp/events; they then fetch what they show as before. Only a counter is sent, never message content. */
+  const listeners = new Set(); let rev = 0, notT = null, lastSig = "";
+  const changed = () => { clearTimeout(notT); notT = setTimeout(() => { rev++; for (const f of listeners) { try { f(rev); } catch {} } }, 120); if (notT.unref) notT.unref(); };
+  const sigT = setInterval(() => { const g = st.state + "|" + (st.qr ? 1 : 0) + "|" + st.error + "|" + st.number; if (g !== lastSig) { lastSig = g; changed(); } }, 1000); if (sigT.unref) sigT.unref();
+  function onChange(f) { listeners.add(f); return () => listeners.delete(f); }
+  const save = () => { changed(); clearTimeout(saveT); saveT = setTimeout(() => { try { writeJson(CHATS, data()); } catch (e) { console.error("whatsapp save", e.message); } }, 300); if (saveT.unref) saveT.unref(); };
   /* ---------- shared photos, PDFs and other files: kept in the practice's own data folder, shown only to people with WhatsApp access ---------- */
   const MEDIA = path.join(dir, "whatsapp-media"), MAX_FILE = 25 * 1024 * 1024, SAFE_ID = /^[A-Za-z0-9_-]{4,80}$/;
   const mediaOf = m => { let x = m && m.message; if (x && x.ephemeralMessage && x.ephemeralMessage.message) x = x.ephemeralMessage.message; if (x && x.viewOnceMessage && x.viewOnceMessage.message) x = x.viewOnceMessage.message; if (!x) return null;
@@ -209,5 +215,5 @@ module.exports = function whatsapp(opts) {
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); if (config().enabled && linkedBefore()) start().catch(() => {}); };
-  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, flush, boot, markRead, readElsewhere, patientOf, notePatient, _inject: o => Object.assign(opts, o), _st: st };
+  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, flush, boot, markRead, readElsewhere, patientOf, notePatient, onChange, _inject: o => Object.assign(opts, o), _st: st };
 };

@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.12.2"
+version: "0.12.3"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Tablet: the calendar cells keep only the Present quick button (Cancelled and Not kept are set from the appointment window). Week view on a tablet has larger, clearer text for names, phone numbers, notes and medical aid, and bigger status icons, bubbles and day and time labels, with clear space between the text and the status icons, bubble and Present button."
+releaseNotes: "Day view on a computer: a month calendar on the right; click a day to open it, arrows change the month, Today goes back. Under it, a summary of booked patients, Present, Not kept and Cancelled for that week and month (all doctors, numbers only). WhatsApp now updates live: new messages, messages typed on the practice phone, ticks, reads and the unread badge appear in BDS straight away instead of after up to 30 seconds. The old timed checks stay as a back-up. Calendar bubbles now show the exact gap since the last visit: 1d to 14d, then +2w, +3w and on to 2 months, then +2m to +5m, then +6m, +1y and on as before (green under 2 months, blue 2 to 6 months, amber +6m, red +1y and longer). Calendar: an appointment enlarged under the mouse is no longer covered by the next booking, so its quick buttons can be clicked."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
