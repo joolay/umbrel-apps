@@ -15,7 +15,10 @@ const fake = async (url, o) => {
   throw new Error("unexpected " + url);
 };
 (async () => {
-  const lib = require("./library")({ dataDir: dir, libraryDir: path.join(dir, "lib"), fetchImpl: fake });
+  // The save test writes the "music" itself: no network, no ffmpeg, but the same paths and job rules.
+  const saved = [], zipped = [];
+  const fakeSave = async (t, format, rate, outFile) => { saved.push([t.id, format, rate, outFile]); fs.writeFileSync(outFile + ".mp3", "audio"); };
+  const lib = require("./library")({ dataDir: dir, libraryDir: path.join(dir, "lib"), fetchImpl: fake, saveAudio: fakeSave, zipFiles: async (files, zip) => { zipped.push(files); fs.writeFileSync(zip, "zip"); } });
   lib.setClientId("a".repeat(32));
   const state = new URL(lib.authUrl("https://x/auth/spotify/callback")).searchParams.get("state");
   await assert.rejects(lib.finishAuth("c", "wrong"));
@@ -37,6 +40,20 @@ const fake = async (url, o) => {
   await assert.rejects(lib.play({ device: "a&b", type: "playlist", id: "p1" }));
   await lib.play({ device: "abc123", type: "track", id: "t1" });
   assert.deepStrictEqual(played[1], { uris: ["spotify:track:t1"] });
+  // Saving songs: one song to the Umbrel folder, a playlist to the device (zipped), then re-saving skips what is already there.
+  await assert.throws(() => lib.startSave("track", "nope", "mp3", 192, "umbrel"), /Sync first/);
+  await assert.throws(() => lib.startSave("track", "t1", "mp3", 123, "umbrel"), /format/);
+  lib.startSave("track", "t1", "mp3", 192, "umbrel");
+  await new Promise(ok => setTimeout(ok, 50));
+  assert(saved.length === 1 && saved[0][1] === "mp3" && saved[0][2] === 192);
+  assert(fs.existsSync(path.join(dir, "lib", "Saved", "AC_DC", "LP", "00 - Song.mp3")));
+  assert(!lib.state().dl.running && lib.state().dl.files === 1);
+  lib.startSave("playlist", "p1", "m4a", 192, "device");
+  await new Promise(ok => setTimeout(ok, 50));
+  assert(zipped.length === 1 && zipped[0].length === 1, "only the new song is zipped");
+  const key = lib.state().dl.key;
+  assert(lib.state().dl.ready && fs.existsSync(lib.savedZip(key)));
+  assert.throws(() => lib.savedZip("wrong key"), /Nothing to save/);
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("library tests passed");
 })().catch(e => { console.error(e); process.exit(1); });

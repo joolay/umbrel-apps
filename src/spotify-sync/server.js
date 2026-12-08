@@ -71,6 +71,12 @@ http.createServer(async (req, res) => {
     }
     if (p === "/api/songs") return send(res, 200, { songs: lib.songs() });
     if (p === "/api/search") return send(res, 200, { songs: await lib.search(url.searchParams.get("q")) });
+    // The zipped songs from a finished save job ("to this device"): the key belongs to that one job.
+    if (p === "/api/save/zip") {
+      const f = lib.savedZip(String(url.searchParams.get("key") || ""));
+      res.writeHead(200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="saved-songs.zip"' });
+      return fs.createReadStream(f).pipe(res);
+    }
     // Downloads: a song's details as a text file, or its saved cover picture. Never audio.
     if (p === "/api/download") {
       const id = url.searchParams.get("track") || "", t = lib.validId(id) && lib.song(id);
@@ -87,6 +93,7 @@ http.createServer(async (req, res) => {
     if (p === "/api/spotify/token") return send(res, 200, { token: await lib.freshToken() });
     if (req.method === "POST") {
       if (p === "/api/play") { await lib.play(await body(req)); return send(res, 200, { ok: true }); }
+      if (p === "/api/save") { const b = await body(req); lib.startSave(String(b.kind || ""), String(b.id || ""), String(b.format || ""), +b.rate || 0, String(b.dest || "")); return send(res, 202, { ok: true }); }
       if (p === "/api/spotify/client") { lib.setClientId((await body(req)).clientId); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/connect") return send(res, 200, { url: lib.authUrl(redirectUri(req)) });
       if (p === "/api/spotify/disconnect") { lib.disconnect(); return send(res, 200, { ok: true }); }

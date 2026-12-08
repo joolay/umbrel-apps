@@ -41,3 +41,6 @@ body.playing #main{padding-bottom:120px}
 .ss-search{padding-bottom:0}.ss-search[hidden]{display:none}.ss-search+.wrap{padding-top:12px}
 .ss-list{overflow:hidden}.ss-track[data-song]{cursor:pointer}.ss-list .ss-track:first-child{border-top:0}
 .ss-song{text-align:center}.ss-song .ss-art{width:min(240px,70%);margin:0 auto 12px;cursor:default}.ss-song .ss-acts{justify-content:center;margin-bottom:10px}.ss-song a.btn{text-decoration:none}
+.ss-dl{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:10px 0}
+.ss-dl .btn{flex:none;height:44px}
+select.f{width:100%;font-size:16px;margin-top:4px}
