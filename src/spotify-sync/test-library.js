@@ -4,6 +4,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-"));
 const json = j => ({ ok: true, status: 200, headers: new Map(), json: async () => j, arrayBuffer: async () => new ArrayBuffer(3) });
 const img = [{ url: "https://i.scdn.co/image/a" }];
 const played = [];
+const edits = [];   // playlist changes made on Spotify: [method, body]
 const fake = async (url, o) => {
   if (url.includes("/me/player/play")) { played.push(JSON.parse(o.body)); return json({}); }
   if (url.includes("/api/token")) return json({ access_token: "a", refresh_token: "r", expires_in: 3600 });
@@ -12,12 +13,13 @@ const fake = async (url, o) => {
   if (url.includes("/me/playlists")) return json({ items: [{ id: "p1", name: "Mine", owner: { id: "me" }, items: { total: 1 }, images: img }, { id: "p2", name: "Theirs", owner: { id: "x" }, images: img }] });
   if (url.includes("/me/albums")) return json({ items: [{ album: { id: "al1", name: "../..", artists: [{ name: ".." }], total_tracks: 2, images: img, tracks: { items: [{ id: "t2", name: "Deep cut", artists: [{ name: "B" }] }] } } }] });
   if (url.includes("/playlists/p1/items")) return json({ items: [{ item: { id: "t1", name: "Song", artists: [{ name: "AC/DC" }], album: { id: "al2", name: "LP", images: img }, duration_ms: 1000 } }, { item: null }] });
+  if (url.endsWith("/playlists/p1/tracks")) { edits.push([o.method, JSON.parse(o.body)]); return json({ snapshot_id: "s" }); }
   throw new Error("unexpected " + url);
 };
 (async () => {
   // The save test writes the "music" itself: no network, no ffmpeg, but the same paths and job rules.
   const saved = [], zipped = [];
-  const fakeSave = async (t, format, rate, outFile) => { saved.push([t.id, format, rate, outFile]); fs.writeFileSync(outFile + ".mp3", "audio"); };
+  const fakeSave = async (t, format, rate, outFile) => { saved.push([t.id, format, rate, outFile]); fs.writeFileSync(outFile + "." + format, "audio"); };
   const lib = require("./library")({ dataDir: dir, libraryDir: path.join(dir, "lib"), fetchImpl: fake, saveAudio: fakeSave, zipFiles: async (files, zip) => { zipped.push(files); fs.writeFileSync(zip, "zip"); } });
   lib.setClientId("a".repeat(32));
   const state = new URL(lib.authUrl("https://x/auth/spotify/callback")).searchParams.get("state");
@@ -54,6 +56,27 @@ const fake = async (url, o) => {
   const key = lib.state().dl.key;
   assert(lib.state().dl.ready && fs.existsSync(lib.savedZip(key)));
   assert.throws(() => lib.savedZip("wrong key"), /Nothing to save/);
+  // Playlist editing: add a song on Spotify, remove the first copy of another, then the local list follows.
+  await lib.addToPlaylist("p1", "t2");
+  assert.deepStrictEqual(edits[0], ["POST", { uris: ["spotify:track:t2"] }]);
+  await lib.removeFromPlaylist("p1", "t1");
+  assert.deepStrictEqual(edits[1], ["DELETE", { tracks: [{ uri: "spotify:track:t1", positions: [0] }] }]);
+  await assert.rejects(lib.removeFromPlaylist("p1", "nope"), /not in the playlist/);
+  // The Saved folder is watched: files other apps drop in are adopted, deletions are followed.
+  const outside = path.join(dir, "lib", "Saved", "New Artist", "New Album", "05 - Outside Song.mp3");
+  fs.mkdirSync(path.dirname(outside), { recursive: true }); fs.writeFileSync(outside, "audio");   // another app's change
+  const list = lib.savedList();
+  assert(list.some(f => f.path.endsWith("05 - Outside Song.mp3") && f.artist === "New Artist" && f.album === "New Album"), "an outside file is adopted");
+  assert(list.some(f => f.path.endsWith("00 - Song.m4a") && f.track_id === "t1"), "saved files are listed with their track");
+  fs.rmSync(path.join(dir, "lib", "Saved", "AC_DC"), { recursive: true });   // another app removes a folder
+  lib.scanSaved();
+  assert(!lib.savedList().some(f => f.artist === "AC_DC"), "removed files are forgotten");
+  lib.deleteSaved(path.join("Saved", "New Artist", "New Album", "05 - Outside Song.mp3"));
+  assert(!fs.existsSync(outside) && lib.savedList().length === 0);
+  assert.throws(() => lib.deleteSaved("../cover.jpg"), /not in the Saved folder/);   // no escape from the Saved folder
+  // The server builds the library without injections: the real savers must be reachable (a crash here broke 1.2.0).
+  fs.mkdirSync(path.join(dir, "d2"), { recursive: true });
+  require("./library")({ dataDir: path.join(dir, "d2"), libraryDir: path.join(dir, "l2"), fetchImpl: fake });
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("library tests passed");
 })().catch(e => { console.error(e); process.exit(1); });

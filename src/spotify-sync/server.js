@@ -70,6 +70,7 @@ http.createServer(async (req, res) => {
       return send(res, 200, { tracks: lib.validId(pl) ? lib.tracksOf(pl) : lib.validId(al) ? lib.albumTracks(al) : [] });
     }
     if (p === "/api/songs") return send(res, 200, { songs: lib.songs() });
+    if (p === "/api/saved") return send(res, 200, { saved: lib.savedList() });
     if (p === "/api/search") return send(res, 200, { songs: await lib.search(url.searchParams.get("q")) });
     // The zipped songs from a finished save job ("to this device"): the key belongs to that one job.
     if (p === "/api/save/zip") {
@@ -94,6 +95,9 @@ http.createServer(async (req, res) => {
     if (req.method === "POST") {
       if (p === "/api/play") { await lib.play(await body(req)); return send(res, 200, { ok: true }); }
       if (p === "/api/save") { const b = await body(req); lib.startSave(String(b.kind || ""), String(b.id || ""), String(b.format || ""), +b.rate || 0, String(b.dest || "")); return send(res, 202, { ok: true }); }
+      if (p === "/api/saved/delete") { lib.deleteSaved(String((await body(req)).path || "")); return send(res, 200, { ok: true }); }
+      if (p === "/api/playlist/add") { const b = await body(req); await lib.addToPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
+      if (p === "/api/playlist/remove") { const b = await body(req); await lib.removeFromPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/client") { lib.setClientId((await body(req)).clientId); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/connect") return send(res, 200, { url: lib.authUrl(redirectUri(req)) });
       if (p === "/api/spotify/disconnect") { lib.disconnect(); return send(res, 200, { ok: true }); }
@@ -105,7 +109,7 @@ http.createServer(async (req, res) => {
       if (p === "/api/prefs") {
         const b = await body(req), next = { ...(prefs["spotify-sync"] || {}) };
         if (["light", "dark", ""].includes(b.theme)) next.theme = b.theme;
-        if (["playlists", "albums", "songs"].includes(b.tab)) next.tab = b.tab;
+        if (["playlists", "albums", "songs", "saved"].includes(b.tab)) next.tab = b.tab;
         await pb.setAppPref(user.id, next); return send(res, 200, { ok: true });
       }
     }

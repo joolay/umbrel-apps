@@ -44,3 +44,6 @@ body.playing #main{padding-bottom:120px}
 .ss-dl{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:10px 0}
 .ss-dl .btn{flex:none;height:44px}
 select.f{width:100%;font-size:16px;margin-top:4px}
+#tbQueue{position:relative}
+#tbQueue b{position:absolute;top:2px;right:2px;background:var(--accent);color:var(--accent-t);font-size:.6rem;line-height:1;padding:2px 4px;border-radius:99px;min-width:14px;text-align:center}
+.ss-now-row{background:var(--chip)}

@@ -8,20 +8,22 @@ const { spawn } = require("child_process");
 const { DatabaseSync } = require("node:sqlite");
 
 const API = "https://api.spotify.com/v1", AUTH = "https://accounts.spotify.com";
-const SCOPES = "playlist-read-private playlist-read-collaborative user-library-read streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
+const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-library-read streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
 const ART_HOSTS = /(^|\.)(scdn\.co|spotifycdn\.com)$/;
 const safeName = s => String(s || "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").trim().slice(0, 80) || "Unknown";
 const validId = s => typeof s === "string" && /^[A-Za-z0-9]{1,40}$/.test(s);
 
-module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, saveAudio = defaultSaveAudio, zipFiles = defaultZipFiles }) {
+module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, saveAudio, zipFiles }) {
   fs.mkdirSync(libraryDir, { recursive: true });
+  saveAudio = saveAudio || defaultSaveAudio; zipFiles = zipFiles || defaultZipFiles;   // the real savers (below) are only reachable from the body's scope
   const db = new DatabaseSync(path.join(dataDir, "spotify-sync.db"));
   db.exec(`
     CREATE TABLE IF NOT EXISTS playlists(id TEXT PRIMARY KEY, name TEXT, description TEXT, owner TEXT, total INTEGER, art TEXT, readable INTEGER, synced_at TEXT, pos INTEGER);
     CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY, name TEXT, artist TEXT, released TEXT, total INTEGER, art TEXT, pos INTEGER);
     CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title TEXT, artist TEXT, album TEXT, album_id TEXT, track_no INTEGER, duration_ms INTEGER, art TEXT);
     CREATE TABLE IF NOT EXISTS album_tracks(album_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(album_id, pos));
-    CREATE TABLE IF NOT EXISTS playlist_tracks(playlist_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(playlist_id, pos));`);
+    CREATE TABLE IF NOT EXISTS playlist_tracks(playlist_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(playlist_id, pos));
+    CREATE TABLE IF NOT EXISTS saved(path TEXT PRIMARY KEY, track_id TEXT, title TEXT, artist TEXT, album TEXT, format TEXT, size INTEGER, at TEXT);`);
 
   const confFile = path.join(dataDir, "spotify.json");
   let conf = {}; try { conf = JSON.parse(fs.readFileSync(confFile, "utf8")); } catch {}
@@ -206,6 +208,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
     const name = `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}.${format}`;
     const out = path.join(dir, name);
     if (!fs.existsSync(out)) { fs.mkdirSync(dir, { recursive: true }); await saveAudio(t, format, rate, path.join(dir, `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}`)); }
+    recordSaved(out, t);
     return out;
   }
   function startSave(kind, id, format, rate, dest) {
@@ -238,6 +241,63 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
     throw fail(dl.running ? 409 : 404, dl.running ? "Still saving." : "Nothing to save to your device yet.");
   }
 
+  // The Saved folder is watched by rescanning it: other apps may add, change or remove files there too.
+  // One row per music file; files that vanished are forgotten, files that appeared are adopted (best-effort match to a track).
+  const AUDIO = new Set([".mp3", ".m4a", ".opus", ".flac", ".wav"]);
+  let savedScanAt = "", scanned = false;
+  function walk(dir, out) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) walk(f, out);
+      else if (AUDIO.has(path.extname(e.name).toLowerCase())) out.push(f);
+    }
+    return out;
+  }
+  function recordSaved(file, t) {
+    const base = path.basename(file, path.extname(file)).replace(/^\d+ - /, "");
+    db.prepare("INSERT OR REPLACE INTO saved VALUES(?,?,?,?,?,?,?,?)").run(path.relative(libraryDir, file), (t && t.id) || (db.prepare("SELECT id FROM tracks WHERE title=?").get(base) || {}).id || "", (t && t.title) || base, (t && String(t.artist).split(", ")[0]) || path.basename(path.dirname(path.dirname(file))), (t && t.album) || path.basename(path.dirname(file)), path.extname(file).slice(1).toLowerCase(), fs.statSync(file).size, new Date().toISOString());
+  }
+  function scanSaved() {
+    const root = path.join(libraryDir, "Saved");
+    if (!fs.existsSync(root)) { savedScanAt = new Date().toISOString(); return; }
+    const onDisk = new Set(walk(root, []).map(f => path.relative(libraryDir, f)));
+    const gone = db.prepare("SELECT path FROM saved").all().filter(r => !onDisk.has(r.path));
+    if (gone.length) { const d = db.prepare("DELETE FROM saved WHERE path=?"); gone.forEach(r => d.run(r.path)); }
+    const known = new Set(db.prepare("SELECT path FROM saved").all().map(r => r.path));
+    for (const f of onDisk) if (!known.has(f)) { try { recordSaved(path.join(libraryDir, f), null); } catch { /* a file another app is still writing: the next scan picks it up */ } }
+    savedScanAt = new Date().toISOString();
+  }
+  const savedList = () => { if (!scanned) { scanned = true; scanSaved(); setInterval(scanSaved, 60000).unref(); } return db.prepare("SELECT path, track_id, title, artist, album, format, size FROM saved ORDER BY artist, album, title COLLATE NOCASE").all(); };
+  function deleteSaved(rel) {
+    const file = path.resolve(libraryDir, String(rel || ""));
+    if (!file.startsWith(path.join(libraryDir, "Saved") + path.sep)) throw fail(400, "That file is not in the Saved folder.");
+    fs.rmSync(file, { force: true });
+    db.prepare("DELETE FROM saved WHERE path=?").run(path.relative(libraryDir, file));
+    try { fs.rmdirSync(path.dirname(file)); fs.rmdirSync(path.dirname(path.dirname(file))); } catch { /* folders not empty: keep them */ }
+    return { ok: true };
+  }
+
+  // Changing a playlist on Spotify itself (playlists you own or help edit), then re-reading it here.
+  async function changePlaylist(method, playlist, bodyObj) {
+    const r = await fetchImpl(API + "/playlists/" + playlist + "/tracks", { method, headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify(bodyObj), signal: AbortSignal.timeout(20000) });
+    if (r.ok) return;
+    const j = await r.json().catch(() => ({}));
+    throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Disconnect and connect Spotify again (Settings) to allow editing your playlists." : "Spotify: " + ((j.error && j.error.message) || r.status));
+  }
+  async function addToPlaylist(playlist, track) {
+    if (!validId(playlist) || !validId(track)) throw fail(400, "Pick a playlist and a song first.");
+    await changePlaylist("POST", playlist, { uris: ["spotify:track:" + track] });
+    await syncPlaylist(playlist).catch(() => {});
+  }
+  async function removeFromPlaylist(playlist, track) {
+    if (!validId(playlist) || !validId(track)) throw fail(400, "Pick a playlist and a song first.");
+    const items = (await pages(`/playlists/${playlist}/items?limit=50`)).map(x => x && x.item).filter(t => t && validId(t.id));
+    const pos = items.findIndex(t => t.id === track);
+    if (pos < 0) throw fail(404, "That song is not in the playlist. Sync the playlist, then try again.");
+    await changePlaylist("DELETE", playlist, { tracks: [{ uri: "spotify:track:" + track, positions: [pos] }] });
+    await syncPlaylist(playlist).catch(() => {});
+  }
+
   async function search(q) {
     q = String(q || "").trim().slice(0, 100);
     if (!q) return [];
@@ -248,9 +308,10 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
   const state = () => ({
     clientId: conf.clientId || "", connected: !!conf.refresh, spotifyName: conf.name || "", job: { ...job },
     dl: { ...dl },
+    savedScanAt,
     stats: { playlists: count("playlists"), albums: count("albums"), tracks: count("tracks") },
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, savedZip, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, savedZip, scanSaved, savedList, deleteSaved, addToPlaylist, removeFromPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
 };

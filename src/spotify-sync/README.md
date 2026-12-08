@@ -6,6 +6,14 @@ Keeps a copy of your Spotify **playlists, saved albums, track details and artwor
 Playing streams from Spotify inside the app. **Save** makes a copy of a song, a playlist or an album as regular music files
 (mp3, m4a, opus, flac or wav, with a choice of bitrate) — into the app's `Saved/` folder on the Umbrel, or straight to the
 device you are using (a zip, offered when the save finishes). Songs already saved are skipped, so a save can be resumed.
+The **Saved** tab lists those files with a delete button; the folder is rescanned every minute, so files other apps add or
+remove there show up on their own.
+
+## Playlists and the queue
+In a playlist's song list each song has a **✕** to remove it (the playlist on Spotify changes too), and a song's details view
+can add it to any playlist you own or help edit. The top bar has a play/pause button that mirrors the player and a queue
+button (with a count) that opens the queue: add songs from their details view, reorder, remove, clear, or play from any point.
+The queue lives on the device you're using.
 
 ## Playing music
 Press **Play** on a playlist or album, or tap a song. It streams from Spotify inside the app (Web Playback SDK):
