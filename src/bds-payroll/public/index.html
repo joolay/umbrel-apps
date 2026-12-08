@@ -512,9 +512,21 @@ dialog h2{margin:0 0 6px}
         '<label>If someone has too few annual days<select name="shortfall"><option value="advance">Let the balance go below zero (leave in advance)</option><option value="unpaid"' + (s.follow.shortfall === "unpaid" ? " selected" : "") + ">Take the rest as unpaid leave</option></select></label>" +
         '<div class="acts"><button class="btn primary">Save</button></div></form>';
     }
+    h += '<div class="card" id="verbox"><h3>Version history</h3><p class="hint">Loading…</p></div>';
+    setTimeout(loadVersions);
     h += '<div class="card"><h3>Account</h3><p class="hint">Signed in as ' + esc(d.me.name || d.me.email) + " (JoolzApp Biz). Version " + esc(d.version) + '.</p><div class="acts">' + (QA ? '<button class="btn" data-act="quick">Quick Access (PIN or pattern)</button>' : "") + '<button class="btn danger" data-act="signout">Sign out</button></div></div>';
     setTimeout(function () { var f = $("#f-emp"); if (f) f.sdl.value = d.settings.sdl; });
     return h;
+  }
+  // Settings > Version history: what changed in each version this install has run (from the store's release notes).
+  function loadVersions() {
+    var box = $("#verbox"); if (!box) return;
+    api("api/version").then(function (j) {
+      var rows = (j.history || []).slice().reverse().map(function (v) {
+        return '<div style="padding:8px 0;border-top:1px solid var(--glass-line)"><b>v' + esc(v.version) + "</b>" + (v.version === j.version ? ' <span class="st approved">running</span>' : "") + ' <small class="muted">since ' + dd(new Date(v.since).toISOString().slice(0, 10)) + "</small>" + (v.notes ? '<p class="hint" style="margin:4px 0 0">' + esc(v.notes) + "</p>" : "") + "</div>";
+      }).join("");
+      box.innerHTML = "<h3>Version history</h3>" + (j.latest && j.latest !== j.version && window.JZVersion && JZVersion.newer(j.latest, j.version) ? '<div class="warn">v' + esc(j.latest) + " is available: App Updater installs it by itself, or update it in umbrelOS.</div>" : "") + (rows || '<p class="hint">v' + esc(j.version) + "</p>");
+    }).catch(function () { box.innerHTML = "<h3>Version history</h3><p class=\"hint\">Not available right now.</p>"; });
   }
   function polWarn(f) {   // the same warnings the server gives, live while typing
     var b = D().bcea, w = [], n = function (k) { return +f[k].value; };
