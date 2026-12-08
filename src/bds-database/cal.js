@@ -208,5 +208,6 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
   const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
   const config = () => { const c = cfg(); return { host: hostOf(c), db: dbOf(c), origin: originOf(c) }; };
   async function ping() { const c = cfg(); await get(hostOf(c) + "/api/doctors/doctorcal/" + encodeURIComponent(dbOf(c)), c); return true; }   // is eMD's calendar service answering? (the green dot)
-  return { ping, events, counts, byNumber, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
+  const wallOf = iso => wall(iso, shiftOf(cfg()));      // eMD's UTC time as the practice's clock time ("YYYY-MM-DDTHH:MM")
+  return { wallOf, ping, events, counts, byNumber, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
 };

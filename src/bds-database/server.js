@@ -139,11 +139,70 @@ function audit(user, what, unid, extra) { try { fs.appendFileSync(path.join(DATA
 const lastSeen = new Map();     // UNID -> the live eMD row of the last search, so a saved label always comes from eMD, never from the browser
 const remember = rows => { const t = Date.now(); for (const r of rows) lastSeen.set(r.unid, { r, t }); if (lastSeen.size > 3000) for (const [k, v] of lastSeen) if (t - v.t > 3600e3) lastSeen.delete(k); };
 
+/* ---------- notifications (owner, 08/12/2026): web push to iPad/iPhone/computers on the https (Tailscale) address, and the unread count on the app icon.
+   Content-free by design (POPIA): only "N unread WhatsApp messages", never a name, number or text. Not sent to anyone who has BDS open and visible right now. ---------- */
+const push = require("./push")({ dataDir: DATA_DIR, subject: process.env.PUSH_SUBJECT || "mailto:bds@localhost" });
+const watching = new Map();      // userId -> number of open, visible BDS screens
+const look = (id, d) => { const n = (watching.get(id) || 0) + d; if (n > 0) watching.set(id, n); else watching.delete(id); };
+const waFor = id => { const u = accounts.get(id); return !!u && !u.disabled && wa.isAllowed(u) && can(u, "search"); };
+let pushT = null;
+const pushWa = () => { clearTimeout(pushT); pushT = setTimeout(() => {      // a burst of messages becomes one notification
+  const n = wa.unreadTotal(); if (!n) return;
+  push.notify("whatsapp", { title: "BDS Database", body: n === 1 ? "1 unread WhatsApp message" : n + " unread WhatsApp messages", count: n, tag: "bds-whatsapp", view: "wa" }, id => waFor(id) && !watching.get(id))
+    .catch(e => console.error("push", e.message));
+}, 4000); if (pushT.unref) pushT.unref(); };
+wa.onIncomingMsg(pushWa);
+
+/* patients waiting (owner, 08/12/2026): see waiting.js. Every open BDS screen hears about a change on its live line; people not looking at BDS get a push
+   ("A patient is waiting"), except the person who marked them Present. Today's calendar is read once a minute while anyone has BDS open. */
+const wait = require("./waiting")({ dataDir: DATA_DIR, today: () => cal.wallOf(new Date().toISOString()).slice(0, 10) });
+let streams = 0;
+const calFor = id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "calendar"); };
+wait.onChange((rev, added) => {
+  const n = wait.list().length; if (!added.length || !n) return;
+  const markers = new Set(added.map(x => x.by));      // "" = seen on the calendar, nobody here marked it
+  push.notify("present", { title: "BDS Database", body: n === 1 ? "A patient is waiting" : n + " patients are waiting", tag: "bds-present", view: "wait" }, id => calFor(id) && !watching.get(id) && !(markers.size === 1 && markers.has(id)))
+    .catch(e => console.error("push", e.message));
+});
+const waitTick = async () => {
+  if (!streams || off.isDown()) return;
+  try { const day = cal.wallOf(new Date().toISOString()).slice(0, 10), r = await cal.events(day, day);
+    wait.sync((r.events || []).filter(e => e.kind === "patient").map(e => ({ id: e.id, status: e.status, unid: e.unid, name: e.title, start: e.start, doctor: e.doctor }))); } catch { /* eMD not reachable this minute */ }
+};
+const waitT = setInterval(waitTick, 60000); if (waitT.unref) waitT.unref();
+/* eMD's calendar inside BDS saved an appointment (POST .../calevents/<db>/<form>/<id> with the whole appointment): note Present straight away */
+function sawSave(user, rest, body) {
+  try { if (!/calevents\//.test(rest) || !body || !body.length) return; const j = JSON.parse(body.toString()); if (!j || typeof j !== "object" || !("appointment_status" in j)) return;
+    const id = String(j.id || j._id || decodeURIComponent(rest.split("?")[0].split("/").pop() || "")); if (!id) return;
+    wait.mark({ id, status: j.appointment_status, unid: j.pat_refunid, name: j.patient_name || j.title, start: j.start ? cal.wallOf(j.start) : "" }, user.id);
+    setTimeout(waitTick, 4000);      // fills in the doctor and anything else from the calendar itself
+  } catch { /* not an appointment */ }
+}
+
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
   if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
+  if (p.startsWith("/api/waiting")) {      // patients marked Present and not yet dismissed (shared by everyone who can see the calendar)
+    need(user, "calendar");
+    if (p === "/api/waiting" && m === "GET") {
+      const rows = await Promise.all(wait.list().map(async x => { let mark = ""; if (x.unid && !off.isDown()) { try { mark = wait.bubble(x.start.slice(0, 10), await Promise.race([visits.first(x.unid), new Promise(r => setTimeout(() => r(null), 4000))])); } catch { mark = ""; } } return { ...x, time: x.start.slice(11, 16), mark }; }));
+      return send(res, 200, { rev: wait.rev(), list: rows });
+    }
+    if (p === "/api/waiting/dismiss" && m === "POST") { const b = await J(); audit(user, "waiting.dismiss"); return send(res, 200, wait.dismiss(String(b.id || ""))); }
+    if (p === "/api/waiting/dismiss-all" && m === "POST") { audit(user, "waiting.dismissall"); return send(res, 200, wait.dismissAll()); }
+    return send(res, 404, { code: "not_found" });
+  }
+  if (p.startsWith("/api/push")) {      // this device's notifications: each person manages only their own devices
+    const ep = url.searchParams.get("endpoint") || "";
+    if (p === "/api/push" && m === "GET") return send(res, 200, { key: push.key(), kinds: push.kinds(), allowed: { whatsapp: waFor(user.id), present: calFor(user.id) }, device: ep ? push.mine(user, ep) : null, unread: waFor(user.id) ? wa.unreadTotal() : 0 });
+    if (p === "/api/push/subscribe" && m === "POST") { const b = await J(); const d = push.subscribe(user, b); audit(user, "push.on"); return send(res, 200, { device: d }); }
+    if (p === "/api/push/unsubscribe" && m === "POST") { const b = await J(); push.unsubscribe(user, String(b.endpoint || "")); audit(user, "push.off"); return send(res, 200, { ok: true }); }
+    if (p === "/api/push/kinds" && m === "PUT") { const b = await J(); return send(res, 200, { device: push.setKinds(user, String(b.endpoint || ""), b.kinds) }); }
+    if (p === "/api/push/test" && m === "POST") return send(res, 200, await push.test(user));
+    return send(res, 404, { code: "not_found" });
+  }
   if (p.startsWith("/api/whatsapp")) {      // WhatsApp Web link: settings are admin-only, messaging only for the people the admin selected (and the admin)
     const nameOf = u => { try { const x = store.patient(u); return (x && x.label.name) || wa.pname(u); } catch { return wa.pname(u); } };      // the patient's full name as on file (eMD), else as the calendar has it
     const J2 = async () => JSON.parse((await readBody(req)).toString() || "{}"), ok = wa.isAllowed(user), cfg = wa.config(), s = wa.status();
@@ -152,9 +211,11 @@ async function api(req, res, p, user, url) {
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", connection: "keep-alive" });
       if (res.socket && res.socket.setNoDelay) res.socket.setNoDelay(true); if (res.socket && res.socket.setTimeout) res.socket.setTimeout(0);
       res.write("retry: 3000\n\n: ok\n\n");
+      const vis = url.searchParams.get("vis") !== "0"; if (vis) look(user.id, 1); streams++; if (streams === 1) setTimeout(waitTick, 500);
+      const offW = can(user, "calendar") ? wait.onChange(n => { try { res.write("data: w" + n + "\n\n"); } catch {} }) : () => {};      // a visible screen: no push needed for this person while it stays open
       const off = wa.onChange(n => { try { res.write("data: " + n + "\n\n"); } catch {} });
       const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 20000), life = setTimeout(() => { try { res.end(); } catch {} }, 10 * 60000);      // re-opened by the page every 10 min, so a signed-out session does not linger
-      const done = () => { off(); clearInterval(ping); clearTimeout(life); }; req.on("close", done); res.on("close", done);
+      let gone = false; const done = () => { if (gone) return; gone = true; off(); offW(); streams--; clearInterval(ping); clearTimeout(life); if (vis) look(user.id, -1); }; req.on("close", done); res.on("close", done);
       return;
     }
     if (p === "/api/whatsapp" && m === "GET") { waMatch();
@@ -422,7 +483,7 @@ async function emdCal(req, res, url) {
       const key = api[1] + "/" + api[2] + url.search.replace(/([?&])ts=\d+/, "$1") + "|" + (req.headers.authorization || ""); let hit = LOOK.get(key);
       if (!hit || Date.now() - hit.t > 5000) { hit = { t: Date.now(), p: ask() }; if (LOOK.size > 200) LOOK.clear(); LOOK.set(key, hit); hit.p.catch(() => LOOK.delete(key)); }
       r = await hit.p;
-    } else { if (method !== "GET") LOOK.clear(); r = await ask(); if (method !== "GET") LOOK.clear(); }
+    } else { if (method !== "GET") LOOK.clear(); r = await ask(); if (method !== "GET") { LOOK.clear(); if (r.status >= 200 && r.status < 300) sawSave(user, api[2], body); } }
     res.writeHead(r.status, { "content-type": r.type, "cache-control": "no-store" }); return res.end(r.buf);
   }
   if (req.method !== "GET") { res.writeHead(405); return res.end(); }

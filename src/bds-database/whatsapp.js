@@ -43,6 +43,8 @@ module.exports = function whatsapp(opts) {
   const changed = () => { clearTimeout(notT); notT = setTimeout(() => { rev++; for (const f of listeners) { try { f(rev); } catch {} } }, 120); if (notT.unref) notT.unref(); };
   const sigT = setInterval(() => { const g = st.state + "|" + (st.qr ? 1 : 0) + "|" + st.error + "|" + st.number; if (g !== lastSig) { lastSig = g; changed(); } }, 1000); if (sigT.unref) sigT.unref();
   function onChange(f) { listeners.add(f); return () => listeners.delete(f); }
+  const incoming = new Set();      // new messages from patients (not history, not our own): the server sends push notifications from here
+  function onIncomingMsg(f) { incoming.add(f); return () => incoming.delete(f); }
   const save = () => { changed(); clearTimeout(saveT); saveT = setTimeout(() => { try { writeJson(CHATS, data()); } catch (e) { console.error("whatsapp save", e.message); } }, 300); if (saveT.unref) saveT.unref(); };
   /* ---------- shared photos, PDFs and other files: kept in the practice's own data folder, shown only to people with WhatsApp access ---------- */
   const MEDIA = path.join(dir, "whatsapp-media"), MAX_FILE = 25 * 1024 * 1024, SAFE_ID = /^[A-Za-z0-9_-]{4,80}$/;
@@ -165,7 +167,7 @@ module.exports = function whatsapp(opts) {
             const pn = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || "") : jid, num = numOf(pn || jid); if (!/^\d{6,20}$/.test(num)) continue;
             const ts = Number(m.messageTimestamp && m.messageTimestamp.low !== undefined ? m.messageTimestamp.low : m.messageTimestamp), at = ts ? ts * 1000 : Date.now();
             if (k.fromMe) { if (ev.type === "notify" || ev.type === "append") { if (addMsg(num, { id: String(k.id || ""), d: "out", t, at, by: "", st: 2 }, jid)) keepMedia(B, s, m, num, String(k.id || "")); } }      // typed on the phone itself
-            else { if (addMsg(num, { id: String(k.id || ""), d: "in", t, at }, jid)) keepMedia(B, s, m, num, String(k.id || "")); const c = chat(num, jid); if (m.pushName && !c.name) c.name = String(m.pushName).slice(0, 80); if (opts.onIncoming) opts.onIncoming(num); fetchProfile(num).catch(() => {}); }
+            else { const fresh = addMsg(num, { id: String(k.id || ""), d: "in", t, at }, jid); if (fresh) keepMedia(B, s, m, num, String(k.id || "")); const c = chat(num, jid); if (m.pushName && !c.name) c.name = String(m.pushName).slice(0, 80); if (opts.onIncoming) opts.onIncoming(num); if (fresh && ev.type === "notify") for (const f of incoming) { try { f(num); } catch {} } fetchProfile(num).catch(() => {}); }
           } catch (e) { console.error("whatsapp message", e.message); }
         }
       });
@@ -234,5 +236,5 @@ module.exports = function whatsapp(opts) {
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); if (config().enabled && linkedBefore()) start().catch(() => {}); };
-  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st };
+  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st };
 };
