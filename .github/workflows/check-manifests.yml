@@ -1,0 +1,37 @@
+# Every store manifest must be valid YAML with its version equal to the compose image tag.
+# Added 08/12/2026: BDS Database 0.12.4 reached main with an unescaped quote in releaseNotes, so umbrelOS could not read it and never offered the update.
+name: Check store manifests
+on:
+  push:
+    paths: ["joolay-*/umbrel-app.yml", "joolay-*/docker-compose.yml", ".github/workflows/check-manifests.yml"]
+  pull_request:
+    paths: ["joolay-*/umbrel-app.yml", "joolay-*/docker-compose.yml"]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse every manifest
+        run: |
+          python3 - <<'EOF'
+          import glob, os, re, sys, yaml
+          bad = 0
+          for f in sorted(glob.glob("joolay-*/umbrel-app.yml")):
+              try:
+                  d = yaml.safe_load(open(f))
+              except Exception as e:
+                  print(f"::error file={f}::not valid YAML: {e}".replace("\n", " ")); bad += 1; continue
+              app = os.path.dirname(f)
+              for k in ("id", "name", "version", "port"):
+                  if k not in d: print(f"::error file={f}::missing {k}"); bad += 1
+              if d.get("id") != app: print(f"::error file={f}::id {d.get('id')} is not the folder name {app}"); bad += 1
+              c = os.path.join(app, "docker-compose.yml")
+              if os.path.exists(c):
+                  try:
+                      yaml.safe_load(open(c))
+                  except Exception as e:
+                      print(f"::error file={c}::not valid YAML: {e}".replace("\n", " ")); bad += 1; continue
+                  m = re.search(r"image:\s*ghcr\.io/joolay/[\w.-]+:([\w.-]+)", open(c).read())
+                  if m and str(d.get("version")) != m.group(1): print(f"::error file={c}::image tag {m.group(1)} is not version {d.get('version')}"); bad += 1
+          print("manifests checked, problems:", bad); sys.exit(1 if bad else 0)
+          EOF

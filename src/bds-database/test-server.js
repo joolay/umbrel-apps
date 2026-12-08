@@ -86,6 +86,12 @@ const fake = http.createServer((req, res) => {
       assert.ok(cu.some(u => /show_cancelled=true/.test(u)), "asks eMD for cancelled appointments too");
       const mth = await c2.counts("2026-12-01", "2026-12-31"); assert.strictEqual(mth.booked, 6); assert.strictEqual(mth.present, 2);
       await assert.rejects(c2.counts("2026-01-01", "2026-12-31"), /two months/);
+      // the 10-year search by cell number: patients with record ID, name, cell, ID and their latest visit
+      const sr = [{ type: "app_record", _id: { vispatrefunid: "abcdef0123456789abcdef0123456701", vispatname: "Parent Person", vispatcell: "0825550001", vispatidnum: "850101", medaid: {} }, appcalendardatetime: [{ appcalendardatetime: "2024-03-01 09:00", visrefunid: "X" }, { appcalendardatetime: "2025-06-02 10:00", visrefunid: "Y" }] }, { type: "app_record", _id: "odd" }];
+      let sent = null; const fs2 = async (u, o) => { if (/patientSearch/.test(u)) { sent = JSON.parse(o.body); return { ok: true, json: async () => sr }; } return { ok: true, json: async () => (u.includes("doctorcal") ? [{ refunid: "D2A84A824CEF2BA842258B5E0", dr_namefull: "Dr Test" }] : []) }; };
+      const bn = await require("./cal")({ dataDir: process.env.DATA_DIR, fetchImpl: fs2 }).byNumber("27825550001");
+      assert.deepStrictEqual(bn, [{ unid: "ABCDEF0123456789ABCDEF0123456701", name: "Parent Person", cell: "0825550001", id: "850101", last: "2025-06-02 10:00" }]);
+      assert.strictEqual(sent.searchText, "0825550001"); assert.match(sent.startDate, /^\d\d [A-Z][a-z]{2} \d{4}$/); assert.ok(+sent.endDate.slice(-4) - +sent.startDate.slice(-4) === 11, "10 years back to a year ahead");
     }
   });
   await ok("POPIA: done only with a dated consent document; /api/popia answers 'cannot tell' until eMD's lookup is learnt; lookup learnt from a launchpad request", async () => {
@@ -311,6 +317,18 @@ const fake = http.createServer((req, res) => {
       await call("POST", "/api/whatsapp/send", { phone: "0845556666", text: "Hello", unid: UNID2, cell: true }, T.assistant);
       assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27845556666").name, "Other Person", "sending to the cell number on file ties it to the patient");
     }
+    {      // calendar matching: a booked cell number gets the patient's name; the main member wins over a dependant; a tie made by staff is never replaced
+      const U1 = "11111111111111111111111111111111", U2 = "22222222222222222222222222222222", U3 = "33333333333333333333333333333333";
+      sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27825550001@s.whatsapp.net", id: "MATCH1" }, message: { conversation: "Hi" }, pushName: "Mom" }] });
+      wa.matchPatients([{ num: "27825550001", unid: U2, name: "Child Dependant", adult: false, last: "2026-12-01" }, { num: "27825550001", unid: U1, name: "Thandi Main Member", adult: true, last: "2025-01-01" }, { num: "27821234567", unid: U3, name: "Someone Else", adult: true }]);
+      const ib = (await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats, c1 = ib.find(c => c.phone === "27825550001");
+      assert.strictEqual(c1.name, "Thandi Main Member"); assert.strictEqual(c1.waName, "Mom");
+      assert.strictEqual(ib.find(c => c.phone === "27821234567").name, "Test Patient", "a tie made by staff stays");
+      wa.matchFromCalendar([{ num: "27825550001", unid: U3, name: "Someone Else", main: true }]);
+      assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27825550001").name, "Someone Else", "a calendar tie follows newer bookings");
+      wa.matchPatients([{ num: "27825550001", unid: U2, name: "Child Dependant", adult: false, last: "2026-12-07" }]);
+      assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.admin)).j.chats.find(c => c.phone === "27825550001").name, "Parent of Child Dependant", "only a child has the number");
+    }
     assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "" }, T.assistant)).j.phone, ""); assert.strictEqual((await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.assistant)).j.phone, "");
     assert.strictEqual((await call("PUT", "/api/whatsapp/link", { unid: UNID, phone: "0821234567" }, T.assistant)).j.phone, "27821234567");
     const log = fs.readFileSync(path.join(process.env.DATA_DIR, "audit.log"), "utf8"); assert.ok(log.includes("whatsapp.send") && !log.includes("Your appointment"), "the audit log never holds message text");
@@ -324,6 +342,45 @@ const fake = http.createServer((req, res) => {
     assert.strictEqual(rows.length, 2); assert.strictEqual(rows[0].unid, U); assert.strictEqual(rows[0].name, "NONJABULO S JALI"); assert.strictEqual(rows[0].plan, "DISCOVERY KEYCARE"); assert.strictEqual(rows[0].medAid, "1017025950"); assert.strictEqual(rows[0].acc, "ZJ001349"); assert.strictEqual(rows[0].dr, D); assert.ok(rows[0].benefits && !rows[1].benefits);
     assert.strictEqual((await call("GET", "/api/emd/top")).s, 401);
     const r = await call("GET", "/api/emd/top", null, T.admin); assert.strictEqual(r.s, 200); assert.ok(Array.isArray(r.j.rows));
+  });
+  await ok("patients waiting: marked Present, shared list, dismiss, a new day starts empty", async () => {
+    const W = require("./waiting.js"), dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "wt-")); let d = "2026-12-08", heard = [];
+    const w = W({ dataDir: dir, today: () => d }); w.onChange((r, added) => heard.push(added.map(x => x.id + ":" + x.by).join(",")));
+    w.sync([{ id: "1", status: "Present", name: "Early Bird", start: "2026-12-08T08:00" }]); assert.strictEqual(w.list().length, 0, "first read of the day only notes who is already there");
+    assert.ok(w.mark({ id: "2", status: "Present", name: "Jane Doe", unid: "abcdef0123456789abcdef0123456789", start: "2026-12-08T09:30" }, "u1")); assert.deepStrictEqual(heard, ["2:u1"]);
+    assert.ok(!w.mark({ id: "2", status: "Present" }, "u2"), "marked twice is one patient");
+    w.sync([{ id: "1", status: "Present" }, { id: "2", status: "Present", doctor: "Dr Test" }, { id: "3", status: "Present", name: "Walk In" }]);
+    assert.deepStrictEqual(w.list().map(x => x.id), ["2", "3"]); assert.strictEqual(w.list()[0].doctor, "Dr Test"); assert.strictEqual(w.list()[0].unid, "ABCDEF0123456789ABCDEF0123456789"); assert.strictEqual(heard[1], "3:");
+    w.sync([{ id: "2", status: "Present" }, { id: "3", status: "Submitted" }]); assert.deepStrictEqual(w.list().map(x => x.id), ["2"], "no longer Present drops off");
+    w.dismiss("2"); assert.strictEqual(w.list().length, 0); w.mark({ id: "4", status: "Present" }, ""); w.mark({ id: "5", status: "Present" }, ""); w.dismissAll(); assert.strictEqual(w.list().length, 0);
+    w.mark({ id: "6", status: "Present" }, ""); assert.ok(!w.sync([{ id: "6", status: "Present" }]), "already listed");
+    const w2 = W({ dataDir: dir, today: () => d }); assert.deepStrictEqual(w2.list().map(x => x.id), ["6"], "kept across a restart");
+    d = "2026-12-09"; assert.strictEqual(w2.list().length, 0, "a new day starts empty");
+    const h = { first: "2020-01-01", visits: ["2026-12-01", "2026-05-02"] };
+    assert.strictEqual(w.bubble("2026-12-08", h), "7d"); assert.strictEqual(w.bubble("2026-12-08", { first: "" }), "New"); assert.strictEqual(w.bubble("2026-12-08", { first: "2020-01-01", visits: ["2026-05-02"] }), "+6m"); assert.strictEqual(w.bubble("2026-12-08", { first: "2020-01-01", visits: ["2025-10-01"] }), "+1y");
+    const now = new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10);
+    fs.writeFileSync(path.join(process.env.DATA_DIR, "waiting.json"), JSON.stringify({ day: now, seen: ["9"], seeded: true, list: [{ id: "9", unid: "", name: "Mary Smith", start: now + "T10:15", doctor: "Dr Test", at: Date.now(), by: "x" }] }));
+    assert.strictEqual((await call("GET", "/api/waiting")).s, 401);
+    const g = await call("GET", "/api/waiting", null, T.admin); assert.strictEqual(g.s, 200); assert.strictEqual(g.j.list[0].name, "Mary Smith"); assert.strictEqual(g.j.list[0].time, "10:15");
+    assert.strictEqual((await call("POST", "/api/waiting/dismiss", { id: "9" }, T.admin)).s, 200);
+    assert.strictEqual((await call("GET", "/api/waiting", null, T.admin)).j.list.length, 0);
+    assert.ok((await call("GET", "/api/push", null, T.admin)).j.kinds.present);
+  });
+  await ok("push notifications: each person manages their own devices, https only, content-free", async () => {
+    assert.strictEqual((await call("GET", "/api/push")).s, 401);
+    const g = await call("GET", "/api/push", null, T.assistant); assert.strictEqual(g.s, 200); assert.strictEqual(Buffer.from(g.j.key.replace(/-/g, "+").replace(/_/g, "/"), "base64").length, 65); assert.ok(g.j.kinds.whatsapp);
+    const ec = require("crypto").createECDH("prime256v1"); ec.generateKeys();
+    const keys = { p256dh: ec.getPublicKey().toString("base64url"), auth: require("crypto").randomBytes(16).toString("base64url") }, ep = "https://push.example.test/abc";
+    assert.strictEqual((await call("POST", "/api/push/subscribe", { endpoint: "http://push.example.test/x", keys }, T.assistant)).s, 400, "http endpoints are refused");
+    assert.strictEqual((await call("POST", "/api/push/subscribe", { endpoint: ep, keys, device: "iPad · Safari" }, T.assistant)).s, 200);
+    assert.strictEqual((await call("GET", "/api/push?endpoint=" + encodeURIComponent(ep), null, T.assistant)).j.device.on, true);
+    assert.strictEqual((await call("GET", "/api/push?endpoint=" + encodeURIComponent(ep), null, T.admin)).j.device.on, false, "someone else's device is not shown");
+    assert.strictEqual((await call("PUT", "/api/push/kinds", { endpoint: ep, kinds: { whatsapp: false } }, T.assistant)).j.device.kinds.whatsapp, false);
+    assert.strictEqual((await call("POST", "/api/push/unsubscribe", { endpoint: ep }, T.admin)).s, 200);
+    assert.strictEqual((await call("GET", "/api/push?endpoint=" + encodeURIComponent(ep), null, T.assistant)).j.device.on, true, "another person cannot switch it off");
+    await call("POST", "/api/push/unsubscribe", { endpoint: ep }, T.assistant);
+    assert.strictEqual((await call("GET", "/api/push?endpoint=" + encodeURIComponent(ep), null, T.assistant)).j.device.on, false);
+    assert.ok(!fs.readFileSync(path.join(process.env.DATA_DIR, "push.json"), "utf8").includes("WhatsApp message"), "nothing about messages is stored");
   });
   console.log("bds-database tests passed (" + n + " groups)"); fake.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
