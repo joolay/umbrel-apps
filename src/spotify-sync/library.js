@@ -7,7 +7,7 @@ const crypto = require("crypto");
 const { DatabaseSync } = require("node:sqlite");
 
 const API = "https://api.spotify.com/v1", AUTH = "https://accounts.spotify.com";
-const SCOPES = "playlist-read-private playlist-read-collaborative user-library-read streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
+const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-library-read streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
 const ART_HOSTS = /(^|\.)(scdn\.co|spotifycdn\.com)$/;
 const safeName = s => String(s || "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").trim().slice(0, 80) || "Unknown";
 const validId = s => typeof s === "string" && /^[A-Za-z0-9]{1,40}$/.test(s);
@@ -156,6 +156,53 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
     })();
   }
 
+  // One song straight into the library (from Search), saved the same way as playlist songs. Adding a song this way asks for no new Spotify permissions.
+  async function syncTrack(id) {
+    if (!validId(id)) throw fail(400, "That song id is not right.");
+    const t = await api("/tracks/" + id);
+    if (!t || !validId(t.id) || !t.album) throw fail(502, "Spotify did not know that song.");
+    tx(() => db.prepare("INSERT OR REPLACE INTO tracks VALUES(?,?,?,?,?,?,?,?)").run(t.id, t.name || "", (t.artists || []).map(a => a.name).join(", "), t.album.name || "", t.album.id || "", t.track_number || 0, t.duration_ms || 0, art(t.album.images)));
+    await saveArt(art(t.album.images), albumFile(t.artists && t.artists[0] && t.artists[0].name, t.album.name)).catch(() => job.errors++);
+    return { id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: t.album.name || "" };
+  }
+
+  // Search: the saved library (SQLite) and all of Spotify, side by side.
+  const like = q => "%" + String(q || "").replace(/[\\%_]/g, c => "\\" + c) + "%";
+  function searchLocal(q) {
+    const p = like(q);
+    return {
+      tracks: db.prepare("SELECT * FROM tracks WHERE title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\' ORDER BY artist, album, track_no LIMIT 50").all(p, p, p),
+      playlists: db.prepare("SELECT * FROM playlists WHERE name LIKE ? ESCAPE '\\' ORDER BY pos LIMIT 10").all(p),
+      albums: db.prepare("SELECT * FROM albums WHERE name LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' ORDER BY pos LIMIT 10").all(p, p),
+    };
+  }
+  async function searchSpotify(q) {
+    const j = await api("/search?type=track&limit=20&q=" + encodeURIComponent(String(q || "").slice(0, 200)));
+    return ((j.tracks && j.tracks.items) || []).filter(t => t && validId(t.id) && t.album).map(t => ({ id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: t.album.name || "", duration_ms: t.duration_ms || 0, art: art(t.album.images) }));
+  }
+
+  // Adding and removing songs in a playlist on Spotify itself (playlists you own or help edit), then re-reading it here.
+  // Editing needs the playlist-modify scopes; a connection made before them returns 403, so point the person back to Settings.
+  async function changePlaylist(method, playlist, bodyObj) {
+    const r = await fetchImpl(API + "/playlists/" + playlist + "/tracks", { method, headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify(bodyObj), signal: AbortSignal.timeout(20000) });
+    if (r.ok) return;
+    const j = await r.json().catch(() => ({}));
+    throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Disconnect and connect Spotify again (Settings) to allow editing your playlists." : "Spotify: " + ((j.error && j.error.message) || r.status));
+  }
+  async function addToPlaylist(playlist, track) {
+    if (!validId(playlist) || !validId(track)) throw fail(400, "Pick a playlist and a song first.");
+    await changePlaylist("POST", playlist, { uris: ["spotify:track:" + track] });
+    await syncPlaylist(playlist).catch(() => {});
+  }
+  async function removeFromPlaylist(playlist, track) {
+    if (!validId(playlist) || !validId(track)) throw fail(400, "Pick a playlist and a song first.");
+    const songs = (await pages(`/playlists/${playlist}/items?limit=50`)).map(x => x && x.item).filter(t => t && validId(t.id));
+    const pos = songs.findIndex(t => t.id === track);
+    if (pos < 0) throw fail(404, "That song is not in the playlist. Sync the playlist, then try again.");
+    await changePlaylist("DELETE", playlist, { tracks: [{ uri: "spotify:track:" + track, positions: [pos] }] });
+    await syncPlaylist(playlist).catch(() => {});
+  }
+
   const tracksOf = id => db.prepare("SELECT t.id, t.title, t.artist, t.album, t.duration_ms, t.art FROM playlist_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.playlist_id=? ORDER BY l.pos").all(id);
   const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
   const state = () => ({
@@ -164,5 +211,5 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch }
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, syncTrack, searchLocal, searchSpotify, addToPlaylist, removeFromPlaylist };
 };

@@ -1,6 +1,7 @@
 (function () {
   "use strict";
   var S = null, tab = "playlists", settings = false, timer = 0, ver = null;
+  var searchQ = "", searchRes = null, searchBusy = false;   // Search tab: the query, its results and a spinner flag
   var main = document.getElementById("main"), dlg = document.getElementById("dlg");
   var gear = document.querySelector("[data-settings]"), menubar = document.querySelector(".menubar");
   var token = function () { try { return localStorage.getItem("gd.token") || sessionStorage.getItem("gd.token") || ""; } catch (e) { return ""; } };
@@ -82,6 +83,23 @@
     if (!S.albums.length) return '<p class="muted">No saved albums yet.</p>';
     return '<div class="ss-grid">' + S.albums.map(function (a) { return '<article class="card ss-item">' + img(a.art) + "<strong>" + esc(a.name) + "</strong><small>" + esc(a.artist) + "</small><small>" + a.total + " songs · " + esc(String(a.released).slice(0, 4)) + "</small>" + playBtn("album", a.id, a.name) + "</article>"; }).join("") + "</div>";
   }
+  // Search tab: one box, two answers (the saved library and all of Spotify). Spotify results can be saved or added to a playlist.
+  function searchView() {
+    var mine = S.playlists.filter(function (p) { return p.readable; });
+    var local = searchRes && searchRes.local, sp = searchRes && searchRes.spotify;
+    var secs = function (ms) { var s = Math.round((ms || 0) / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); };
+    var row = function (t, right) { return '<div class="ss-track"><img alt="" loading="lazy" src="' + esc(t.art || "") + '"><div>' + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album || "") + "</small></div><small>" + secs(t.duration_ms) + "</small>" + right + "</div>"; };
+    return '<section class="card"><div class="ss-search"><input class="f" id="sq" placeholder="Songs, artists, albums…" value="' + esc(searchQ) + '" aria-label="Search songs" enterkeyhint="search"><button class="btn primary" data-search' + (searchBusy ? " disabled" : "") + ">" + (searchBusy ? "Searching…" : "Search") + "</button></div>" +
+      (searchRes ? '<div class="ss-head"><h2>In your library</h2></div>' +
+        (local.tracks.length ? local.tracks.map(function (t) { return row(t, playBtn("album", t.album_id || "", t.title)); }).join("") : '<p class="muted">No saved songs match.</p>') +
+        (local.playlists.length || local.albums.length ? '<p class="muted">Also: ' + local.playlists.map(function (p) { return "playlist " + esc(p.name); }).concat(local.albums.map(function (a) { return "album " + esc(a.name); })).join(", ") + "</p>" : "") +
+        '<div class="ss-head"><h2>On Spotify</h2></div>' +
+        (searchRes.spotifyError ? '<p class="muted">' + esc(searchRes.spotifyError) + "</p>" :
+          !sp.length ? '<p class="muted">Nothing found on Spotify.</p>' :
+            '<label class="f">Add songs to<select class="f" id="addto">' + (mine.length ? mine.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") : '<option value="">No playlists you can edit</option>') + "</select></label>" +
+            sp.map(function (t) { return row(t, '<div class="ss-two"><button class="btn small" data-add="' + esc(t.id) + '">Add</button><button class="btn small" data-save-song="' + esc(t.id) + '">Save</button></div>'); }).join("")) :
+        '<p class="muted">Search your saved songs and all of Spotify. Save a song to add just that one to your library, or Add it to one of your playlists (Spotify itself changes too).</p>') + "</section>";
+  }
   function settingsView() {
     return '<section class="card"><h2>Spotify</h2>' + (S.connected ? '<p class="muted">Connected' + (S.spotifyName ? " as " + esc(S.spotifyName) : "") + '.</p><div class="ss-acts"><button class="btn" data-sync="lists">Refresh lists</button><button class="btn danger" data-disconnect>Disconnect</button></div>' :
       '<p class="muted">1. At developer.spotify.com create an app and add this Redirect URI:</p><code class="ss-code">' + esc(S.redirectUri) + "</code>" +
@@ -95,8 +113,9 @@
     if (!S) return;
     menubar.hidden = settings; gear.setAttribute("aria-pressed", settings);
     if (settings && document.activeElement && document.activeElement.id === "cid") return;
+    if (!settings && tab === "search" && document.activeElement && document.activeElement.id === "sq") return;   // keep typing while the page refreshes behind
     menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
-    main.innerHTML = settings ? settingsView() : overview() + (tab === "albums" ? albums() : playlists());
+    main.innerHTML = settings ? settingsView() : overview() + (tab === "albums" ? albums() : tab === "search" ? searchView() : playlists());
   }
   function load() {
     clearTimeout(timer);
@@ -117,18 +136,29 @@
     var p = S.playlists.filter(function (x) { return x.id === id; })[0];
     api("GET", "api/tracks?playlist=" + encodeURIComponent(id)).then(function (j) {
       dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><button class="btn small" data-close>Close</button></div>' +
-        (j.tracks.length ? j.tracks.map(function (t) { var s = Math.round(t.duration_ms / 1000); return '<div class="ss-track" role="button" tabindex="0" data-play="playlist" data-id="' + esc(id) + '" data-track="' + esc(t.id) + '"><img alt="" loading="lazy" src="' + esc(t.art) + '"><div>' + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) + "</small></div>"; }).join("") :
+        (j.tracks.length ? '<div class="ss-acts" style="margin-top:0"><button class="btn small" data-find>Add songs</button></div>' + j.tracks.map(function (t) { var s = Math.round(t.duration_ms / 1000); return '<div class="ss-track" role="button" tabindex="0" data-play="playlist" data-id="' + esc(id) + '" data-track="' + esc(t.id) + '"><img alt="" loading="lazy" src="' + esc(t.art) + '"><div>' + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) + '</small><button class="btn small danger" data-remove="' + esc(t.id) + '" data-pl="' + esc(id) + '" aria-label="Remove ' + esc(t.title) + ' from this playlist">✕</button></div>'; }).join("") :
           '<p class="muted">' + (p.readable ? "Press Sync to list its songs." : "Spotify only shares the songs of playlists you own or help edit.") + "</p>");
       if (!dlg.open) dlg.show();   // not modal, so the player stays usable
     }).catch(oops);
   }
+  function runSearch() {
+    var i = document.getElementById("sq"); searchQ = (i ? i.value : searchQ).trim();
+    if (!searchQ || searchBusy) return;
+    searchBusy = true; render();
+    api("GET", "api/search?q=" + encodeURIComponent(searchQ)).then(function (j) { searchRes = j; }).catch(oops).then(function () { searchBusy = false; render(); });
+  }
   function savePref(b) { api("POST", "api/prefs", b).catch(function () {}); }
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout]");
+    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-sync],[data-list],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout],[data-search],[data-add],[data-save-song],[data-remove],[data-find]");
     if (!t) return;
     var d = t.dataset;
     if (d.play) play(d.play, d.id, d.track);
     else if (d.ctl) { if (player) player[d.ctl](); }
+    else if (t.hasAttribute("data-search")) runSearch();
+    else if (d.saveSong) api("POST", "api/track", { id: d.saveSong }).then(function (j) { toast("Saved " + (j.track && j.track.title || "song")); load(); }).catch(oops);
+    else if (d.add) { var sel = document.getElementById("addto"); api("POST", "api/playlist/add", { playlist: sel ? sel.value : "", track: d.add }).then(function () { toast("Added to playlist"); }).catch(oops); }
+    else if (d.remove) { var pl = d.pl; if (confirm("Remove this song from the playlist?")) api("POST", "api/playlist/remove", { playlist: pl, track: d.remove }).then(function () { toast("Removed"); showList(pl); load(); }).catch(oops); }
+    else if (t.hasAttribute("data-find")) { dlg.close(); tab = "search"; settings = false; searchRes = null; render(); var q = document.getElementById("sq"); if (q) q.focus(); }
     else if (d.tab) { closePanes(); tab = d.tab; settings = false; savePref({ tab: tab }); render(); }
     else if (t.hasAttribute("data-settings") || t.hasAttribute("data-open-settings")) { closePanes(); settings = t.hasAttribute("data-open-settings") || !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; render(); }).catch(function () {}); }
     else if (d.sync) api("POST", "api/sync", { what: d.sync }).then(load).catch(oops);
@@ -140,5 +170,6 @@
     else api("POST", "api/account/logout").catch(function () {}).then(function () { try { localStorage.removeItem("gd.token"); sessionStorage.removeItem("gd.token"); } catch (x) {} location.reload(); });
   });
   window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && e.target.id === "sq") runSearch(); });
   load();
 })();

@@ -38,3 +38,6 @@ body.playing .wrap{padding-bottom:120px}
 .ss-player .btn{flex:none;margin:0;min-width:44px;height:44px;padding:0 10px;display:grid;place-items:center}
 .ss-player svg{width:20px;height:20px;fill:currentColor}
 .ss-player .ss-bar{position:absolute;left:12px;right:12px;bottom:5px;height:4px;margin:0}
+.ss-search{display:flex;gap:8px;align-items:flex-end}.ss-search input{margin:0}
+.ss-search .btn{flex:none;height:44px}
+.ss-track .ss-two{margin:0;flex:none}

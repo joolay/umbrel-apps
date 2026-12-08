@@ -66,10 +66,19 @@ http.createServer(async (req, res) => {
     const prefs = (user.portal && user.portal.prefs) || {};
     if (p === "/api/state") return send(res, 200, { ...lib.state(), redirectUri: redirectUri(req), user: { name: user.name || user.email || "", prefs } });
     if (p === "/api/tracks") { const id = url.searchParams.get("playlist") || ""; return send(res, 200, { tracks: lib.validId(id) ? lib.tracksOf(id) : [] }); }
+    if (p === "/api/search") {   // the saved library always answers; Spotify's answer is best effort
+      const q = String(url.searchParams.get("q") || "").trim().slice(0, 200);
+      const out = { local: lib.searchLocal(q), spotify: [], spotifyError: "" };
+      if (q) { try { out.spotify = await lib.searchSpotify(q); } catch (e) { out.spotifyError = e.message; } }
+      return send(res, 200, out);
+    }
     // The player in the page needs a short-lived Spotify token. Admins only (checked above).
     if (p === "/api/spotify/token") return send(res, 200, { token: await lib.freshToken() });
     if (req.method === "POST") {
       if (p === "/api/play") { await lib.play(await body(req)); return send(res, 200, { ok: true }); }
+      if (p === "/api/track") { const b = await body(req); if (!lib.validId(String(b.id || ""))) return send(res, 400, { message: "No song picked." }); return send(res, 200, { ok: true, track: await lib.syncTrack(String(b.id)) }); }
+      if (p === "/api/playlist/add") { const b = await body(req); await lib.addToPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
+      if (p === "/api/playlist/remove") { const b = await body(req); await lib.removeFromPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/client") { lib.setClientId((await body(req)).clientId); return send(res, 200, { ok: true }); }
       if (p === "/api/spotify/connect") return send(res, 200, { url: lib.authUrl(redirectUri(req)) });
       if (p === "/api/spotify/disconnect") { lib.disconnect(); return send(res, 200, { ok: true }); }
@@ -81,7 +90,7 @@ http.createServer(async (req, res) => {
       if (p === "/api/prefs") {
         const b = await body(req), next = { ...(prefs["spotify-sync"] || {}) };
         if (["light", "dark", ""].includes(b.theme)) next.theme = b.theme;
-        if (["playlists", "albums"].includes(b.tab)) next.tab = b.tab;
+        if (["playlists", "albums", "search"].includes(b.tab)) next.tab = b.tab;
         await pb.setAppPref(user.id, next); return send(res, 200, { ok: true });
       }
     }
