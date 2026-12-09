@@ -1,0 +1,441 @@
+// Spotify connection and library sync: metadata, artwork and playlist contents only. Spotify's Web API has no way to download audio.
+// Written for the February 2026 Development Mode API (/playlists/{id}/items, entries under `item`, contents only for playlists you own or help edit).
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const { spawn } = require("child_process");
+const { DatabaseSync } = require("node:sqlite");
+
+const API = "https://api.spotify.com/v1", AUTH = "https://accounts.spotify.com";
+const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-library-read streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
+const ART_HOSTS = /(^|\.)(scdn\.co|spotifycdn\.com)$/;
+const safeName = s => String(s || "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").trim().slice(0, 80) || "Unknown";
+const validId = s => typeof s === "string" && /^[A-Za-z0-9]{1,40}$/.test(s);
+
+module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, saveAudio, zipFiles }) {
+  fs.mkdirSync(libraryDir, { recursive: true });
+  saveAudio = saveAudio || defaultSaveAudio; zipFiles = zipFiles || defaultZipFiles;   // the real savers (below) are only reachable from the body's scope
+  const db = new DatabaseSync(path.join(dataDir, "spotify-sync.db"));
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS playlists(id TEXT PRIMARY KEY, name TEXT, description TEXT, owner TEXT, total INTEGER, art TEXT, readable INTEGER, synced_at TEXT, pos INTEGER);
+    CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY, name TEXT, artist TEXT, released TEXT, total INTEGER, art TEXT, pos INTEGER);
+    CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title TEXT, artist TEXT, album TEXT, album_id TEXT, track_no INTEGER, duration_ms INTEGER, art TEXT);
+    CREATE TABLE IF NOT EXISTS album_tracks(album_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(album_id, pos));
+    CREATE TABLE IF NOT EXISTS playlist_tracks(playlist_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(playlist_id, pos));
+    CREATE TABLE IF NOT EXISTS saved(path TEXT PRIMARY KEY, track_id TEXT, title TEXT, artist TEXT, album TEXT, format TEXT, size INTEGER, at TEXT);
+    CREATE TABLE IF NOT EXISTS artists(id TEXT PRIMARY KEY, name TEXT, genres TEXT);`);
+
+  for (const c of ["explicit INTEGER DEFAULT 0", "genres TEXT DEFAULT ''", "artist_id TEXT DEFAULT ''"]) try { db.exec("ALTER TABLE tracks ADD COLUMN " + c); } catch {}   // older libraries
+  const confFile = path.join(dataDir, "spotify.json");
+  let conf = {}; try { conf = JSON.parse(fs.readFileSync(confFile, "utf8")); } catch {}
+  const saveConf = () => { fs.writeFileSync(confFile + ".tmp", JSON.stringify(conf), { mode: 0o600 }); fs.renameSync(confFile + ".tmp", confFile); };
+
+  // The Music folder: where saved songs go. By default the app's own Saved folder; Settings can point it at any folder
+  // the app can reach (a folder granted to the app in Umbrel, mounted under /umbrel).
+  const saveRoot = () => conf.saveRoot || path.join(libraryDir, "Saved");
+  function setSaveRoot(dir) {
+    if (!path.isAbsolute(String(dir || ""))) throw fail(400, "Pick a folder with the folder picker.");   // resolve() would make anything absolute
+    dir = path.resolve(String(dir));
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { throw fail(400, "The app cannot write to that folder. Grant it to the app in Umbrel first."); }
+    if (conf.saveRoot !== dir) { conf.saveRoot = dir; saveConf(); }
+    return { ok: true };
+  }
+
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  const pending = new Map();   // state -> { verifier, redirect, at }
+  const job = { running: false, label: "", done: 0, total: 0, errors: 0, finishedAt: "", message: "" };
+  // Saving songs as music files: one save job at a time, into the library's Saved folder; for a device the folder is zipped once.
+  const FORMATS = ["mp3", "m4a"], RATES = [128, 192, 256, 320];
+  const dl = { running: false, label: "", done: 0, total: 0, errors: 0, finishedAt: "", message: "", key: "", ready: false, dest: "", files: 0, cancel: false, items: [], singleFile: "" };
+
+  // yt-dlp fetches the song's audio from a public match and ffmpeg turns it into the wanted format and bitrate.
+  let activeProc = null;   // the yt-dlp at work right now, so Cancel can stop it
+  // Lyrics, best effort, from Spotify itself: the color-lyrics API the Spotify app shows, by track id, synced line times.
+  async function fetchLyrics(t) {
+    if (!validId(t && t.id)) return "";
+    const r = await fetchImpl(`https://spclient.wg.spotify.com/color-lyrics/v2/track/${t.id}?format=json&vocalfx=false&market=from_token`, { headers: { authorization: "Bearer " + await freshToken(), "app-platform": "WebPlayer" }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return "";
+    const j = await r.json().catch(() => null);
+    const lines = j && j.lyrics && Array.isArray(j.lyrics.lines) ? j.lyrics.lines : [];
+    if (!lines.length) return "";
+    return lines.map(l => {   // synced .lrc: [mm:ss.xx] per line
+      const s = +l.startTimeMs / 1000 || 0, m = Math.floor(s / 60), sec = (s % 60).toFixed(2).padStart(5, "0");
+      return "[" + String(m).padStart(2, "0") + ":" + sec + "]" + String(l.words || "");
+    }).join("\n").slice(0, 20000);
+  }
+  async function defaultSaveAudio(t, format, rate, outFile, onPct) {
+    // Lyrics ride along: saved as .lrf/.lrc-style side file and written into the file's tags (ffmpeg uslt for mp3, ©lyr for m4a).
+    const lyrics = await fetchLyrics(t).catch(() => "");
+    const args = ["-f", "bestaudio/best", "-x", "--audio-format", format, "--audio-quality", (format === "flac" || format === "wav" ? "" : rate + "K"),
+      "--embed-thumbnail", "--add-metadata", "--no-playlist", "--quiet", "--no-warnings", "-o", outFile + ".%(ext)s",
+      "ytsearch1:" + `${t.artist} ${t.title} audio`.slice(0, 120)];
+    await new Promise((ok, err) => {
+      const p = spawn("yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
+      activeProc = p;
+      let why = "";
+      const kill = setTimeout(() => { p.kill("SIGKILL"); }, 180000);
+      const seen = d => { const m = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(String(d)); if (m && onPct) onPct(+m[1]); why = (why + d).slice(-400); };
+      p.stdout.on("data", seen); p.stderr.on("data", seen);
+      p.on("error", e => { clearTimeout(kill); err(Object.assign(new Error(e.code === "ENOENT" ? "yt-dlp is missing from the app image." : e.message), { status: 500 })); });
+      p.on("close", async c => {
+        clearTimeout(kill); activeProc = null;
+        if (c) return err(Object.assign(new Error("no audio found (" + c + ") " + why), { status: 502 }));
+        try {   // embed the lyrics tag + a side file; a tagging failure still keeps the song
+          if (lyrics) {
+            fs.writeFileSync(outFile + ".lrc", "[" + String(t.artist || "") + " - " + String(t.title || "") + "]\n\n" + lyrics + "\n");
+            const f = findAudio(outFile);
+            if (f) await new Promise((ok2, err2) => {
+              const q = spawn("ffmpeg", ["-y", "-i", f, "-c", "copy", "-metadata:s:a:0", (format === "m4a" ? "lyrics=" : "lyrics=") + lyrics, f + ".tmp"], { stdio: "ignore" });
+              const k2 = setTimeout(() => { q.kill("SIGKILL"); }, 30000);
+              q.on("error", () => { clearTimeout(k2); ok2(); });   // no ffmpeg tag: the side file still has the words
+              q.on("close", () => { clearTimeout(k2); try { fs.renameSync(f + ".tmp", f); } catch { try { fs.unlinkSync(f + ".tmp"); } catch {} } ok2(); });
+            });
+          }
+        } catch { /* lyrics stay in the side file */ }
+        ok();
+      });
+    });
+  }
+  function findAudio(outFile) {
+    for (const e of [".mp3", ".m4a"]) if (fs.existsSync(outFile + e)) return outFile + e;
+    try { return fs.readdirSync(path.dirname(outFile)).map(n => path.join(path.dirname(outFile), n)).find(f => f.startsWith(outFile + ".")); } catch { return null; }
+  }
+  async function defaultZipFiles(files, zipFile) {
+    fs.mkdirSync(path.dirname(zipFile), { recursive: true });
+    const root = saveRoot();
+    await new Promise((ok, err) => {
+      const p = spawn("zip", ["-q", "-X", zipFile, ...files.map(f => path.relative(root, f))], { cwd: root, stdio: ["ignore", "ignore", "pipe"] });
+      const kill = setTimeout(() => { p.kill("SIGKILL"); }, 60000);
+      p.on("error", e => { clearTimeout(kill); err(Object.assign(new Error(e.code === "ENOENT" ? "zip is missing from the app image." : e.message), { status: 500 })); });
+      p.on("close", c => { clearTimeout(kill); c ? err(new Error("zip failed (" + c + ")")) : ok(); });
+    });
+  }
+
+  function setClientId(id) {
+    id = String(id || "").trim();
+    if (!/^[0-9a-f]{32}$/i.test(id)) throw fail(400, "A Spotify Client ID is 32 letters and numbers.");
+    if (id !== conf.clientId) conf = { clientId: id };
+    saveConf();
+  }
+  function authUrl(redirect) {
+    if (!conf.clientId) throw fail(400, "Save your Spotify Client ID first.");
+    const state = crypto.randomBytes(16).toString("hex"), verifier = crypto.randomBytes(48).toString("base64url");
+    for (const [k, v] of pending) if (Date.now() - v.at > 600e3) pending.delete(k);
+    pending.set(state, { verifier, redirect, at: Date.now() });
+    return AUTH + "/authorize?" + new URLSearchParams({ client_id: conf.clientId, response_type: "code", redirect_uri: redirect, scope: SCOPES, state, code_challenge_method: "S256", code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url") });
+  }
+  async function tokenCall(body) {
+    const r = await fetchImpl(AUTH + "/api/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: conf.clientId, ...body }), signal: AbortSignal.timeout(20000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw fail(502, "Spotify refused the sign-in: " + (j.error_description || j.error || r.status));
+    conf.access = j.access_token; conf.until = Date.now() + (j.expires_in - 60) * 1000; if (j.refresh_token) conf.refresh = j.refresh_token;
+    saveConf();
+  }
+  async function finishAuth(code, state) {
+    const p = pending.get(state);
+    if (!p || !code || Date.now() - p.at > 600e3) throw fail(400, "That Spotify sign-in expired. Start it again from Settings.");
+    pending.delete(state);
+    await tokenCall({ grant_type: "authorization_code", code, redirect_uri: p.redirect, code_verifier: p.verifier });
+    conf.name = (await api("/me")).display_name || ""; saveConf();
+  }
+  function disconnect() { conf = { clientId: conf.clientId }; saveConf(); }
+
+  async function freshToken() {
+    if (!conf.refresh) throw fail(409, "Spotify isn't connected.");
+    if (Date.now() > conf.until) await tokenCall({ grant_type: "refresh_token", refresh_token: conf.refresh });
+    return conf.access;
+  }
+  // Start something on a player (the one inside this app's page): a playlist or album, optionally from one song.
+  async function play({ device, type, id, track }) {
+    const one = type === "track";
+    if (!/^[A-Za-z0-9]{1,80}$/.test(device || "") || !["playlist", "album", "track"].includes(type) || !validId(id) || (track && !validId(track))) throw fail(400, "Nothing to play.");
+    const r = await fetchImpl(API + "/me/player/play?device_id=" + device, { method: "PUT", headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify(one ? { uris: ["spotify:track:" + id] } : { context_uri: `spotify:${type}:${id}`, ...(track ? { offset: { uri: "spotify:track:" + track } } : {}) }), signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, "Spotify: " + ((j.error && j.error.message) || r.status)); }
+  }
+
+  async function api(url, tries = 0) {
+    if (!conf.refresh && !conf.access) throw fail(409, "Spotify isn't connected.");
+    if (Date.now() > conf.until) await tokenCall({ grant_type: "refresh_token", refresh_token: conf.refresh });
+    const r = await fetchImpl(url.startsWith("http") ? url : API + url, { headers: { authorization: "Bearer " + conf.access }, signal: AbortSignal.timeout(20000) });
+    if (r.status === 429 && tries < 4) { const wait = Math.min(60, +r.headers.get("retry-after") || 5); await new Promise(ok => setTimeout(ok, wait * 1000)); return api(url, tries + 1); }
+    if (r.status === 401 && !tries) { conf.until = 0; return api(url, 1); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw fail(r.status === 403 ? 403 : 502, "Spotify: " + ((j.error && j.error.message) || r.status));
+    return j;
+  }
+  async function pages(url) {
+    const out = [];
+    while (url) {
+      if (url.startsWith("http") && !url.startsWith(API + "/")) break;   // the token only ever goes to Spotify
+      const j = await api(url); out.push(...(j.items || [])); url = j.next;
+    }
+    return out;
+  }
+
+  const art = images => (images && images[0] && images[0].url) || "";
+  async function saveArt(url, file) {
+    if (!url || fs.existsSync(file)) return;
+    const u = new URL(url); if (u.protocol !== "https:" || !ART_HOSTS.test(u.hostname)) return;
+    const r = await fetchImpl(url, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error("artwork " + r.status);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+  }
+  const albumFile = (artist, name) => path.join(libraryDir, "Music", safeName(artist), safeName(name), "cover.jpg");
+  const tx = fn => { db.exec("BEGIN"); try { fn(); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; } };
+
+  // The lists of playlists and saved albums (no playlist contents).
+  async function refreshLists() {
+    const me = await api("/me");
+    const lists = (await pages("/me/playlists?limit=50")).filter(p => p && validId(p.id));
+    const albums = (await pages("/me/albums?limit=50")).map(x => x && x.album).filter(a => a && validId(a.id));
+    const seen = new Map(db.prepare("SELECT id, synced_at FROM playlists").all().map(r => [r.id, r.synced_at]));
+    tx(() => {
+      db.exec("DELETE FROM playlists; DELETE FROM albums;");
+      const p = db.prepare("INSERT OR REPLACE INTO playlists VALUES(?,?,?,?,?,?,?,?,?)");
+      lists.forEach((l, i) => p.run(l.id, l.name || "", l.description || "", (l.owner && l.owner.display_name) || "", (l.items || l.tracks || {}).total || 0, art(l.images), (l.owner && l.owner.id === me.id) || l.collaborative ? 1 : 0, seen.get(l.id) || null, i));
+      const a = db.prepare("INSERT OR REPLACE INTO albums VALUES(?,?,?,?,?,?,?)");
+      albums.forEach((x, i) => a.run(x.id, x.name || "", (x.artists && x.artists[0] && x.artists[0].name) || "Unknown", x.release_date || "", x.total_tracks || (x.tracks && x.tracks.total) || 0, art(x.images), i));
+      db.exec("DELETE FROM album_tracks");
+      const t = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit,artist_id,genres) VALUES(?,?,?,?,?,?,?,?,?,?,?)"), l = db.prepare("INSERT INTO album_tracks VALUES(?,?,?)");
+      albums.forEach(x => ((x.tracks && x.tracks.items) || []).filter(s => s && validId(s.id)).forEach((s, i) => {
+        t.run(s.id, s.name || "", (s.artists || []).map(n => n.name).join(", "), x.name || "", x.id, s.track_number || 0, s.duration_ms || 0, art(x.images), s.explicit ? 1 : 0, ((s.artists || [])[0] || {}).id || "", "");
+        l.run(x.id, i, s.id);
+      }));
+    });
+    for (const x of albums) await saveArt(art(x.images), albumFile(x.artists && x.artists[0] && x.artists[0].name, x.name)).catch(() => job.errors++);
+  }
+
+  async function syncPlaylist(id) {
+    const pl = db.prepare("SELECT * FROM playlists WHERE id=?").get(id);
+    if (!pl || !pl.readable) return;
+    const items = (await pages(`/playlists/${id}/items?limit=50`)).map(x => x && (x.item || x.track)).filter(t => t && validId(t.id) && t.album);
+    tx(() => {
+      db.prepare("DELETE FROM playlist_tracks WHERE playlist_id=?").run(id);
+      const t = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit,artist_id,genres) VALUES(?,?,?,?,?,?,?,?,?,?,?)"), l = db.prepare("INSERT INTO playlist_tracks VALUES(?,?,?)");
+      items.forEach((x, i) => {
+        t.run(x.id, x.name || "", (x.artists || []).map(a => a.name).join(", "), x.album.name || "", x.album.id || "", x.track_number || 0, x.duration_ms || 0, art(x.album.images), x.explicit ? 1 : 0, ((x.artists || [])[0] || {}).id || "", "");
+        l.run(id, i, x.id);
+      });
+      db.prepare("UPDATE playlists SET synced_at=?, total=? WHERE id=?").run(new Date().toISOString(), items.length, id);
+    });
+    for (const x of items) await saveArt(art(x.album.images), albumFile(x.artists && x.artists[0] && x.artists[0].name, x.album.name)).catch(() => job.errors++);
+    const dir = path.join(libraryDir, "Playlists"); fs.mkdirSync(dir, { recursive: true });
+    await saveArt(pl.art, path.join(dir, id + ".jpg")).catch(() => job.errors++);
+    fs.writeFileSync(path.join(dir, `${safeName(pl.name)} (${id}).json`), JSON.stringify({ name: pl.name, owner: pl.owner, syncedAt: new Date().toISOString(), tracks: tracksOf(id) }, null, 2));
+  }
+
+  // Genres live on artists in Spotify's API, not tracks: after a sync, fetch any new first-artists (50 per call) and stamp their genres onto the songs.
+  async function fillGenres() {
+    const ids = db.prepare("SELECT DISTINCT artist_id FROM tracks WHERE artist_id!='' AND artist_id NOT IN (SELECT id FROM artists)").all().map(r => r.artist_id);
+    for (let i = 0; i < ids.length; i += 50) {
+      const j = await api("/artists?ids=" + ids.slice(i, i + 50).join(","));
+      tx(() => { const s = db.prepare("INSERT OR REPLACE INTO artists VALUES(?,?,?)"); ((j.artists || []).filter(a => a && validId(a.id))).forEach(a => s.run(a.id, a.name || "", (a.genres || []).join(","))); });
+    }
+    db.exec("UPDATE tracks SET genres=COALESCE((SELECT genres FROM artists WHERE id=tracks.artist_id),'')");
+  }
+
+  // One background job at a time: "lists" refreshes the lists, "all" also syncs every readable playlist, an id syncs that one.
+  function start(what) {
+    if (job.running) throw fail(409, "A sync is already running.");
+    if (!conf.refresh) throw fail(409, "Spotify isn't connected.");
+    Object.assign(job, { running: true, label: "Reading your library", done: 0, total: 0, errors: 0, message: "" });
+    return (async () => {
+      try {
+        if (what === "lists" || what === "all") await refreshLists();
+        const ids = what === "all" ? db.prepare("SELECT id FROM playlists WHERE readable=1 ORDER BY pos").all().map(r => r.id) : what === "lists" ? [] : [what];
+        job.total = ids.length;
+        for (const id of ids) {
+          job.label = (db.prepare("SELECT name FROM playlists WHERE id=?").get(id) || {}).name || "Playlist";
+          try { await syncPlaylist(id); } catch (e) { job.errors++; job.message = e.message; console.error("sync", id, e.message); }
+          job.done++;
+        }
+      } catch (e) { job.errors++; job.message = e.message; console.error("sync:", e.message); }
+      try { await fillGenres(); } catch (e) { job.errors++; console.error("genres:", e.message); }
+      job.running = false; job.finishedAt = new Date().toISOString();
+    })();
+  }
+
+  const tracksOf = id => db.prepare("SELECT t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit, t.genres FROM playlist_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.playlist_id=? ORDER BY l.pos").all(id);
+  const albumTracks = id => db.prepare("SELECT t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit, t.genres FROM album_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.album_id=? ORDER BY l.pos").all(id);
+  // Every song seen in a synced playlist or a saved album (not ones since removed from both).
+  const songs = () => db.prepare("SELECT id, title, artist, album, duration_ms, art, explicit, genres FROM tracks WHERE id IN (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks) ORDER BY title COLLATE NOCASE").all();
+  const song = id => db.prepare("SELECT * FROM tracks WHERE id=?").get(id);
+  const coverFile = t => albumFile(String(t.artist).split(", ")[0], t.album);
+
+  // Saving: one song, or every song of a playlist or album, as music files. "umbrel" keeps them in the library's Saved folder;
+  // "device" also zips that folder for the browser to take. One job at a time, resumable: songs already saved are skipped.
+  async function saveSong(t, format, rate, onPct) {
+    const dir = path.join(saveRoot(), safeName(String(t.artist).split(", ")[0]), safeName(t.album));
+    const name = `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}.${format}`;
+    const out = path.join(dir, name);
+    if (!fs.existsSync(out)) { fs.mkdirSync(dir, { recursive: true }); await saveAudio(t, format, rate, path.join(dir, `${String(t.track_no || 0).padStart(2, "0")} - ${safeName(t.title)}`), onPct); }
+    else if (onPct) onPct(100);
+    recordSaved(out, t);
+    return out;
+  }
+  function startSave(kind, id, format, rate, dest) {
+    if (!saveArgsOk(format, rate, dest)) throw fail(400, "Pick a format, a bitrate and a place to save.");
+    if (dl.running) throw fail(409, "A save is already running.");
+    let list = [], label = "";
+    if (kind === "track") { const t = song(id); if (!t) throw fail(404, "That song isn't in your library. Sync first."); list = [t]; label = t.title; }
+    else if (kind === "playlist") { list = tracksOf(id); label = (db.prepare("SELECT name FROM playlists WHERE id=?").get(id) || {}).name || "Playlist"; }
+    else if (kind === "album") { list = albumTracks(id); label = (db.prepare("SELECT name FROM albums WHERE id=?").get(id) || {}).name || "Album"; }
+    else throw fail(400, "Save a song, a playlist or an album.");
+    if (!list.length) throw fail(404, "No songs saved yet. Sync the " + (kind === "album" ? "lists" : kind) + " first.");
+    Object.assign(dl, { running: true, label: `${label} (${list.length} songs)`, done: 0, total: list.length, errors: 0, finishedAt: "", message: "", key: crypto.randomBytes(8).toString("hex"), ready: false, dest, files: 0, cancel: false, items: list.map(x => ({ title: x.title, artist: x.artist || "", pct: 0, state: "waiting" })), singleFile: "" });
+    (async () => {
+      const saved = [];
+      try {
+        for (let i = 0; i < list.length; i++) {
+          if (dl.cancel) break;
+          const it = dl.items[i]; it.state = "saving";
+          try { saved.push(await saveSong(list[i], format, rate, p => { it.pct = p; })); it.pct = 100; it.state = "done"; }
+          catch (e) { dl.errors++; dl.message = e.message; console.error("save", list[i].id, e.message); it.state = dl.cancel ? "skipped" : "failed"; }
+          dl.done++;
+        }
+        if (dest === "device" && saved.length && !dl.cancel) {
+          if (kind === "track") dl.singleFile = saved[0];
+          else await zipFiles(saved, path.join(dataDir, "saved-songs.zip"));
+        }
+      } catch (e) { dl.errors++; dl.message = e.message; console.error("save:", e.message); }
+      if (dl.cancel) dl.message = "Cancelled";
+      dl.files = saved.length; dl.ready = dest === "device" && saved.length > 0 && !dl.cancel;
+      dl.running = false; dl.finishedAt = new Date().toISOString();
+    })();
+    return { ok: true };
+  }
+  function cancelSave() {
+    if (!dl.running) throw fail(409, "No save is running.");
+    dl.cancel = true;
+    if (activeProc) { try { activeProc.kill("SIGKILL"); } catch { /* already gone */ } }
+    return { ok: true };
+  }
+  const saveArgsOk = (format, rate, dest) => FORMATS.includes(format) && RATES.includes(rate) && ["umbrel", "device"].includes(dest);
+  function savedZip(key) {
+    if (dl.ready && key && key === dl.key) {
+      if (dl.singleFile && fs.existsSync(dl.singleFile)) return dl.singleFile;
+      if (fs.existsSync(path.join(dataDir, "saved-songs.zip"))) return path.join(dataDir, "saved-songs.zip");
+    }
+    throw fail(dl.running ? 409 : 404, dl.running ? "Still saving." : "Nothing to save to your device yet.");
+  }
+
+  // The Saved folder is watched by rescanning it: other apps may add, change or remove files there too.
+  // One row per music file; files that vanished are forgotten, files that appeared are adopted (best-effort match to a track).
+  const AUDIO = new Set([".mp3", ".m4a", ".opus", ".flac", ".wav"]);
+  let savedScanAt = "", scanned = false;
+  function walk(dir, out) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) walk(f, out);
+      else if (AUDIO.has(path.extname(e.name).toLowerCase())) out.push(f);
+    }
+    return out;
+  }
+  function recordSaved(file, t) {
+    const base = path.basename(file, path.extname(file)).replace(/^\d+ - /, "");
+    db.prepare("INSERT OR REPLACE INTO saved VALUES(?,?,?,?,?,?,?,?)").run(path.relative(saveRoot(), file), (t && t.id) || (db.prepare("SELECT id FROM tracks WHERE title=?").get(base) || {}).id || "", (t && t.title) || base, (t && String(t.artist).split(", ")[0]) || path.basename(path.dirname(path.dirname(file))), (t && t.album) || path.basename(path.dirname(file)), path.extname(file).slice(1).toLowerCase(), fs.statSync(file).size, new Date().toISOString());
+  }
+  function scanSaved() {
+    const root = saveRoot();
+    if (!fs.existsSync(root)) { savedScanAt = new Date().toISOString(); return; }
+    const onDisk = new Set(walk(root, []).map(f => path.relative(root, f)));
+    const gone = db.prepare("SELECT path FROM saved").all().filter(r => !onDisk.has(r.path));
+    if (gone.length) { const d = db.prepare("DELETE FROM saved WHERE path=?"); gone.forEach(r => d.run(r.path)); }
+    const known = new Set(db.prepare("SELECT path FROM saved").all().map(r => r.path));
+    for (const f of onDisk) if (!known.has(f)) { try { recordSaved(path.join(root, f), null); } catch { /* a file another app is still writing: the next scan picks it up */ } }
+    savedScanAt = new Date().toISOString();
+  }
+  const savedList = () => { if (!scanned) { scanned = true; scanSaved(); setInterval(scanSaved, 60000).unref(); } return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit FROM saved s LEFT JOIN tracks t ON t.id=s.track_id ORDER BY s.artist, s.album, s.title COLLATE NOCASE").all(); };
+  
+  // Library browsing: organize saved files by artist/album/playlist
+  const libraryArtists = () => db.prepare("SELECT DISTINCT s.artist FROM saved s WHERE s.artist!='' ORDER BY s.artist COLLATE NOCASE").all().map(r => r.artist);
+  const libraryAlbums = (artist) => {
+    artist = artist || "";
+    if (artist) {
+      return db.prepare("SELECT DISTINCT s.album FROM saved s WHERE s.artist=? ORDER BY s.album COLLATE NOCASE").all(artist).map(r => r.album);
+    }
+    return db.prepare("SELECT DISTINCT s.album FROM saved s WHERE s.artist!='' ORDER BY s.album COLLATE NOCASE").all().map(r => r.album);
+  };
+  const librarySongs = (artist, album) => {
+    artist = artist || ""; album = album || "";
+    if (artist && album) {
+      return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit, COALESCE(t.genres, '') genres FROM saved s LEFT JOIN tracks t ON t.id=s.track_id WHERE s.artist=? AND s.album=? ORDER BY s.title COLLATE NOCASE").all(artist, album);
+    }
+    if (artist) {
+      return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit, COALESCE(t.genres, '') genres FROM saved s LEFT JOIN tracks t ON t.id=s.track_id WHERE s.artist=? ORDER BY s.album, s.title COLLATE NOCASE").all(artist);
+    }
+    return savedList();
+  };
+  
+  // Check if a track is saved
+  const isSaved = (trackId) => db.prepare("SELECT 1 FROM saved WHERE track_id=?").get(trackId) !== undefined;
+  
+  // Get playlists that contain a saved track
+  const savedInPlaylists = (trackId) => db.prepare("SELECT p.id, p.name FROM saved s JOIN playlist_tracks pt ON pt.track_id=s.track_id JOIN playlists p ON p.id=pt.playlist_id WHERE s.track_id=?").all(trackId);
+  function deleteSaved(rel) {
+    const root = saveRoot(), file = path.resolve(root, String(rel || ""));
+    if (!file.startsWith(root + path.sep)) throw fail(400, "That file is not in the Music folder.");
+    fs.rmSync(file, { force: true });
+    db.prepare("DELETE FROM saved WHERE path=?").run(path.relative(root, file));
+    try { fs.rmdirSync(path.dirname(file)); fs.rmdirSync(path.dirname(path.dirname(file))); } catch { /* folders not empty: keep them */ }
+    return { ok: true };
+  }
+
+  // Changing a playlist on Spotify itself (playlists you own or help edit), then re-reading it here.
+  async function changePlaylist(method, playlist, bodyObj) {
+    const r = await fetchImpl(API + "/playlists/" + playlist + "/tracks", { method, headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify(bodyObj), signal: AbortSignal.timeout(20000) });
+    if (r.ok) return;
+    const j = await r.json().catch(() => ({}));
+    throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Disconnect and connect Spotify again (Settings) to allow editing your playlists." : "Spotify: " + ((j.error && j.error.message) || r.status));
+  }
+  // Removing a playlist (unfollow: for one you own, Spotify deletes it) and renaming it, both on Spotify itself, then here.
+  async function deletePlaylist(playlist) {
+    if (!validId(playlist)) throw fail(400, "Pick a playlist first.");
+    const row = db.prepare("SELECT name FROM playlists WHERE id=?").get(playlist);
+    const r = await fetchImpl(API + "/playlists/" + playlist + "/followers", { method: "DELETE", headers: { authorization: "Bearer " + await freshToken() }, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Reconnect Spotify in Settings to allow editing." : "Spotify: " + ((j.error && j.error.message) || r.status)); }
+    db.prepare("DELETE FROM playlists WHERE id=?").run(playlist);
+    db.prepare("DELETE FROM playlist_tracks WHERE playlist_id=?").run(playlist);
+    if (row) fs.rmSync(path.join(libraryDir, "Playlists", `${safeName(row.name)} (${playlist}).json`), { force: true });
+  }
+  async function editPlaylist(playlist, name, description) {
+    if (!validId(playlist)) throw fail(400, "Pick a playlist first.");
+    name = String(name || "").trim().slice(0, 100); description = String(description || "").slice(0, 300);
+    if (!name) throw fail(400, "A playlist needs a name.");
+    const r = await fetchImpl(API + "/playlists/" + playlist, { method: "PUT", headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify({ name, description }), signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Only playlists you own can be renamed." : "Spotify: " + ((j.error && j.error.message) || r.status)); }
+    db.prepare("UPDATE playlists SET name=?, description=? WHERE id=?").run(name, description, playlist);
+  }
+  async function addToPlaylist(playlist, track) {
+    if (!validId(playlist) || !validId(track)) throw fail(400, "Pick a playlist and a song first.");
+    await changePlaylist("POST", playlist, { uris: ["spotify:track:" + track] });
+    await syncPlaylist(playlist).catch(() => {});
+  }
+  async function removeFromPlaylist(playlist, track) {
+    if (!validId(playlist) || !validId(track)) throw fail(400, "Pick a playlist and a song first.");
+    const items = (await pages(`/playlists/${playlist}/items?limit=50`)).map(x => x && x.item).filter(t => t && validId(t.id));
+    const pos = items.findIndex(t => t.id === track);
+    if (pos < 0) throw fail(404, "That song is not in the playlist. Sync the playlist, then try again.");
+    await changePlaylist("DELETE", playlist, { tracks: [{ uri: "spotify:track:" + track, positions: [pos] }] });
+    await syncPlaylist(playlist).catch(() => {});
+  }
+
+  async function search(q) {
+    q = String(q || "").trim().slice(0, 100);
+    if (!q) return [];
+    const j = await api("/search?" + new URLSearchParams({ q, type: "track", limit: "10" }));
+    return ((j.tracks && j.tracks.items) || []).filter(t => t && validId(t.id)).map(t => ({ id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: (t.album && t.album.name) || "", duration_ms: t.duration_ms || 0, art: art(t.album && t.album.images), explicit: t.explicit ? 1 : 0, genres: "" }));
+  }
+  const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
+  const state = () => ({
+    clientId: conf.clientId || "", connected: !!conf.refresh, spotifyName: conf.name || "", job: { ...job },
+    dl: { ...dl }, saveRoot: saveRoot(),
+    savedScanAt,
+    stats: { playlists: count("playlists"), albums: count("albums"), tracks: count("tracks") },
+    playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
+    albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
+  });
+  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
+};
