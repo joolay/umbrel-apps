@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Comms Triage</title>
+<meta name="theme-color" content="#0f766e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Triage">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="glass.css">
+<link rel="stylesheet" href="gate.css">
+<style>
+/* Brand tokens only (see templates/glass/README.md) */
+:root{--accent:#0f766e;--accent-2:#14b8a6;--accent-t:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#2dd4bf;--accent-2:#99f6e4;--accent-t:#042f2e}}
+:root[data-theme="dark"]{--accent:#2dd4bf;--accent-2:#99f6e4;--accent-t:#042f2e}
+</style>
+<script src="theme-global.js"></script>
+</head>
+<body>
+<main class="jz-card" id="card">
+  <img class="jz-logo" src="icon.svg" alt="">
+  <h1>Comms Triage</h1>
+  <p class="jz-sub" id="sub">Sign in with your JoolzApp account</p>
+  <div id="view"></div>
+</main>
+<script src="pwtoggle.js"></script>
+<script src="quick-ui.js"></script>
+<script src="gate.js"></script>
+<script>
+JZGate({ app: "whatsapp-triage", name: "Comms Triage", tokenKey: "gd.token", tokenHeader: "x-gd-token", clear: [], tagline: "Tells you when something you care about is spoken about" });
+</script>
+</body>
+</html>

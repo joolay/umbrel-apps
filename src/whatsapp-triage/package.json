@@ -1,0 +1,14 @@
+{
+  "name": "whatsapp-triage",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Comms Triage: reads your own WhatsApp (read-only) and tells you when something you asked to watch for is spoken about.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.1.1",
+    "qrcode": "1.5.4"
+  },
+  "license": "MIT"
+}

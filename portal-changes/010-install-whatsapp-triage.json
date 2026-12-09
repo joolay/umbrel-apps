@@ -1,0 +1,6 @@
+{
+  "id": "install-whatsapp-triage",
+  "title": "Install Comms Triage",
+  "summary": "Adds Comms Triage: reads your own WhatsApp (read-only) and alerts you through Telegram or ntfy when something you asked to watch for is spoken about. Admin only. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-whatsapp-triage" } ]
+}

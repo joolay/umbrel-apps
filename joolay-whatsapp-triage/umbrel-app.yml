@@ -1,0 +1,27 @@
+manifestVersion: 1
+id: joolay-whatsapp-triage
+category: productivity
+name: Comms Triage
+version: "0.1.0"
+tagline: Tells you when something you care about is spoken about
+description: >-
+  Comms Triage reads your own WhatsApp as a linked device (read-only: it never sends, replies, reacts or marks anything as read) and tells you
+  through Telegram and/or ntfy when something you asked to watch for is spoken about. A watch targets one chat, several chats, or every group and
+  conversation, and a topic: dental, water, electricity, your own words, or a plain-English description for an optional smart check. Say it in words,
+  for example "watch the dental group for anything dental" or "monitor all groups for water or electricity updates", and confirm it. Message text stays on your
+  Umbrel for a few days only. Sign in with your JoolzApp account (admin only).
+developer: joolay
+website: https://github.com/joolay/umbrel-apps/tree/main/src/whatsapp-triage
+dependencies: []
+repo: https://github.com/joolay/umbrel-apps
+support: https://github.com/joolay/umbrel-apps/issues
+port: 3943
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: >-
+  First release. Link your WhatsApp (QR code or phone-number code), then add watches for one chat or all chats. Alerts go to Telegram and/or ntfy, short by default or with a snippet. Quiet hours, per-chat never-store, and a try-it-on-the-last-7-days check for every watch.
+submitter: joolay
+submission: https://github.com/joolay/umbrel-apps
+icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-whatsapp-triage/icon.svg

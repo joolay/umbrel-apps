@@ -1,0 +1,26 @@
+# Comms Triage. Source: src/whatsapp-triage, built by .github/workflows/build-images.yml. Keep the image tag equal to `version` in umbrel-app.yml.
+# <app data>/data holds the WhatsApp link (wa-auth/), settings.json (bot token, keys), rules.json and the small database of recent message text.
+# Sign-in is the JoolzApp account, admin only; the app is hidden from the JoolzApp home screen like the other owner-only tools.
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-whatsapp-triage_web_1
+      APP_PORT: 3943
+      # No Umbrel login: the app locks itself behind the JoolzApp account (admin only).
+      PROXY_AUTH_ADD: "false"
+
+  web:
+    image: ghcr.io/joolay/whatsapp-triage:0.1.0
+    restart: on-failure
+    stop_grace_period: 1m
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Host port 3944 gives it the LAN / Tailscale-address routes like the other apps (Port Master keeps the Tailscale name).
+    ports:
+      - "3944:3943"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    environment:
+      - POCKETBASE_APP_ID=whatsapp-triage
+      - POCKETBASE_APP_NAME=Comms Triage
+      - JOOLZAPP_DASHBOARD=hidden
