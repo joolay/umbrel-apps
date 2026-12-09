@@ -171,7 +171,7 @@
     if (qOpen) {
       d.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>Queue</h2><div class="ss-two"><button class="btn small danger" data-qclear>Clear</button><button class="btn small" data-close>Close</button></div></div>' +
         (queue.length ? queue.map(function (s, i) {
-          return '<div class="ss-track ss-qrow" draggable="true" data-qrow="' + i + '" title="Drag to reorder">' + (showArt() && s.art ? '<img alt="" loading="lazy" src="' + esc(s.art) + '">' : "") + "<div>" + ex(s) + esc(s.title) + "<small>" + esc(s.artist) + (i === qi ? " · playing" : "") + "</small></div>" +
+          return '<div class="ss-track ss-qrow" draggable="true" data-qrow="' + i + '" title="Drag to reorder">' + thumb(s, byTrack[s.id]) + "<div>" + esc(s.title) + "<small>" + esc(s.artist) + (i === qi ? " · playing" : "") + "</small></div>" +
             '<div class="ss-two">' + icBtn("play", ' data-qplay="' + i + '"', "Play " + s.title) + '<button class="btn small" data-qup="' + i + '"' + (i ? "" : " disabled") + '>↑</button><button class="btn small" data-qdown="' + i + '"' + (i + 1 < queue.length ? "" : " disabled") + '>↓</button><button class="btn small danger" data-qdel="' + i + '">✕</button></div></div>';
         }).join("") : '<p class="muted">The queue is empty. Add songs from their details view.</p>');
       if (!d.open) d.show();
@@ -186,8 +186,7 @@
     api("POST", "api/save", { kind: what, id: id, format: p.format, rate: p.rate, dest: p.dest }).then(function () { toast("Saving started"); load(); }).catch(oops);
   }
 
-  // Explicit songs: an E badge before the title, and optional hiding from the lists (Settings).
-  function ex(t) { return t && t.explicit ? '<span class="ss-ex" title="Explicit">E</span>' : ""; }
+  // Explicit songs can be hidden from the lists (Settings).
   function listPrefs() { return pref("joolzjamz") || {}; }
   function showArt() { return !listPrefs().hideArt; }
   function vis(list) { return listPrefs().hideEx ? list.filter(function (x) { return !x.explicit; }) : list; }
@@ -201,7 +200,7 @@
   function remember(list) { return list.map(function (t) { return shown.push(t) - 1; }); }
   function rows(list) {
     var at = remember(list);
-    return list.map(function (t, i) { return '<div class="ss-track" role="button" tabindex="0" data-song="' + at[i] + '">' + thumb(t, byTrack[t.id]) + "<div>" + ex(t) + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + clock(t.duration_ms) + "</small></div>"; }).join("");
+    return list.map(function (t, i) { return '<div class="ss-track" role="button" tabindex="0" data-song="' + at[i] + '">' + thumb(t, byTrack[t.id]) + "<div>" + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + clock(t.duration_ms) + "</small></div>"; }).join("");
   }
   var LIMIT = 200;   // keeps big libraries quick; search narrows it down
   function songList(list, empty) {
@@ -224,7 +223,7 @@
     var get = function (what, label) { return '<a class="btn" download href="api/download?track=' + esc(t.id) + "&what=" + what + '">' + label + "</a>"; };
     var minePls = S.playlists.filter(function (p) { return p.readable; });
     dlg.innerHTML = '<div class="ss-head" style="margin:0 0 10px">' + (view ? '<button class="btn small" data-back>Back</button>' : "<span></span>") + '<button class="btn small" data-close>Close</button></div>' +
-      '<div class="ss-song">' + img(t.art) + "<h2>" + ex(t) + esc(t.title) + '</h2><p class="muted">' + esc(t.artist) + '</p><p class="muted">' + esc(t.album) + " · " + clock(t.duration_ms) + "</p>" +
+      '<div class="ss-song"><span class="ss-pic ss-big">' + img(t.art) + eMark(t) + '</span><h2>' + esc(t.title) + '</h2><p class="muted">' + esc(t.artist) + '</p><p class="muted">' + esc(t.album) + " · " + clock(t.duration_ms) + "</p>" +
       (t.genres ? '<p class="muted">' + String(t.genres).split(",").filter(Boolean).map(function (g) { return esc(g.trim()); }).join(" · ") + "</p>" : "") +
       (byTrack[t.id] || []).map(function (f) { return '<div class="ss-track ss-file">' + badge("inline", "Downloaded") + "<div>Downloaded<small>" + esc(f.format) + " · " + mb(f.size || 0) + "</small></div>" + icBtn("edit", ' data-libedit="' + esc(f.path) + '"', "Edit or play the file") + icBtn("trash", ' data-savedel="' + esc(f.path) + '"', "Delete the file", "danger") + "</div>"; }).join("") +
       '<div class="ss-acts">' + icBtn("play", ' data-play="track" data-id="' + esc(t.id) + '"', "Play " + t.title, "primary") + icBtn("queue", ' data-queue="' + i + '"', "Add " + t.title + " to queue") + (mine ? icBtn("save", ' data-save="track" data-id="' + esc(t.id) + '"', "Save " + t.title) + get("details", "Details") + get("cover", "Cover") : "") + "</div>" +
@@ -272,10 +271,12 @@
   }
   var DOWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v10m-4.5-4 4.5 4.5 4.5-4.5M6 19h12"/></svg>';
   function badge(cls, label, text) { return '<span class="ss-dlb ' + cls + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + DOWN + (text || "") + "</span>"; }
-  // A song's picture, marked when the song is downloaded.
+  // Explicit songs carry an E on the picture, top left; the download mark sits bottom right.
+  function eMark(t) { return t && t.explicit ? '<span class="ss-e" title="Explicit" aria-label="Explicit">E</span>' : ""; }
+  // A song's picture, marked when the song is explicit or downloaded.
   function thumb(t, downloaded) {
     var pic = showArt() && t.art ? '<img alt="" loading="lazy" src="' + esc(t.art) + '">' : '<i></i>';
-    return '<span class="ss-thumb">' + pic + (downloaded ? badge("", "Downloaded") : "") + "</span>";
+    return '<span class="ss-thumb">' + pic + eMark(t) + (downloaded ? badge("", "Downloaded") : "") + "</span>";
   }
   // A playlist or album cover: solid mark when every song is downloaded, a count when only some are.
   function cover(x) {
@@ -294,7 +295,7 @@
   }
   function fileRows(list) {
     return list.slice(0, LIMIT).map(function (f) {
-      var inner = thumb({}, true) + "<div>" + ex(f) + esc(f.title) + "<small>" + esc(f.artist) + " · " + esc(f.album) + " · " + esc(f.format) + " · " + mb(f.size || 0) + "</small></div>";
+      var inner = thumb(f, true) + "<div>" + esc(f.title) + "<small>" + esc(f.artist) + " · " + esc(f.album) + " · " + esc(f.format) + " · " + mb(f.size || 0) + "</small></div>";
       return picking ? '<label class="ss-track"><input type="checkbox" class="ss-pick" data-pick="' + esc(f.path) + '"' + (picked[f.path] ? " checked" : "") + ">" + inner + "</label>"
         : '<div class="ss-track ss-open" role="button" tabindex="0" data-libedit="' + esc(f.path) + '">' + inner + "</div>";
     }).join("") + (list.length > LIMIT ? '<p class="muted">Showing ' + LIMIT + " of " + list.length + ". Search to find the rest.</p>" : "");
@@ -385,7 +386,7 @@
       (S.redirectUri.indexOf("https://") ? '<p class="muted">Spotify only accepts https. Open this app on its https (Tailscale) address to connect.</p>' : "") +
       '<label class="f">2. Client ID<input class="f" id="cid" autocomplete="off" spellcheck="false" value="' + esc(S.clientId) + '"></label><div class="ss-acts"><button class="btn primary" data-connect>Save and connect</button></div>') + "</section>" +
       (function () { var lp = listPrefs(); return '<section class="card"><h2>Songs and saving</h2><p class="muted">Songs play here by streaming from Spotify (Premium, internet needed). Save makes a copy of each song as a music file (mp3 or m4a, with a bitrate of your choice) into the app\'s Saved folder on the Umbrel, or straight to the device you are using. Details, covers and lyrics are saved too.</p>' +
-      '<label class="inline"><input type="checkbox" id="hideEx"' + (lp.hideEx ? " checked" : "") + '> Hide explicit songs (they otherwise show an E badge)</label>' +
+      '<label class="inline"><input type="checkbox" id="hideEx"' + (lp.hideEx ? " checked" : "") + '> Hide explicit songs (they otherwise show an E on the artwork)</label>' +
       '<label class="inline"><input type="checkbox" id="hideArt"' + (lp.hideArt ? " checked" : "") + '> Hide album artwork in lists</label>' +
       '<label class="f">Crossfade between songs<input type="range" id="setCf" min="0" max="12" step="1" value="' + (lp.crossfade || 0) + '"><small class="muted" id="cfVal">' + (lp.crossfade ? lp.crossfade + " s" : "Off") + '</small></label></section>'; })() +
       (function () { var d = saveDefaults(); return '<section class="card"><h2>Saving</h2><p class="muted">Every Save button uses these.</p><div class="ss-dl">' +
@@ -438,7 +439,7 @@
     dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><div class="ss-two">' + (view.type === "playlist" ? (p.readable ? icBtn("edit", ' data-plrename', "Rename " + p.name) : "") + icBtn("trash", ' data-pldelete', "Delete " + p.name, "danger") : "") + icBtn("close", ' data-close', "Close") + "</div></div>" +
       (vt.length ? '<div class="ss-acts" style="margin-top:0">' + icBtn("save", ' data-save="' + esc(view.type) + '" data-id="' + esc(view.id) + '"', "Save all of " + p.name, "primary") + "</div>" : "") +
       (vt.length ? vt.map(function (t, i) {
-        return '<div class="ss-track" role="button" tabindex="0" data-song="' + at[i] + '">' + thumb(t, byTrack[t.id]) + "<div>" + ex(t) + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + clock(t.duration_ms) + "</small>" +
+        return '<div class="ss-track" role="button" tabindex="0" data-song="' + at[i] + '">' + thumb(t, byTrack[t.id]) + "<div>" + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + clock(t.duration_ms) + "</small>" +
           (view.type === "playlist" ? '<button class="btn small danger" data-plremove="' + esc(t.id) + '" data-pl="' + esc(view.id) + '" aria-label="Remove ' + esc(t.title) + ' from this playlist">✕</button>' : "") + "</div>";
       }).join("") : '<p class="muted">' + (view.fetching ? "Listing its songs…" : view.type === "album" || p.readable ? "No songs listed yet — they appear after the next automatic refresh." : "Spotify only shares the songs of playlists you own or help edit.") + "</p>");
     if (!dlg.open) dlg.show();   // not modal, so the player stays usable
@@ -460,7 +461,7 @@
     else if (d.ctl) { if (player) player[d.ctl](); }
     else if (d.save) startSave(d.save, d.id);
     else if (t.hasAttribute("data-saveset")) { var sv = { saveFormat: el("setFmt").value, saveRate: +el("setRate").value, saveDest: el("setDest").value }; savePref(sv); S.user.prefs["joolzjamz"] = Object.assign(pref("joolzjamz") || {}, sv); toast("Saved. New saves use these."); }
-    else if (d.queueList) api("GET", "api/tracks?" + d.queueList + "=" + encodeURIComponent(d.id)).then(function (j) { j.tracks.forEach(function (x) { queue.push({ id: x.id, title: x.title, artist: x.artist, art: x.art || "", dur: x.duration_ms || 0 }); }); keepQueue(); drawQueue(); toast("Added " + j.tracks.length + " songs to the queue"); }).catch(oops);
+    else if (d.queueList) api("GET", "api/tracks?" + d.queueList + "=" + encodeURIComponent(d.id)).then(function (j) { j.tracks.forEach(function (x) { queue.push({ id: x.id, title: x.title, artist: x.artist, art: x.art || "", dur: x.duration_ms || 0, explicit: x.explicit || 0 }); }); keepQueue(); drawQueue(); toast("Added " + j.tracks.length + " songs to the queue"); }).catch(oops);
     else if (t.hasAttribute("data-dlcancel")) { if (confirm("Cancel the running save?")) api("POST", "api/save/cancel", {}).then(function () { load(); toast("Cancelled"); }).catch(oops); }
     else if (d.seek) { if (player) player.seek(Math.max(0, pos + (+d.seek) * 1000)); }
     else if (t.hasAttribute("data-fsbrowse")) { closePanes(); fOpen = true; showFs(S.saveRoot); }

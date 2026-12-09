@@ -66,7 +66,6 @@ select.f{width:100%;font-size:16px;margin-top:4px}
 .ss-qrow{cursor:grab}
 .ss-qrow:active{cursor:grabbing}
 
-.ss-ex{display:inline-block;min-width:14px;text-align:center;font-size:.58rem;font-weight:700;line-height:1;padding:2px 3px;margin-right:6px;border-radius:4px;border:1px solid var(--line);color:var(--muted);vertical-align:1px}
 select.ss-gsel{width:auto;min-width:150px;margin:0}
 input[type=range]{padding:0;accent-color:var(--accent)}
 .ss-lyr{max-height:calc(80dvh - 170px);overflow:auto;scroll-behavior:smooth;padding:4px 2px}
@@ -89,3 +88,7 @@ dialog#dlg label.f{margin-top:8px}
 .ss-dlb.inline{position:static;flex:none;box-shadow:none}
 .ss-file{text-align:left;margin-top:10px;border-bottom:1px solid var(--line)}.ss-song .ss-art{max-height:200px;max-width:200px}
 .ss-bar2{margin:0;align-items:center}.ss-bar2:empty{display:none}
+.ss-e{position:absolute;left:-4px;top:-4px;display:grid;place-items:center;width:16px;height:16px;border-radius:5px;background:#111827;color:#fff;font-size:.62rem;font-weight:800;line-height:1;box-shadow:0 0 0 2px var(--solid);pointer-events:none}
+.ss-song .ss-big{width:200px;max-width:70%;margin:0 auto 12px}
+.ss-song .ss-big .ss-art{width:100%;margin:0}
+.ss-big .ss-e{left:8px;top:8px;width:28px;height:28px;border-radius:8px;font-size:1rem}
