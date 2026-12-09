@@ -175,6 +175,8 @@ http.createServer(async (req, res) => {
       if (!art) return send(res, 404, { message: "This article isn't saved any more." });
       return send(res, 200, art);
     }
+    // The app's own pages (app.js, app.css...) after sign-in - same as Spotify Sync.
+    if (req.method === "GET" && !p.startsWith("/api/")) return file(res, p);
     res.writeHead(404); res.end("Not found");
   } catch (e) {
     console.error("request:", e);

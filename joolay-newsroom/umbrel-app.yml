@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-newsroom
 category: news
 name: Newsroom
-version: "1.0.0"
+version: "1.0.1"
 tagline: The day's news, clean and readable, from many publishers
 description: >-
   Newsroom gathers the news from many publishers and shows each article inside the app as clean text with its photos -
@@ -19,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "First release: Front tab with South African publishers and Google News, Global tab with Zeteo, Al Jazeera, WION and Reuters, in-app readable articles with photos, source picker, saved articles, custom RSS feeds."
+releaseNotes: "Fixes the app page staying on Loading: after sign-in the app's own files (app.js, app.css) were refused, so the buttons and lists never started."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-newsroom/icon.svg
