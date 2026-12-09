@@ -10,6 +10,7 @@ services:
 
   web:
     image: ghcr.io/joolay/spotify-sync:1.5.1
+    pull_policy: always
     restart: on-failure
     stop_grace_period: 1m
     extra_hosts:
