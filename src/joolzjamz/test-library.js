@@ -92,6 +92,7 @@ const fake = async (url, o) => {
   // The Saved folder is watched: files other apps drop in are adopted, deletions are followed.
   const outside = path.join(dir, "lib", "Saved", "New Artist", "New Album", "05 - Outside Song.mp3");
   fs.mkdirSync(path.dirname(outside), { recursive: true }); fs.writeFileSync(outside, "audio");   // another app's change
+  lib.scanSaved();   // the first scan already ran with the first state() call
   const list = lib.savedList();
   assert(list.some(f => f.path.endsWith("05 - Outside Song.mp3") && f.artist === "New Artist" && f.album === "New Album"), "an outside file is adopted");
   assert(list.some(f => f.path.endsWith("00 - Song.m4a") && f.track_id === "t1"), "saved files are listed with their track");

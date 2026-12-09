@@ -176,7 +176,7 @@ http.createServer(async (req, res) => {
       if (p === "/api/prefs") {
         const b = await body(req), next = { ...(prefs["joolzjamz"] || {}) };
         if (["light", "dark", ""].includes(b.theme)) next.theme = b.theme;
-        if (["playlists", "albums", "songs", "library", "saved"].includes(b.tab)) next.tab = b.tab;
+        if (["playlists", "albums", "songs"].includes(b.tab)) next.tab = b.tab;
         if (["mp3", "m4a"].includes(b.saveFormat)) next.saveFormat = b.saveFormat;
         if ([128, 192, 256, 320].includes(+b.saveRate)) next.saveRate = +b.saveRate;
         if (["umbrel", "device"].includes(b.saveDest)) next.saveDest = b.saveDest;

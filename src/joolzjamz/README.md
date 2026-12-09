@@ -1,11 +1,12 @@
 # JoolzJamz
 
-A copy of Spotify Sync with a Library tab that manages the saved music files.
+A copy of Spotify Sync that also manages the downloaded music files.
 
-## Library
-Every music file in the Music folder, by artist and album (the search box filters it). Per song: play it from the Umbrel,
-change title, artist, album, album artist, track, year, genre and (mp3, m4a) cover art, rename and move the file to match,
-download it or delete it. **Select** edits or deletes several at once.
+## Downloaded music
+A download mark sits on the cover of every downloaded song, playlist and album (a count such as 3/12 when only part of one
+is downloaded). A downloaded song's details view edits it (title, artist, album, album artist, track, year, genre, mp3/m4a
+cover art, rename and move), plays it from the Umbrel, saves it to the device or deletes it. **Songs > Select downloads**
+edits or deletes several at once. Files in the Music folder that match no Spotify song are listed under Songs too.
 
 ## Folders
 The app can read and write umbrelOS **Home**, **External** drives and **Network** shares, nothing else on the machine.
@@ -22,8 +23,7 @@ Format, bitrate and destination are picked once in Settings and serve every Save
 (where songs go on the Umbrel) is chosen in Settings with a folder picker — it offers Home, External
 and Network.
 The library syncs itself (full sync shortly after start, then every 6 hours) — there is no sync button.
-The **Saved** tab lists saved files with a delete button; the folder is rescanned every minute, so files other apps add or
-remove there show up on their own. The top bar's download icon shows save progress and opens the list of songs being
+The folder is rescanned every minute, so files other apps add or remove there show up on their own. The top bar's download icon shows save progress and opens the list of songs being
 saved, each with its own progress and a Cancel button.
 
 ## The player

@@ -32,6 +32,12 @@ const make = (rel, extra = []) => { fs.mkdirSync(path.dirname(path.join(root, re
   make("x/y/z.mp3", ["-metadata", "title=Tagged", "-metadata", "artist=Someone", "-metadata", "album=Record"]);
   lib.scanSaved(); await new Promise(ok => setTimeout(ok, 2000));
   assert.deepStrictEqual(lib.savedList().filter(s => s.path === "x/y/z.mp3").map(s => [s.title, s.artist, s.album]), [["Tagged", "Someone", "Record"]]);
+  // A file is tied to a synced song only when title and artist both match, and the counts follow.
+  const raw = new (require("node:sqlite").DatabaseSync)(path.join(dir, "joolzjamz.db"));
+  raw.exec("INSERT INTO tracks(id,title,artist) VALUES('t1','tagged','Someone, Guest'),('t2','Tagged','Another'); INSERT INTO playlists VALUES('p1','P','','',2,'',1,'',0); INSERT INTO playlist_tracks VALUES('p1',0,'t1'),('p1',1,'t2')");
+  lib.scanSaved();
+  assert.strictEqual(lib.savedList().find(s => s.path === "x/y/z.mp3").track_id, "t1");
+  const pl = lib.state().playlists[0]; assert.deepStrictEqual([pl.n_saved, pl.n_songs], [1, 2]);
   // Nothing outside the Music folder, whether by ".." or by a link.
   fs.writeFileSync(path.join(dir, "secret.mp3"), "no");
   fs.symlinkSync(path.join(dir, "secret.mp3"), path.join(root, "link.mp3"));

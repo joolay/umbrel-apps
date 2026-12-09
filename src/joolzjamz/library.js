@@ -343,7 +343,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
   }
   function recordSaved(file, t) {
     const base = path.basename(file, path.extname(file)).replace(/^\d+ - /, "");
-    db.prepare("INSERT OR REPLACE INTO saved VALUES(?,?,?,?,?,?,?,?)").run(path.relative(saveRoot(), file), (t && t.id) || (db.prepare("SELECT id FROM tracks WHERE title=?").get(base) || {}).id || "", (t && t.title) || base, (t && String(t.artist).split(", ")[0]) || path.basename(path.dirname(path.dirname(file))), (t && t.album) || path.basename(path.dirname(file)), path.extname(file).slice(1).toLowerCase(), fs.statSync(file).size, new Date().toISOString());
+    db.prepare("INSERT OR REPLACE INTO saved VALUES(?,?,?,?,?,?,?,?)").run(path.relative(saveRoot(), file), (t && t.id) || "", (t && t.title) || base, (t && String(t.artist).split(", ")[0]) || path.basename(path.dirname(path.dirname(file))), (t && t.album) || path.basename(path.dirname(file)), path.extname(file).slice(1).toLowerCase(), fs.statSync(file).size, new Date().toISOString());
   }
   function scanSaved() {
     const root = saveRoot();
@@ -353,10 +353,16 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     if (gone.length) { const d = db.prepare("DELETE FROM saved WHERE path=?"); gone.forEach(r => d.run(r.path)); }
     const known = new Set(db.prepare("SELECT path FROM saved").all().map(r => r.path));
     for (const f of onDisk) if (!known.has(f)) { try { recordSaved(path.join(root, f), null); } catch { /* a file another app is still writing: the next scan picks it up */ } }
+    matchFiles();
     savedScanAt = new Date().toISOString();
-    manage.readNew().catch(() => {});
+    manage.readNew().then(matchFiles).catch(() => {});
   }
-  const savedList = () => { if (!scanned) { scanned = true; scanSaved(); setInterval(scanSaved, 60000).unref(); } return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit FROM saved s LEFT JOIN tracks t ON t.id=s.track_id ORDER BY s.artist, s.album, s.title COLLATE NOCASE").all(); };
+  // Files this app did not fetch are tied to a song by title and artist, so the downloaded mark shows on the right one.
+  function matchFiles() {
+    db.exec("UPDATE saved SET track_id=COALESCE((SELECT t.id FROM tracks t WHERE t.title=saved.title COLLATE NOCASE AND (t.artist=saved.artist COLLATE NOCASE OR instr(lower(t.artist), lower(saved.artist)||', ')=1) LIMIT 1),'') WHERE track_id=''");
+  }
+  const ensureScan = () => { if (!scanned) { scanned = true; scanSaved(); setInterval(scanSaved, 60000).unref(); } };
+  const savedList = () => { ensureScan(); return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit FROM saved s LEFT JOIN tracks t ON t.id=s.track_id ORDER BY s.artist, s.album, s.title COLLATE NOCASE").all(); };
   
   // Library browsing: organize saved files by artist/album/playlist
   const libraryArtists = () => db.prepare("SELECT DISTINCT s.artist FROM saved s WHERE s.artist!='' ORDER BY s.artist COLLATE NOCASE").all().map(r => r.artist);
@@ -431,13 +437,14 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     return ((j.tracks && j.tracks.items) || []).filter(t => t && validId(t.id)).map(t => ({ id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: (t.album && t.album.name) || "", duration_ms: t.duration_ms || 0, art: art(t.album && t.album.images), explicit: t.explicit ? 1 : 0, genres: "" }));
   }
   const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
-  const state = () => ({
+  const have = (link, col) => `(SELECT COUNT(DISTINCT l.track_id) FROM ${link} l WHERE l.${col}=x.id AND l.track_id IN (SELECT track_id FROM saved)) n_saved, (SELECT COUNT(DISTINCT l.track_id) FROM ${link} l WHERE l.${col}=x.id) n_songs`;
+  const state = () => (ensureScan(), {
     clientId: conf.clientId || "", connected: !!conf.refresh, spotifyName: conf.name || "", job: { ...job },
     dl: { ...dl }, saveRoot: saveRoot(),
     savedScanAt,
     stats: { playlists: count("playlists"), albums: count("albums"), tracks: count("tracks") },
-    playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
-    albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
+    playlists: db.prepare(`SELECT x.*, ${have("playlist_tracks", "playlist_id")} FROM playlists x ORDER BY x.pos`).all(),
+    albums: db.prepare(`SELECT x.*, ${have("album_tracks", "album_id")} FROM albums x ORDER BY x.pos`).all(),
   });
   return { manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
 };

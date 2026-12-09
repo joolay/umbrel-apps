@@ -72,11 +72,20 @@ input[type=range]{padding:0;accent-color:var(--accent)}
 .ss-lyr{max-height:calc(80dvh - 170px);overflow:auto;scroll-behavior:smooth;padding:4px 2px}
 .ss-ly{margin:10px 0;font-size:1.05rem;color:var(--muted);transition:color .25s,transform .25s;transform-origin:left center}
 .ss-ly.on{color:var(--text);font-weight:650;transform:scale(1.04)}
-.ss-saved{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:4px;font-size:12px;color:#1db954}
 .ss-open{cursor:pointer}
 .ss-track .ss-pick{width:22px;height:22px;flex:none;accent-color:var(--accent)}
 dialog#dlg label.f{margin-top:8px}
 .ss-audio{width:100%;margin:8px 0}
 .ss-cover{display:block;width:140px;height:140px;object-fit:cover;border-radius:var(--r-sm);margin:0 auto}
 .ss-path{word-break:break-all}
-@media (max-width:420px){.jz-dock .menubar{gap:0!important;padding-left:4px!important;padding-right:4px!important}.jz-dock .menubar .mb-btn{flex:1 1 0!important;min-width:0!important;padding-left:2px!important;padding-right:2px!important;font-size:.82rem!important}}
+.ss-thumb{position:relative;flex:none;width:40px;height:40px}
+.ss-thumb img,.ss-thumb i{display:block;width:40px;height:40px;border-radius:8px;background:var(--chip)}
+.ss-pic{position:relative;display:block}
+.ss-dlb{position:absolute;right:-4px;bottom:-4px;display:flex;align-items:center;justify-content:center;gap:3px;min-width:18px;height:18px;border-radius:99px;background:var(--accent);color:var(--accent-t);box-shadow:0 0 0 2px var(--solid);pointer-events:none}
+.ss-dlb svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.ss-dlb.big{right:8px;bottom:8px;min-width:28px;height:28px}
+.ss-dlb.big svg{width:17px;height:17px}
+.ss-dlb.part{background:var(--solid);color:var(--text);box-shadow:var(--shadow);padding:0 9px 0 7px;font-size:.75rem}
+.ss-dlb.inline{position:static;flex:none;box-shadow:none}
+.ss-file{text-align:left;margin-top:10px;border-bottom:1px solid var(--line)}.ss-song .ss-art{max-height:200px;max-width:200px}
+.ss-bar2{margin:0;align-items:center}.ss-bar2:empty{display:none}
