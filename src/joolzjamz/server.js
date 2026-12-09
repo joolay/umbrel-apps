@@ -123,6 +123,9 @@ http.createServer(async (req, res) => {
       try { dirs = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith(".")).map(e => e.name).sort((a, b) => a.localeCompare(b)); } catch { /* not readable: show it empty */ }
       return send(res, 200, { dir, dirs, roots: ROOTS, parent: path.dirname(dir) !== dir && ROOTS.some(r => path.dirname(dir) === r || path.dirname(dir).startsWith(r + path.sep)) ? path.dirname(dir) : "" });
     }
+    if (p === "/api/home") return send(res, 200, await lib.home(url.searchParams.get("range")));
+    if (p === "/api/followed") return send(res, 200, { artists: lib.followedArtists() });
+    if (p === "/api/followed/find") return send(res, 200, { artists: await lib.findArtists(url.searchParams.get("q")) });
     if (p === "/api/search") return send(res, 200, { songs: await lib.search(url.searchParams.get("q")) });
     if (p === "/api/lyrics") return send(res, 200, { lyrics: await lib.fetchLyrics({ id: String(url.searchParams.get("track") || "") }) });
     // The zipped songs from a finished save job ("to this device"): the key belongs to that one job.
@@ -161,6 +164,8 @@ http.createServer(async (req, res) => {
         return send(res, 200, await lib.manage.edit(String(b.path || ""), b.tags || {}, { move: b.move === true, cover }));
       }
       if (p === "/api/saved/delete") { lib.deleteSaved(String((await body(req)).path || "")); return send(res, 200, { ok: true }); }
+      if (p === "/api/like") { const b = await body(req); await lib.setLiked(String(b.type || ""), String(b.id || ""), !!b.on); return send(res, 200, { ok: true }); }
+      if (p === "/api/playlist/create") { const b = await body(req); return send(res, 200, { id: await lib.createPlaylist(String(b.name || "")) }); }
       if (p === "/api/playlist/add") { const b = await body(req); await lib.addToPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/playlist/remove") { const b = await body(req); await lib.removeFromPlaylist(String(b.playlist || ""), String(b.track || "")); return send(res, 200, { ok: true }); }
       if (p === "/api/playlist/delete") { const b = await body(req); await lib.deletePlaylist(String(b.playlist || "")); return send(res, 200, { ok: true }); }
@@ -176,7 +181,7 @@ http.createServer(async (req, res) => {
       if (p === "/api/prefs") {
         const b = await body(req), next = { ...(prefs["joolzjamz"] || {}) };
         if (["light", "dark", ""].includes(b.theme)) next.theme = b.theme;
-        if (["playlists", "albums", "songs"].includes(b.tab)) next.tab = b.tab;
+        if (["home", "playlists", "albums", "songs", "artists"].includes(b.tab)) next.tab = b.tab;
         if (["mp3", "m4a"].includes(b.saveFormat)) next.saveFormat = b.saveFormat;
         if ([128, 192, 256, 320].includes(+b.saveRate)) next.saveRate = +b.saveRate;
         if (["umbrel", "device"].includes(b.saveDest)) next.saveDest = b.saveDest;

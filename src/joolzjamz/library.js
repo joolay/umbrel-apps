@@ -9,7 +9,7 @@ const { DatabaseSync } = require("node:sqlite");
 const makeManage = require("./manage");
 
 const API = "https://api.spotify.com/v1", AUTH = "https://accounts.spotify.com";
-const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-library-read streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
+const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-library-read streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state user-library-modify user-follow-read user-follow-modify user-top-read user-read-recently-played";
 const ART_HOSTS = /(^|\.)(scdn\.co|spotifycdn\.com)$/;
 const safeName = s => String(s || "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").trim().slice(0, 80) || "Unknown";
 const validId = s => typeof s === "string" && /^[A-Za-z0-9]{1,40}$/.test(s);
@@ -23,6 +23,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY, name TEXT, artist TEXT, released TEXT, total INTEGER, art TEXT, pos INTEGER);
     CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title TEXT, artist TEXT, album TEXT, album_id TEXT, track_no INTEGER, duration_ms INTEGER, art TEXT);
     CREATE TABLE IF NOT EXISTS album_tracks(album_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(album_id, pos));
+    CREATE TABLE IF NOT EXISTS followed(id TEXT PRIMARY KEY, name TEXT, art TEXT, pos INTEGER);
     CREATE TABLE IF NOT EXISTS playlist_tracks(playlist_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(playlist_id, pos));
     CREATE TABLE IF NOT EXISTS saved(path TEXT PRIMARY KEY, track_id TEXT, title TEXT, artist TEXT, album TEXT, format TEXT, size INTEGER, at TEXT);`);
 
@@ -130,7 +131,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     const r = await fetchImpl(AUTH + "/api/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: conf.clientId, ...body }), signal: AbortSignal.timeout(20000) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw fail(502, "Spotify refused the sign-in: " + (j.error_description || j.error || r.status));
-    conf.access = j.access_token; conf.until = Date.now() + (j.expires_in - 60) * 1000; if (j.refresh_token) conf.refresh = j.refresh_token;
+    conf.access = j.access_token; conf.until = Date.now() + (j.expires_in - 60) * 1000; if (j.refresh_token) conf.refresh = j.refresh_token; if (j.scope) conf.scope = j.scope;
     saveConf();
   }
   async function finishAuth(code, state) {
@@ -181,6 +182,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     return out;
   }
 
+  const allowed = scope => String(conf.scope || "").split(" ").includes(scope);
   const art = images => (images && images[0] && images[0].url) || "";
   async function saveArt(url, file) {
     if (!url || fs.existsSync(file)) return;
@@ -207,7 +209,16 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     let liked = null;
     try { liked = (await api("/me/tracks?limit=1")).total || 0; }
     catch (e) { job.errors++; job.message = e.message; const had = db.prepare("SELECT total FROM playlists WHERE id=?").get(LIKED); liked = had ? had.total : null; }
+    // Followed artists (needs a reconnect on older connections: until then the sync carries on without them).
+    let artists = null;
+    if (allowed("user-follow-read")) try {
+      artists = [];
+      for (let url = "/me/following?type=artist&limit=50"; url && (!url.startsWith("http") || url.startsWith(API + "/"));) {
+        const page = (await api(url)).artists || {}; artists.push(...(page.items || []).filter(a => a && validId(a.id))); url = page.next;
+      }
+    } catch (e) { artists = null; job.errors++; job.message = e.message; }
     tx(() => {
+      if (artists) { db.exec("DELETE FROM followed"); const f = db.prepare("INSERT OR REPLACE INTO followed VALUES(?,?,?,?)"); artists.forEach((x, i) => f.run(x.id, x.name || "", art(x.images), i)); }
       db.exec("DELETE FROM playlists; DELETE FROM albums;");
       const p = db.prepare("INSERT OR REPLACE INTO playlists VALUES(?,?,?,?,?,?,?,?,?)");
       lists.forEach((l, i) => p.run(l.id, l.name || "", l.description || "", (l.owner && l.owner.display_name) || "", (l.items || l.tracks || {}).total || 0, art(l.images), (l.owner && l.owner.id === me.id) || l.collaborative ? 1 : 0, seen.get(l.id) || null, i));
@@ -267,10 +278,11 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     })();
   }
 
-  const tracksOf = id => db.prepare("SELECT t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit FROM playlist_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.playlist_id=? ORDER BY l.pos").all(id);
-  const albumTracks = id => db.prepare("SELECT t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit FROM album_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.album_id=? ORDER BY l.pos").all(id);
+  const LIKEDCOL = "EXISTS(SELECT 1 FROM playlist_tracks k WHERE k.playlist_id='liked' AND k.track_id=t.id) liked";
+  const tracksOf = id => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit FROM playlist_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.playlist_id=? ORDER BY l.pos").all(id);
+  const albumTracks = id => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit FROM album_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.album_id=? ORDER BY l.pos").all(id);
   // Every song seen in a synced playlist or a saved album (not ones since removed from both).
-  const songs = () => db.prepare("SELECT id, title, artist, album, duration_ms, art, explicit FROM tracks WHERE id IN (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks) ORDER BY title COLLATE NOCASE").all();
+  const songs = () => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, id, title, artist, album, duration_ms, art, explicit FROM tracks t WHERE id IN (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks) ORDER BY title COLLATE NOCASE").all();
   const song = id => db.prepare("SELECT * FROM tracks WHERE id=?").get(id);
   const coverFile = t => albumFile(String(t.artist).split(", ")[0], t.album);
 
@@ -441,21 +453,78 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     await syncPlaylist(playlist).catch(() => {});
   }
 
+  // A song as Spotify describes it, in the shape the lists use.
+  const isLiked = id => !!db.prepare("SELECT 1 FROM playlist_tracks WHERE playlist_id='liked' AND track_id=?").get(id);
+  const asSong = t => ({ id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: (t.album && t.album.name) || "", album_id: (t.album && t.album.id) || "", duration_ms: t.duration_ms || 0, art: art(t.album && t.album.images), explicit: t.explicit ? 1 : 0, liked: isLiked(t.id) ? 1 : 0 });
+  const isFollowed = id => !!db.prepare("SELECT 1 FROM followed WHERE id=?").get(id);
+  const asArtist = a => ({ id: a.id, name: a.name || "", art: art(a.images), followed: isFollowed(a.id) ? 1 : 0 });
+  const followedArtists = () => db.prepare("SELECT id, name, art, 1 followed FROM followed ORDER BY name COLLATE NOCASE").all();
+  async function findArtists(q) {
+    q = String(q || "").trim().slice(0, 100);
+    if (!q) return [];
+    const j = await api("/search?" + new URLSearchParams({ q, type: "artist", limit: "10" }));
+    return ((j.artists && j.artists.items) || []).filter(a => a && validId(a.id)).map(asArtist);
+  }
+  // Home: what was played lately and what is played most. Read live, nothing kept.
+  async function home(range) {
+    if (!["short_term", "medium_term", "long_term"].includes(range)) range = "short_term";
+    let error = "";
+    const get = url => api(url).then(j => j.items || []).catch(e => { error = e.message; return []; });
+    const [recent, tracks, artists] = await Promise.all([get("/me/player/recently-played?limit=30"), get("/me/top/tracks?limit=20&time_range=" + range), get("/me/top/artists?limit=12&time_range=" + range)]);
+    const once = new Map(); for (const x of recent) if (x && x.track && validId(x.track.id) && !once.has(x.track.id)) once.set(x.track.id, x.track);
+    return { range, error, recent: [...once.values()].map(asSong), tracks: tracks.filter(t => t && validId(t.id)).map(asSong), artists: artists.filter(a => a && validId(a.id)).map(asArtist) };
+  }
+
+  // The heart: like a song, save an album or follow an artist (and undo), on Spotify first and then here.
+  async function setLiked(type, id, on) {
+    if (!["track", "album", "artist"].includes(type) || !validId(id)) throw fail(400, "Nothing to save to your library.");
+    const r = await fetchImpl(API + "/me/library?uris=" + encodeURIComponent(`spotify:${type}:${id}`), { method: on ? "PUT" : "DELETE", headers: { authorization: "Bearer " + await freshToken() }, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Connect Spotify again (Settings) to allow this." : "Spotify: " + ((j.error && j.error.message) || r.status)); }
+    const put = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit) VALUES(?,?,?,?,?,?,?,?,?)");
+    const keep = (t, album) => put.run(t.id, t.name || "", (t.artists || []).map(a => a.name).join(", "), album.name || "", album.id || "", t.track_number || 0, t.duration_ms || 0, art(album.images), t.explicit ? 1 : 0);
+    if (type === "artist") {
+      db.prepare("DELETE FROM followed WHERE id=?").run(id);
+      if (on) { const a = await api("/artists/" + id); db.prepare("INSERT INTO followed VALUES(?,?,?,0)").run(id, a.name || "", art(a.images)); }
+    } else if (type === "track") {
+      if (on && !song(id)) { const t = await api("/tracks/" + id); keep(t, t.album || {}); }
+      db.prepare("DELETE FROM playlist_tracks WHERE playlist_id=? AND track_id=?").run(LIKED, id);
+      if (on) db.prepare("INSERT INTO playlist_tracks SELECT ?, COALESCE(MIN(pos), 1) - 1, ? FROM playlist_tracks WHERE playlist_id=?").run(LIKED, id, LIKED);
+      db.prepare("UPDATE playlists SET total=(SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id=?) WHERE id=? AND synced_at IS NOT NULL").run(LIKED, LIKED);
+    } else {
+      const x = on ? await api("/albums/" + id) : null;
+      tx(() => {
+        db.prepare("DELETE FROM albums WHERE id=?").run(id); db.prepare("DELETE FROM album_tracks WHERE album_id=?").run(id);
+        if (!x) return;
+        db.prepare("INSERT INTO albums VALUES(?,?,?,?,?,?,?)").run(id, x.name || "", (x.artists && x.artists[0] && x.artists[0].name) || "Unknown", x.release_date || "", x.total_tracks || 0, art(x.images), -1);
+        ((x.tracks && x.tracks.items) || []).filter(t => t && validId(t.id)).forEach((t, i) => { keep(t, x); db.prepare("INSERT INTO album_tracks VALUES(?,?,?)").run(id, i, t.id); });
+      });
+    }
+  }
+  async function createPlaylist(name) {
+    name = String(name || "").trim().slice(0, 100);
+    if (!name) throw fail(400, "A playlist needs a name.");
+    const r = await fetchImpl(API + "/me/playlists", { method: "POST", headers: { authorization: "Bearer " + await freshToken(), "content-type": "application/json" }, body: JSON.stringify({ name, public: false }), signal: AbortSignal.timeout(20000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !validId(j.id)) throw fail(r.status === 403 ? 403 : 502, "Spotify: " + ((j.error && j.error.message) || r.status));
+    db.prepare("INSERT OR REPLACE INTO playlists VALUES(?,?,?,?,?,?,?,?,?)").run(j.id, name, "", conf.name || "", 0, "", 1, new Date().toISOString(), -0.5);
+    return j.id;
+  }
+
   async function search(q) {
     q = String(q || "").trim().slice(0, 100);
     if (!q) return [];
     const j = await api("/search?" + new URLSearchParams({ q, type: "track", limit: "10" }));
-    return ((j.tracks && j.tracks.items) || []).filter(t => t && validId(t.id)).map(t => ({ id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: (t.album && t.album.name) || "", duration_ms: t.duration_ms || 0, art: art(t.album && t.album.images), explicit: t.explicit ? 1 : 0 }));
+    return ((j.tracks && j.tracks.items) || []).filter(t => t && validId(t.id)).map(asSong);
   }
   const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
   const have = (link, col) => `(SELECT COUNT(DISTINCT l.track_id) FROM ${link} l WHERE l.${col}=x.id AND l.track_id IN (SELECT track_id FROM saved)) n_saved, (SELECT COUNT(DISTINCT l.track_id) FROM ${link} l WHERE l.${col}=x.id) n_songs`;
   const state = () => (ensureScan(), {
-    clientId: conf.clientId || "", connected: !!conf.refresh, spotifyName: conf.name || "", job: { ...job },
+    clientId: conf.clientId || "", connected: !!conf.refresh, needsReconnect: !!conf.refresh && !SCOPES.split(" ").every(allowed), spotifyName: conf.name || "", job: { ...job },
     dl: { ...dl }, saveRoot: saveRoot(),
     savedScanAt,
     stats: { playlists: count("playlists") - (db.prepare("SELECT 1 FROM playlists WHERE id=?").get(LIKED) ? 1 : 0), albums: count("albums"), tracks: count("tracks") },
     playlists: db.prepare(`SELECT x.*, ${have("playlist_tracks", "playlist_id")} FROM playlists x ORDER BY x.pos`).all(),
     albums: db.prepare(`SELECT x.*, ${have("album_tracks", "album_id")} FROM albums x ORDER BY x.pos`).all(),
   });
-  return { manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
+  return { home, followedArtists, findArtists, setLiked, createPlaylist, manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
 };

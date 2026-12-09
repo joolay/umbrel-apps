@@ -3,11 +3,18 @@ const assert = require("assert"), fs = require("fs"), os = require("os"), path =
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-"));
 const json = j => ({ ok: true, status: 200, headers: new Map(), json: async () => j, arrayBuffer: async () => new ArrayBuffer(3) });
 const img = [{ url: "https://i.scdn.co/image/a" }];
-const played = [];
+const played = [], libraryCalls = [];
 const edits = [];   // playlist changes made on Spotify: [method, body]
 const fake = async (url, o) => {
   if (url.includes("/me/player/play")) { played.push(JSON.parse(o.body)); return json({}); }
-  if (url.includes("/api/token")) return json({ access_token: "a", refresh_token: "r", expires_in: 3600 });
+  if (url.includes("/me/following")) return json({ artists: { items: [{ id: "ar2", name: "B", images: img }], next: null } });
+  if (url.includes("/me/player/recently-played")) return json({ items: [{ track: { id: "t1", name: "Song", artists: [{ name: "AC/DC" }], album: { id: "al2", name: "LP" } } }, { track: { id: "t1", name: "Song" } }] });
+  if (url.includes("/me/top/tracks")) return json({ items: [{ id: "l1", name: "Liked l1", artists: [{ name: "B" }], album: { id: "al3", name: "Faves" } }] });
+  if (url.includes("/me/top/artists")) return json({ items: [{ id: "ar1", name: "AC/DC", images: img }] });
+  if (url.includes("/me/library?uris=spotify%3Atrack") || url.includes("/me/library?uris=spotify%3Aartist")) { libraryCalls.push([o.method, decodeURIComponent(url.split("uris=")[1])]); return json({}); }
+  if (url.endsWith("/me/playlists") && o && o.method === "POST") return json({ id: "new1" });
+  if (url.includes("/artists/ar1")) return json({ id: "ar1", name: "AC/DC", images: img });
+  if (url.includes("/api/token")) return json({ access_token: "a", refresh_token: "r", expires_in: 3600, scope: "playlist-read-private user-follow-read" });
   if (url.includes("/image/")) return json({});
   if (url.endsWith("/me")) return json({ id: "me", display_name: "Z" });
   if (url.includes("/me/playlists")) return json({ items: [{ id: "p1", name: "Mine", owner: { id: "me" }, items: { total: 1 }, images: img }, { id: "p2", name: "Theirs", owner: { id: "x" }, images: img }] });
@@ -47,6 +54,20 @@ const fake = async (url, o) => {
   assert.deepStrictEqual(s.playlists.map(p => [p.id, p.readable]), [["liked", 1], ["p1", 1], ["p2", 0]]);   // Liked Songs comes first
   assert.strictEqual(s.playlists[0].total, 2);
   assert.strictEqual(s.job.pct, 100);
+  assert.strictEqual(s.needsReconnect, true, "an older connection is asked to connect again");
+  assert.deepStrictEqual(lib.followedArtists().map(a => a.name), ["B"]);
+  const h = await lib.home("nonsense");
+  assert(h.range === "short_term" && h.recent.length === 1 && h.tracks[0].liked === 1 && h.artists[0].followed === 0 && !h.error);
+  await lib.setLiked("track", "t1", true);
+  assert.deepStrictEqual(lib.tracksOf("liked").map(x => [x.id, x.liked]), [["t1", 1], ["l1", 1], ["l2", 1]]);
+  await lib.setLiked("track", "t1", false);
+  await lib.setLiked("artist", "ar1", true);
+  assert.strictEqual(lib.followedArtists().length, 2);
+  await lib.setLiked("artist", "ar1", false);
+  assert.deepStrictEqual(libraryCalls.slice(0, 2), [["PUT", "spotify:track:t1"], ["DELETE", "spotify:track:t1"]]);
+  await assert.rejects(lib.setLiked("show", "t1", true), /Nothing to save/);
+  assert.strictEqual(await lib.createPlaylist(" Fresh "), "new1");
+  assert.strictEqual(lib.state().playlists[1].name, "Fresh");
   assert.deepStrictEqual(lib.tracksOf("liked").map(t => t.id), ["l1", "l2"]);
   assert.strictEqual(lib.tracksOf("p1")[0].title, "Song");
   assert(fs.existsSync(path.join(dir, "lib", "Music", "AC_DC", "LP", "cover.jpg")));

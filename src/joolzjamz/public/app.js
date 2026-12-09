@@ -64,7 +64,23 @@
     el("pArt").src = (t.album.images[0] || {}).url || ""; el("pTitle").textContent = t.name; el("pArtist").textContent = t.artists.map(function (a) { return a.name; }).join(", ");
     el("pPlay").innerHTML = paused ? ICON.play : ICON.pause; progress(); updLyrics();
   }
-  function progress() { el("pPos").style.width = (dur ? Math.min(100, pos / dur * 100) : 0) + "%"; var tm = el("pTime"); if (tm) tm.textContent = clock(pos) + " / " + clock(dur); }
+  var seekAt = null;   // where the finger is while dragging along the bar
+  function progress() {
+    var at = seekAt === null ? pos : seekAt, sk = el("pSeek");
+    el("pPos").style.width = (dur ? Math.min(100, at / dur * 100) : 0) + "%"; var tm = el("pTime"); if (tm) tm.textContent = clock(at) + " / " + clock(dur);
+    if (sk) { sk.setAttribute("aria-valuemax", Math.round(dur / 1000)); sk.setAttribute("aria-valuenow", Math.round(at / 1000)); sk.setAttribute("aria-valuetext", clock(at) + " of " + clock(dur)); }
+  }
+  // Tap or drag the progress bar to jump to that point (arrow keys move 5 seconds).
+  function seekTo(ms) { if (!player || !dur) return; pos = Math.max(0, Math.min(dur - 500, Math.round(ms))); player.seek(pos); progress(); }
+  (function () {
+    var sk = document.getElementById("pSeek");
+    var point = function (e) { var r = sk.firstElementChild.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))) * dur; };
+    sk.addEventListener("pointerdown", function (e) { if (!dur) return; e.preventDefault(); try { sk.setPointerCapture(e.pointerId); } catch (er) {} seekAt = point(e); progress(); });
+    sk.addEventListener("pointermove", function (e) { if (seekAt !== null) { seekAt = point(e); progress(); } });
+    sk.addEventListener("pointerup", function (e) { if (seekAt === null) return; var to = point(e); seekAt = null; seekTo(to); });
+    sk.addEventListener("pointercancel", function () { seekAt = null; progress(); });
+    sk.addEventListener("keydown", function (e) { var step = e.key === "ArrowRight" ? 5000 : e.key === "ArrowLeft" ? -5000 : 0; if (step) { e.preventDefault(); seekTo(pos + step); } });
+  })();
   // Crossfade (Settings, 0-12 s): the volume eases out over the song's last seconds and back in on the next one.
   var BASE = 0.8, fading = null, lastUri = "";
   function stopFade() { if (fading) { clearInterval(fading); fading = null; } if (player) try { player.setVolume(BASE); } catch (e) {} }
@@ -100,9 +116,60 @@
     edit: '<svg viewBox="0 0 24 24"' + S_ + '><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/></svg>',
     trash: '<svg viewBox="0 0 24 24"' + S_ + '><path d="M5 7h14M9 7V5h6v2m-8 0 1 13h8l1-13"/></svg>',
     close: '<svg viewBox="0 0 24 24"' + S_ + '><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    heart: '<svg viewBox="0 0 24 24"' + S_ + '><path d="M12 20s-7.5-4.6-7.5-10.2A4.1 4.1 0 0 1 12 7.4a4.1 4.1 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z"/></svg>',
     plus: '<svg viewBox="0 0 24 24"' + F_ + '><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>'
   };
   function icBtn(kind, attrs, label, cls) { return '<button class="btn small ' + (cls || "") + '"' + attrs + ' aria-label="' + esc(label) + '" title="' + esc(label) + '">' + IC[kind] + "</button>"; }
+  function likeBtn(type, id, on, name) {
+    var label = type === "artist" ? (on ? "Unfollow " : "Follow ") + name : type === "album" ? (on ? "Remove " + name + " from your albums" : "Save " + name + " to your albums") : (on ? "Unlike " : "Like ") + name;
+    return icBtn("heart", ' data-like="' + type + '" data-id="' + esc(id) + '" data-on="' + (on ? "" : "1") + '" aria-pressed="' + !!on + '"', label, "ss-heart");
+  }
+
+  // Home: recently played and most played, read live from Spotify.
+  var home = null, range = "short_term", homeBusy = false;
+  function loadHome() {
+    if (homeBusy || !S.connected || (home && home.range === range)) return;
+    homeBusy = true; var asked = range;
+    api("GET", "api/home?range=" + asked).then(function (j) { home = j; }).catch(function (e) { home = { range: asked, error: e.message, recent: [], tracks: [], artists: [] }; })
+      .then(function () { homeBusy = false; if (tab === "home" && !settings && !q) render(); });
+  }
+  function homeView() {
+    if (!S.connected) return '<p class="muted">Connect Spotify in Settings first.</p>';
+    loadHome();
+    var pick = '<div class="ss-seg">' + [["short_term", "4 weeks"], ["medium_term", "6 months"], ["long_term", "All time"]].map(function (r) { return '<button class="btn small' + (r[0] === range ? " primary" : "") + '" data-range="' + r[0] + '" aria-pressed="' + (r[0] === range) + '">' + r[1] + "</button>"; }).join("") + "</div>";
+    if (!home || home.range !== range) return pick + '<p class="muted">Loading…</p>';
+    return pick + (home.error ? '<p class="muted">' + esc(home.error) + "</p>" : "") +
+      "<h2>Your top artists</h2>" + artistGrid(home.artists, "Nothing here yet.") +
+      "<h2>Your top songs</h2>" + songList(vis(home.tracks), "Nothing here yet.") +
+      "<h2>Recently played</h2>" + songList(vis(home.recent), "Nothing here yet.");
+  }
+  // Followed artists, and finding more to follow.
+  var followed = null, followedKey = "", artFound = null, artQ = "";
+  function artistGrid(list, empty) {
+    if (!list.length) return '<p class="muted">' + empty + "</p>";
+    return '<div class="ss-grid">' + list.map(function (a) { return '<article class="card ss-item ss-artist"><span class="ss-pic">' + img(a.art) + "</span><strong>" + esc(a.name) + '</strong><div class="ss-two">' + likeBtn("artist", a.id, a.followed, a.name) + "</div></article>"; }).join("") + "</div>";
+  }
+  function artistsView() {
+    var key = S.job.finishedAt || "-";
+    if (key !== followedKey && !S.job.running) { followedKey = key; api("GET", "api/followed").then(function (j) { followed = j.artists; if (tab === "artists" && !settings) render(); }).catch(function () { followedKey = ""; }); }
+    var m = q ? match() : null;
+    return '<form class="ss-find" id="artForm"><input class="f" id="artq" type="search" placeholder="Find an artist to follow" aria-label="Find an artist to follow" value="' + esc(artQ) + '"><button class="btn primary">Find</button></form>' +
+      (artFound ? "<h2>On Spotify</h2>" + artistGrid(artFound, "No artist found.") : "") +
+      "<h2>You follow</h2>" + (followed === null ? '<p class="muted">Loading…</p>' : artistGrid(m ? followed.filter(m) : followed, S.needsReconnect ? "Connect Spotify again to see them." : "No artists yet. Sync, or find one above."));
+  }
+  function reconnect() {
+    return S.needsReconnect ? '<section class="card ss-recon"><p>Connect Spotify again to use the heart button, Home and Artists.</p><button class="btn primary" data-connect>Connect again</button></section>' : "";
+  }
+  function setLike(type, id, on) {
+    api("POST", "api/like", { type: type, id: id, on: on }).then(function () {
+      var mark = function (list, key) { (list || []).forEach(function (x) { if (x.id === id) x[key] = on ? 1 : 0; }); };
+      if (type === "track") { mark(shown, "liked"); mark(view && view.tracks, "liked"); if (home) { mark(home.tracks, "liked"); mark(home.recent, "liked"); } }
+      if (type === "artist") { if (home) mark(home.artists, "followed"); mark(artFound, "followed"); followedKey = ""; }
+      songsKey = "";
+      toast(type === "artist" ? (on ? "Following" : "Unfollowed") : type === "album" ? (on ? "Album saved" : "Album removed") : on ? "Added to Liked Songs" : "Removed from Liked Songs");
+      load().then(function () { if (!dlg.open) return; if (songAt >= 0) showSong(songAt); else if (view) drawList(); });
+    }).catch(oops);
+  }
   function playBtn(type, id, name) { return icBtn("play", ' data-play="' + type + '" data-id="' + esc(id) + '"', "Play " + name, "primary"); }
 
   // The queue: kept on this device, played one song at a time, editable from the top bar's queue button.
@@ -237,15 +304,15 @@
   // One song: its cover, details, play and download.
   function showSong(i) {
     var t = shown[i]; if (!t) return;
-    qOpen = false; fOpen = false;
+    qOpen = false; fOpen = false; songAt = i;
     var mine = songs.some(function (x) { return x.id === t.id; });
-    var get = function (what, label) { return '<a class="btn" download href="api/download?track=' + esc(t.id) + "&what=" + what + '">' + label + "</a>"; };
     var minePls = S.playlists.filter(function (p) { return p.readable && p.id !== "liked"; });
     dlg.innerHTML = '<div class="ss-head" style="margin:0 0 10px">' + (view ? '<button class="btn small" data-back>Back</button>' : "<span></span>") + '<button class="btn small" data-close>Close</button></div>' +
       '<div class="ss-song"><span class="ss-pic ss-big">' + img(t.art) + eMark(t) + '</span><h2>' + esc(t.title) + '</h2><p class="muted">' + esc(t.artist) + '</p><p class="muted">' + esc(t.album) + " · " + clock(t.duration_ms) + "</p>" +
       (byTrack[t.id] || []).map(function (f) { return '<div class="ss-track ss-file">' + badge("inline", "Downloaded") + "<div>Downloaded<small>" + esc(f.format) + " · " + mb(f.size || 0) + "</small></div>" + icBtn("edit", ' data-libedit="' + esc(f.path) + '"', "Edit or play the file") + icBtn("trash", ' data-savedel="' + esc(f.path) + '"', "Delete the file", "danger") + "</div>"; }).join("") +
-      '<div class="ss-acts">' + icBtn("play", ' data-play="track" data-id="' + esc(t.id) + '"', "Play " + t.title, "primary") + icBtn("queue", ' data-queue="' + i + '"', "Add " + t.title + " to queue") + (mine ? icBtn("save", ' data-save="track" data-id="' + esc(t.id) + '"', "Save " + t.title) + get("details", "Details") + get("cover", "Cover") : "") + "</div>" +
+      '<div class="ss-acts">' + icBtn("play", ' data-play="track" data-id="' + esc(t.id) + '"', "Play " + t.title, "primary") + icBtn("queue", ' data-queue="' + i + '"', "Add " + t.title + " to queue") + likeBtn("track", t.id, t.liked, t.title) + (mine ? icBtn("save", ' data-save="track" data-id="' + esc(t.id) + '"', "Save " + t.title) : "") + "</div>" +
       (S.connected && minePls.length ? '<div class="ss-dl"><label class="f">Add to playlist<select class="f" id="pladd">' + minePls.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") + '</select></label>' + icBtn("plus", ' data-pladd="' + esc(t.id) + '"', "Add to playlist") + "</div>" : "") +
+      (t.album_id && !S.albums.some(function (a) { return a.id === t.album_id; }) ? '<p><button class="btn small" data-like="album" data-id="' + esc(t.album_id) + '" data-on="1">Save album to your library</button></p>' : "") +
       (mine ? "" : '<p class="muted">Not in your synced library, so there is nothing to save.</p>') + "</div>";
     if (!dlg.open) dlg.show();
   }
@@ -416,10 +483,11 @@
   function render() {
     if (!S) return;
     menubar.hidden = settings; box.parentNode.hidden = settings; gear.setAttribute("aria-pressed", settings);
+    if (!settings && document.activeElement && document.activeElement.id === "artq") return;   // not while typing
     if (settings && document.activeElement && /^(cid|setFmt|setRate|setDest|setCf|hideEx|hideArt)$/.test(document.activeElement.id)) return;
     menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
     if (!dlg.open) shown = [];
-    main.innerHTML = settings ? settingsView() : q ? results() : overview() + saving() + (tab === "albums" ? albums() : tab === "songs" ? songsView() : playlists());
+    main.innerHTML = settings ? settingsView() : q && tab !== "artists" ? results() : overview() + reconnect() + saving() + (tab === "home" ? homeView() : tab === "artists" ? artistsView() : tab === "albums" ? albums() : tab === "songs" ? songsView() : '<div class="ss-new">' + (S.connected ? '<button class="btn" data-newpl>' + IC.plus + " New playlist</button>" : "") + "</div>" + playlists());
   }
   function load() {
     clearTimeout(timer);
@@ -427,7 +495,7 @@
   }
   function start() {
     var mine = pref("joolzjamz") || {};
-    if (/^(playlists|albums|songs)$/.test(mine.tab)) tab = mine.tab;
+    if (/^(home|playlists|albums|songs|artists)$/.test(mine.tab)) tab = mine.tab;
     if (window.JZTheme && mine.theme !== undefined) JZTheme.set(mine.theme, true);
     if (window.JZBar) JZBar.setUser({ name: S.user.name });
     if (!S.connected) settings = true;
@@ -435,7 +503,8 @@
     if (location.search) history.replaceState(null, "", location.pathname);
     if (QA) QA.offer();
   }
-  function closePanes() { view = null; qOpen = false; dlOpen = false; fOpen = false; lyOpen = false; if (dlg.open) dlg.close(); if (document.activeElement) document.activeElement.blur(); }
+  var songAt = -1;
+  function closePanes() { songAt = -1; view = null; qOpen = false; dlOpen = false; fOpen = false; lyOpen = false; if (dlg.open) dlg.close(); if (document.activeElement) document.activeElement.blur(); }
   function waitSync(then, n) {   // wait for a running sync job to finish (12 tries max), then continue
     api("GET", "api/state").then(function (j) { S = j; if (j.job.running && (n || 0) < 12) setTimeout(function () { waitSync(then, (n || 0) + 1); }, 1500); else then(); }).catch(then);
   }
@@ -449,14 +518,15 @@
     }).catch(oops);
   }
   function drawList() {
+    songAt = -1;
     var p = view.p, vt = vis(view.tracks);
     var at = vt.length ? remember(vt) : [];
-    dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><div class="ss-two">' + (view.type === "playlist" && view.id !== "liked" ? (p.readable ? icBtn("edit", ' data-plrename', "Rename " + p.name) : "") + icBtn("trash", ' data-pldelete', "Delete " + p.name, "danger") : "") + icBtn("close", ' data-close', "Close") + "</div></div>" +
+    dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><div class="ss-two">' + (view.type === "playlist" && view.id !== "liked" ? (p.readable ? icBtn("edit", ' data-plrename', "Rename " + p.name) : "") + icBtn("trash", ' data-pldelete', "Delete " + p.name, "danger") : "") + (view.type === "album" ? likeBtn("album", view.id, S.albums.some(function (a) { return a.id === view.id; }), p.name) : "") + icBtn("close", ' data-close', "Close") + "</div></div>" +
       (vt.length ? '<div class="ss-acts" style="margin-top:0">' + icBtn("save", ' data-save="' + esc(view.type) + '" data-id="' + esc(view.id) + '"', "Save all of " + p.name, "primary") + "</div>" : "") +
       (vt.length ? vt.map(function (t, i) {
         return '<div class="ss-track" role="button" tabindex="0" data-song="' + at[i] + '">' + thumb(t, byTrack[t.id]) + "<div>" + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + clock(t.duration_ms) + "</small>" +
           (view.type === "playlist" && view.id !== "liked" ? '<button class="btn small danger" data-plremove="' + esc(t.id) + '" data-pl="' + esc(view.id) + '" aria-label="Remove ' + esc(t.title) + ' from this playlist">✕</button>' : "") + "</div>";
-      }).join("") : '<p class="muted">' + (view.fetching ? "Listing its songs…" : view.type === "album" || p.readable ? "No songs listed yet — they appear after the next automatic refresh." : "Spotify only shares the songs of playlists you own or help edit.") + "</p>");
+      }).join("") : '<p class="muted">' + (view.fetching ? "Listing its songs…" : p.readable && view.type === "playlist" && !p.total ? "This playlist is empty. Open any song and use Add to playlist." : view.type === "album" || p.readable ? "No songs listed yet — they appear after the next automatic refresh." : "Spotify only shares the songs of playlists you own or help edit.") + "</p>");
     if (!dlg.open) dlg.show();   // not modal, so the player stays usable
   }
   function savePref(b) { api("POST", "api/prefs", b).catch(function () {}); }
@@ -468,7 +538,7 @@
     else if (t.id === "setCf") { var v = Math.max(0, Math.min(12, Math.round(+t.value || 0))); mine.crossfade = v; savePref({ crossfade: v }); var l = el("cfVal"); if (l) l.textContent = v ? v + " s" : "Off"; if (!v) stopFade(); }
   });
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("[data-tab],[data-settings],[data-open-settings],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout],[data-save],[data-queue],[data-pladd],[data-plremove],[data-savedel],[data-plrename],[data-pldelete],[data-qplay],[data-qup],[data-qdown],[data-qdel],[data-qclear],[data-saveset],[data-queue-list],[data-dlcancel],[data-seek],[data-fsbrowse],[data-fsup],[data-fsdir],[data-fsuse],[data-libedit],[data-libpick],[data-libpickall],[data-libbulk],[data-libbulkdel],[data-libsave]");
+    var t = e.target.closest("[data-tab],[data-like],[data-newpl],[data-range],[data-settings],[data-open-settings],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout],[data-save],[data-queue],[data-pladd],[data-plremove],[data-savedel],[data-plrename],[data-pldelete],[data-qplay],[data-qup],[data-qdown],[data-qdel],[data-qclear],[data-saveset],[data-queue-list],[data-dlcancel],[data-fsbrowse],[data-fsup],[data-fsdir],[data-fsuse],[data-libedit],[data-libpick],[data-libpickall],[data-libbulk],[data-libbulkdel],[data-libsave]");
     if (!t) return;
     var d = t.dataset;
     if (d.play) play(d.play, d.id, d.track);
@@ -477,7 +547,6 @@
     else if (t.hasAttribute("data-saveset")) { var sv = { saveFormat: el("setFmt").value, saveRate: +el("setRate").value, saveDest: el("setDest").value }; savePref(sv); S.user.prefs["joolzjamz"] = Object.assign(pref("joolzjamz") || {}, sv); toast("Saved. New saves use these."); }
     else if (d.queueList) api("GET", "api/tracks?" + d.queueList + "=" + encodeURIComponent(d.id)).then(function (j) { j.tracks.forEach(function (x) { queue.push({ id: x.id, title: x.title, artist: x.artist, art: x.art || "", dur: x.duration_ms || 0, explicit: x.explicit || 0 }); }); keepQueue(); drawQueue(); toast("Added " + j.tracks.length + " songs to the queue"); }).catch(oops);
     else if (t.hasAttribute("data-dlcancel")) { if (confirm("Cancel the running save?")) api("POST", "api/save/cancel", {}).then(function () { load(); toast("Cancelled"); }).catch(oops); }
-    else if (d.seek) { if (player) player.seek(Math.max(0, pos + (+d.seek) * 1000)); }
     else if (t.hasAttribute("data-fsbrowse")) { closePanes(); fOpen = true; showFs(S.saveRoot); }
     else if (t.hasAttribute("data-fsup")) showFs(fsParent);
     else if (d.fsdir) showFs(fsDir + "/" + d.fsdir);
@@ -499,7 +568,10 @@
     else if (d.qdown !== undefined) { var v = +d.qdown; if (v + 1 < queue.length) { queue.splice(v + 1, 0, queue.splice(v, 1)[0]); if (qi === v) qi = v + 1; else if (qi === v + 1) qi = v; drawQueue(); } }
     else if (d.qdel !== undefined) { var w = +d.qdel; queue.splice(w, 1); if (qi === w) qi = -1; else if (qi > w) qi--; drawQueue(); }
     else if (t.hasAttribute("data-qclear")) { queue = []; qi = -1; drawQueue(); }
-    else if (d.tab) { closePanes(); q = box.value = ""; tab = d.tab; settings = false; savePref({ tab: tab }); picking = false; picked = {}; render(); }
+    else if (d.like) setLike(d.like, d.id, !!d.on);
+    else if (d.range) { range = d.range; render(); }
+    else if (t.hasAttribute("data-newpl")) { var pn = prompt("Name for the new playlist:"); if (pn && pn.trim()) api("POST", "api/playlist/create", { name: pn }).then(function (j) { return load().then(function () { closePanes(); showList("playlist", j.id); toast("Playlist created"); }); }).catch(oops); }
+    else if (d.tab) { closePanes(); home = null; artFound = null; artQ = ""; q = box.value = ""; tab = d.tab; settings = false; savePref({ tab: tab }); picking = false; picked = {}; render(); }
     else if (t.hasAttribute("data-settings") || t.hasAttribute("data-open-settings")) { closePanes(); settings = t.hasAttribute("data-open-settings") || !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; render(); }).catch(function () {}); }
     else if (d.list) { closePanes(); showList("playlist", d.list); }
     else if (d.album) { closePanes(); showList("album", d.album); }
@@ -507,12 +579,18 @@
     else if (t.hasAttribute("data-back")) drawList();
     else if (t.hasAttribute("data-find")) { var asked = q; api("GET", "api/search?q=" + encodeURIComponent(q)).then(function (j) { if (asked === q) { found = j.songs; render(); } }).catch(oops); }
     else if (t.hasAttribute("data-close")) { (qOpen || dlOpen || fOpen) ? (qOpen = dlOpen = fOpen = false, dlg.close()) : closePanes(); }
-    else if (t.hasAttribute("data-connect")) api("POST", "api/spotify/client", { clientId: document.getElementById("cid").value }).then(function () { return api("POST", "api/spotify/connect"); }).then(function (j) { location.href = j.url; }).catch(oops);
+    else if (t.hasAttribute("data-connect")) api("POST", "api/spotify/client", { clientId: el("cid") ? el("cid").value : S.clientId }).then(function () { return api("POST", "api/spotify/connect"); }).then(function (j) { location.href = j.url; }).catch(oops);
     else if (t.hasAttribute("data-disconnect")) { if (confirm("Disconnect Spotify? What is already saved stays.")) { if (player) { player.disconnect(); nowPlaying(null); } api("POST", "api/spotify/disconnect").then(function () { location.reload(); }).catch(oops); } }
     else if (t.hasAttribute("data-quick")) QA.manage();
     else api("POST", "api/account/logout").catch(function () {}).then(function () { try { localStorage.removeItem("gd.token"); sessionStorage.removeItem("gd.token"); } catch (x) {} location.reload(); });
   });
   box.addEventListener("input", function () { if (dlg.open && !qOpen && !dlOpen) dlg.close(); view = null; qOpen = false; dlOpen = false; q = box.value.trim(); found = null; render(); });   // no blur here: the box must keep the keyboard
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "artForm") return;
+    e.preventDefault(); var asked = artQ = el("artq").value.trim(); el("artq").blur();
+    if (!asked) { artFound = null; return render(); }
+    api("GET", "api/followed/find?q=" + encodeURIComponent(asked)).then(function (j) { if (asked === artQ) { artFound = j.artists; render(); } }).catch(oops);
+  });
   el("tbSync").addEventListener("click", syncNow);
   el("tbQueue").addEventListener("click", function () { closePanes(); qOpen = true; drawQueue(); });
   el("tbDl").addEventListener("click", function () { closePanes(); dlOpen = true; drawDl(); });
