@@ -176,6 +176,25 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
     const got = feeds.parseFeed("<rss>" + ["life imprisonment", "Tamika van As", "charlie and the chocolate factory", "Man dies in Tembisa settlement fire"].map(item).join("") + "</rss>").items;
     eq(got.length, 1);
   });
+  await test("feeds: a subject is fetched when picked, in its tab's edition", async () => {
+    const seen = [];
+    const f = require("./feeds")({ dataDir: tmp + "-topic", fetchImpl: async u => { seen.push(u); return { ok: true, text: async () => "<rss><item><title>The local team wins the final - Paper</title><link>https://news.google.com/rss/articles/abc</link><source url=\"https://p.example\">Paper</source></item></rss>" }; } });
+    const list = await f.topic("za", "sport");
+    assert(list.length === 1 && list[0].source === "t-za-sport" && list[0].sourceName === "Paper" && list[0].group === "za", JSON.stringify(list));
+    assert(seen.length === 1 && /topic\/SPORTS\?hl=en-ZA/.test(seen[0]), seen.join());
+    assert((await f.topic("za", "nope")) === null && (await f.topic("mars", "sport")) === null, "unknown subjects refused");
+    assert(f.find("https://news.google.com/rss/articles/abc", {}).sourceName === "Paper", "found for reading and thumbnails");
+    assert(!f.sourcesOf({}).some(x => x.id.startsWith("t-")), "subjects stay out of All sources");
+  });
+  await test("thumbs: asks a publisher once, and gives a name card when there is nothing", async () => {
+    let calls = 0;
+    const t = require("./thumbs")({ dataDir: tmp + "-th", pageImage: async u => { calls++; return u.endsWith("a") ? "https://p.example/pic.jpg" : ""; } });
+    const got = await Promise.all([t.find("https://x.example/a"), t.find("https://x.example/a")]);
+    assert(got[0] === "https://p.example/pic.jpg" && got[1] === got[0] && calls === 1, got.join() + calls);
+    assert((await t.find("https://x.example/b")) === "" && (await t.find("https://x.example/b")) === "" && calls === 2, "a miss is remembered for a while");
+    assert(t.placeholder("A <b> paper").includes("<svg") && !t.placeholder("<b>").includes("<b>"), "name card is escaped");
+    require("./thumbs")();
+  });
   await test("safe: home network addresses are refused", async () => {
     const { publicUrl } = require("./safe");
     for (const u of ["http://127.0.0.1/x", "http://192.168.1.5/", "http://100.118.10.62:3941/", "http://umbrel.local/", "http://[::1]/", "file:///etc/passwd", "http://localhost:3000/"]) eq(await publicUrl(u), false, u);

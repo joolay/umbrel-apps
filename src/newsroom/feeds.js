@@ -22,6 +22,25 @@ const DEFAULTS = [
   { id: "aljazeera", name: "Al Jazeera", kind: "rss", url: "https://www.aljazeera.com/xml/rss/all.xml", site: "https://www.aljazeera.com", group: "global", fixed: true }
 ];
 
+// Subjects under the source selector, fetched only when someone picks one. Each tab has its own edition.
+const TOPICS = [
+  { id: "politics", name: "Politics", query: { za: "%22South+Africa%22+politics", global: "world+politics" } },
+  { id: "business", name: "Business", section: "BUSINESS" },
+  { id: "sport", name: "Sport", section: "SPORTS" },
+  { id: "technology", name: "Technology", section: "TECHNOLOGY" },
+  { id: "entertainment", name: "Entertainment", section: "ENTERTAINMENT" },
+  { id: "health", name: "Health", section: "HEALTH" },
+  { id: "science", name: "Science", section: "SCIENCE" }
+];
+const EDITION = { za: "hl=en-ZA&gl=ZA&ceid=ZA:en", global: "hl=en-GB&gl=GB&ceid=GB:en" };
+function topicSource(group, id) {
+  const t = TOPICS.find(x => x.id === id), ed = EDITION[group];
+  if (!t || !ed) return null;
+  const url = t.section ? "https://news.google.com/rss/headlines/section/topic/" + t.section + "?" + ed
+    : "https://news.google.com/rss/search?q=when:2d+" + t.query[group] + "&" + ed;
+  return { id: "t-" + group + "-" + id, name: t.name, kind: "gnews", url, group };
+}
+
 const sha1 = s => crypto.createHash("sha1").update(String(s)).digest("hex");
 const entities = s => String(s == null ? "" : s)
   .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
@@ -206,7 +225,7 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     for (const s of sources) {
       if (!enabled.has(s.id)) continue;
       const c = cached(s, force);
-      const items = ((c && c.items) || []).map(it => ({ ...it, source: s.id, sourceName: it.sourceName || s.name, kind: s.kind, site: s.site || "", group: s.group || "za" }));
+      const items = decorate(s, c);
       bySource[s.id] = items;
       for (const it of items) merged.push(it);
     }
@@ -218,6 +237,24 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     return { sources, bySource, items: items.slice(0, 200), enabled: [...enabled] };
   }
 
+  const decorate = (s, c) => ((c && c.items) || []).map(it => ({ ...it, source: s.id, sourceName: it.sourceName || s.name, kind: s.kind, site: s.site || "", group: s.group || "za" }));
+  // One subject's headlines, newest first. Waits for the first fetch; afterwards the cache answers at once.
+  async function topic(group, id, force) {
+    const s = topicSource(group, id);
+    if (!s) return null;
+    let c = loadCache(s);
+    if (force || !c || !c.items.length) c = await refresh(s); else cached(s);
+    return decorate(s, c).sort((a, b) => (b.published || 0) - (a.published || 0));
+  }
+  // The feed item behind an address, wherever it was listed.
+  function find(url, prefs) {
+    for (const s of sourcesOf(prefs).concat(Object.keys(EDITION).flatMap(g => TOPICS.map(t => topicSource(g, t.id))))) {
+      const it = decorate(s, loadCache(s)).find(x => x.url === url);
+      if (it) return it;
+    }
+    return null;
+  }
+
   // Startup: refresh everything once, then on the schedule. Stale caches (if any) are served meanwhile.
   const start = prefs => {
     for (const s of sourcesOf(prefs)) refresh(s).catch(() => {});
@@ -226,5 +263,5 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     if (t.unref) t.unref();
   };
 
-  return { DEFAULTS, sourcesOf, state, refresh, start, resolveUrl, decodeGnews, parseFeed, _entities: entities };
+  return { DEFAULTS, TOPICS, topic, find, sourcesOf, state, refresh, start, resolveUrl, decodeGnews, parseFeed, _entities: entities };
 };

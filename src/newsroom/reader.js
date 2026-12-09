@@ -27,6 +27,8 @@ const STOP = /^(join us on whatsapp|check out more from|still want to get .{0,40
 // Page boxes removed before the article is picked out.
 const JUNK = /(^|[-_\s])(ad|ads|adslot|advert\w*|promo\w*|related|recommend\w*|more-on|newsletter|subscri\w*|paywall|share|sharing|social|comments?|whatsapp|cookie\w*|banner|breadcrumbs?|read-?more|jobs?|outbrain|taboola)([-_\s]|$)/i;
 
+const { publicUrl } = require("./safe");
+
 module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log = () => {} }) {
   const doFetch = fetchImpl || ((u, o) => fetch(u, o));
 
@@ -313,7 +315,18 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
     };
   }
 
+  // The picture a publisher's page offers for sharing: used for a tile whose feed sent none.
+  async function pageImage(url) {
+    const target = await resolveUrl(url);
+    if (/^https:\/\/news\.google\.com\//.test(target) || !(await publicUrl(target))) return "";
+    const page = await fetchPage(target, 12000);
+    if (!page || !page.ok || !page.text || page.text.length > MAX_HTML) return "";
+    const img = meta(page.text, "og:image") || meta(page.text, "twitter:image");
+    if (!img) return "";
+    try { return new URL(img, target).href; } catch { return ""; }
+  }
+
   function hostName(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } }
 
-  return { read, fromText, fromPageHtml, imgSrc, hostName };
+  return { read, pageImage, fromText, fromPageHtml, imgSrc, hostName };
 };

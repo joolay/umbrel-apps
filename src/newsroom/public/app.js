@@ -1,7 +1,7 @@
 (function () {
   "use strict";
   var S = null, items = [], saved = [], settings = false, tab = "front", reading = null, art = null, ver = null;
-  var src = "", q = "", timer = 0;
+  var src = "", q = "", timer = 0, topics = {};   // topics: "za:sport" -> its headlines
   var main = document.getElementById("main"), box = document.getElementById("q"), toolbarEl = document.querySelector(".toolbar"), listY = 0;
   var gear = document.querySelector("[data-settings]"), menubar = document.querySelector(".menubar");
   var token = function () { try { return localStorage.getItem("gd.token") || sessionStorage.getItem("gd.token") || ""; } catch (e) { return ""; } };
@@ -49,8 +49,9 @@
     return '<div class="nr-meta"><span class="nr-src">' + esc(source) + "</span>" + (ts ? "<span>" + esc(ago(ts)) + "</span>" : "") + (extra ? "<span>" + esc(extra) + "</span>" : "") + "</div>";
   }
   function tile(o, lead) {
-    return '<article class="nr-card' + (lead ? " nr-lead" : "") + (o.image ? " nr-pic" : "") + '" role="button" tabindex="0" ' + o.open + '="' + esc(o.url) + '">' +
-      (o.image ? '<img class="nr-img" alt="" loading="lazy" src="' + esc(o.image) + '">' : "") +
+    var thumb = "api/thumb?u=" + encodeURIComponent(o.url);
+    return '<article class="nr-card' + (lead ? " nr-lead" : "") + '" role="button" tabindex="0" ' + o.open + '="' + esc(o.url) + '">' +
+      '<img class="nr-img" alt="" loading="lazy" src="' + esc(o.image || thumb) + '" data-thumb="' + esc(thumb) + '">' +
       '<div class="nr-body">' + meta(o.source, o.published, o.extra) + '<h2 class="nr-title">' + esc(o.title) + "</h2>" +
       (o.summary ? '<p class="nr-sum">' + esc(o.summary) + "</p>" : "") + "</div>" + o.button + "</article>";
   }
@@ -66,8 +67,14 @@
       button: '<button type="button" class="nr-save' + (on ? " on" : "") + '" ' + (on ? "data-unsave" : "data-save") + '="' + esc(it.url) + '" aria-label="' + esc((on ? "Remove from saved: " : "Save: ") + it.title) + '" title="' + (on ? "Remove from saved" : "Save") + '">' + IC.save + "</button>" }, i === 0);
   }
   function feed() {
-    var list = items.filter(inTab);
-    if (src) list = list.filter(function (i) { return i.source === src; });
+    var list;
+    if (src.indexOf("t:") === 0) {
+      list = topics[GROUP[tab] + ":" + src.slice(2)];
+      if (!list) return empty("Fetching headlines…");
+    } else {
+      list = items.filter(inTab);
+      if (src) list = list.filter(function (i) { return i.source === src; });
+    }
     if (q) list = list.filter(function (i) { return matches(i.title + " " + i.sourceName + " " + i.summary); });
     if (!list.length) return empty(q ? "Nothing matches your search." : "No news yet. Give it a moment, then press refresh.");
     return '<div class="nr-feed">' + list.map(card).join("") + "</div>";
@@ -164,11 +171,18 @@
     main.innerHTML = tab === "saved" ? savedView() : feed();
     // the toolbar's source dropdown
     var lbl = document.querySelector(".mb-select .mb-label"), menu = document.querySelector("[data-menu-for=source]");
-    var all = '<button type="button" class="mb-item" role="option" data-pick="" aria-selected="' + (src ? "false" : "true") + '">All sources</button>';
     var g = GROUP[tab] || "za";
-    var mine = S.sources.filter(function (s) { return (s.group || "za") === g; }).map(function (s) { return '<button type="button" class="mb-item" role="option" data-pick="' + esc(s.id) + '" aria-selected="' + (src === s.id ? "true" : "false") + '">' + esc(s.name) + "</button>"; }).join("");
-    if (menu) menu.innerHTML = all + mine;
-    if (lbl) lbl.textContent = src ? (S.sources.filter(function (s) { return s.id === src; })[0] || {}).name || "All sources" : "All sources";
+    function option(id, name) { return '<button type="button" class="mb-item" role="option" data-pick="' + esc(id) + '" aria-selected="' + (src === id) + '">' + esc(name) + "</button>"; }
+    var subjects = (S.topics || []).map(function (t) { return { id: "t:" + t.id, name: t.name }; });
+    var publishers = S.sources.filter(function (s) { return (s.group || "za") === g; });
+    if (menu) menu.innerHTML = option("", "All sources") +
+      (subjects.length ? '<div class="nr-head">Subjects</div>' + subjects.map(function (t) { return option(t.id, t.name); }).join("") : "") +
+      '<div class="nr-head">Publishers</div>' + publishers.map(function (s) { return option(s.id, s.name); }).join("");
+    if (lbl) lbl.textContent = (subjects.concat(publishers).filter(function (s) { return s.id === src; })[0] || { name: "All sources" }).name;
+  }
+  function loadTopic(refresh) {
+    var g = GROUP[tab], t = src.slice(2), key = g + ":" + t;
+    return api("GET", "api/topic?g=" + g + "&t=" + encodeURIComponent(t) + (refresh ? "&refresh=1" : "")).then(function (j) { topics[key] = j.items || []; render(); }).catch(function (e) { topics[key] = topics[key] || []; render(); oops(e); });
   }
   function load(refresh) {
     clearTimeout(timer);
@@ -247,15 +261,16 @@
       var keep = ((S.prefs && S.prefs.custom) || []).filter(function (c) { return c.url !== d.feeddel; });
       savePref({ custom: keep }).then(function () { toast("Feed removed"); load(true).then(function () { settings = true; render(); }); });
     }
-    else if (d.pick !== undefined && d.pick !== null) { src = d.pick; render(); }
+    else if (d.pick !== undefined && d.pick !== null) { src = d.pick; render(); window.scrollTo(0, 0); if (src.indexOf("t:") === 0) loadTopic(); }
   });
   document.addEventListener("error", function (e) {
     var i = e.target; if (!i.matches || !i.matches(".nr-img,.nr-hero,.nr-art figure img")) return;
-    var c = i.closest(".nr-card"); if (c) c.classList.remove("nr-pic");
+    var t = i.dataset.thumb;
+    if (t && i.getAttribute("src") !== t) { i.src = t; return; }   // the feed's picture failed: ask the app for another
     (i.closest("figure") || i).remove();
   }, true);
   box.addEventListener("input", function () { q = box.value.trim(); if (!reading && !settings) render(); });
-  el("tbRefresh").addEventListener("click", function () { var b = el("tbRefresh"); b.disabled = true; toast("Refreshing…"); load(true).then(function () { b.disabled = false; }); });
+  el("tbRefresh").addEventListener("click", function () { var b = el("tbRefresh"); b.disabled = true; toast("Refreshing…"); (src.indexOf("t:") === 0 ? loadTopic(true) : load(true)).then(function () { b.disabled = false; }); });
   window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
   load();
 })();

@@ -20,6 +20,7 @@ let previewSt = null;
 const previewState = () => { if (!previewSt) { const st = feeds.state({}); previewSt = { sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, group: s.group || "za", custom: !!s.custom, count: (st.bySource[s.id] || []).length })), items: st.items.map(it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind, group: it.group || "za" })), prefs: { sources: [], custom: [] }, saved: [], user: { name: "Preview", prefs: {} } }; } return previewSt; };
 const feeds = require("./feeds")({ dataDir: DATA_DIR, log: m => console.log(m) });
 const reader = require("./reader")({ resolveUrl: feeds.resolveUrl, log: m => console.log(m) });
+const thumbs = require("./thumbs")({ dataDir: DATA_DIR, pageImage: reader.pageImage, log: m => console.log(m) });
 const version = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-newsroom" });
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -77,29 +78,48 @@ async function readArticle(url, feedItem) {
 // ---- the image proxy: articles' pictures come from the app itself, with the publisher as referer ----
 const imgCache = new Map();   // url -> { at, type, buf }
 let imgBytes = 0;
+async function getImage(url, ref) {
+  const hit = imgCache.get(url);
+  if (hit && Date.now() - hit.at < 6 * 3600e3) return hit;
+  const r = await fetchPublic(url, { headers: { "user-agent": UA, accept: "image/*,*/*;q=0.8", ...(ref ? { referer: ref } : {}) }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const type = String(r.headers.get("content-type") || "").startsWith("image/") ? r.headers.get("content-type") : "image/jpeg";
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > 12 * 1024 * 1024 || buf.length < 100) throw new Error("bad size");
+  // 250 pictures or 120 MB, oldest out first
+  while (imgCache.size && (imgCache.size > 250 || imgBytes > 120e6)) { const k = imgCache.keys().next().value; imgBytes -= imgCache.get(k).buf.length; imgCache.delete(k); }
+  const entry = { at: Date.now(), type, buf };
+  if (!imgCache.has(url)) imgBytes += buf.length;
+  imgCache.set(url, entry);
+  return entry;
+}
+function sendImage(res, img) {
+  res.writeHead(200, { "content-type": img.type, "cache-control": "public, max-age=86400", "content-length": img.buf.length });
+  res.end(img.buf);
+}
 async function serveImage(res, url, ref) {
   if (!/^https?:\/\//.test(url)) { res.writeHead(400); return res.end("Bad image"); }
-  const hit = imgCache.get(url);
-  if (hit && Date.now() - hit.at < 6 * 3600e3) {
-    res.writeHead(200, { "content-type": hit.type, "cache-control": "public, max-age=86400", "content-length": hit.buf.length });
-    return res.end(hit.buf);
-  }
-  try {
-    const r = await fetchPublic(url, { headers: { "user-agent": UA, accept: "image/*,*/*;q=0.8", ...(ref ? { referer: ref } : {}) }, signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const type = String(r.headers.get("content-type") || "").startsWith("image/") ? r.headers.get("content-type") : "image/jpeg";
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length > 12 * 1024 * 1024 || buf.length < 100) throw new Error("bad size");
-    if (imgCache.size > 250) { const k = imgCache.keys().next().value; imgBytes -= (imgCache.get(k).buf || { length: 0 }).length; imgCache.delete(k); }
-    imgCache.set(url, { at: Date.now(), type, buf }); imgBytes += buf.length;
-    res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=86400", "content-length": buf.length });
-    res.end(buf);
-  } catch (e) {
+  try { sendImage(res, await getImage(url, ref)); }
+  catch (e) {
     if (e.blocked) { res.writeHead(400); return res.end("Bad image"); }
     res.writeHead(302, { location: url, "cache-control": "public, max-age=600" });   // fall back to the publisher's own copy
     res.end();
   }
 }
+// A tile's picture: the feed's own, else the publisher page's, else a name card. Only for stories the app lists.
+async function serveThumb(res, item) {
+  if (item) {
+    const own = item.image || item.hero || "";
+    if (/^https?:\/\//.test(own)) { try { return sendImage(res, await getImage(own, item.site || "")); } catch { /* try the page */ } }
+    const found = await thumbs.find(item.url);
+    if (found) { try { return sendImage(res, await getImage(found, item.url)); } catch { /* name card */ } }
+  }
+  const svg = thumbs.placeholder(item && (item.sourceName || item.source));
+  res.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "private, max-age=600" });
+  res.end(svg);
+}
+// What the browser gets for a headline.
+const listed = it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind, group: it.group || "za" });
 
 http.createServer(async (req, res) => {
   try {
@@ -135,16 +155,24 @@ http.createServer(async (req, res) => {
       const st = feeds.state(prefs, url.searchParams.get("refresh") === "1");
       return send(res, 200, {
         sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, group: s.group || "za", custom: !!s.custom, count: (st.bySource[s.id] || []).length })),
-        items: st.items.map(it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind, group: it.group || "za" })),
+        items: st.items.map(listed),
+        topics: feeds.TOPICS.map(t => ({ id: t.id, name: t.name })),
         prefs, saved: savedList(user),
         user: { name: user.name || user.email || "", prefs: user.portal && user.portal.prefs || {} }
       });
     }
+    if (p === "/api/topic") {
+      const list = await feeds.topic(String(url.searchParams.get("g") || ""), String(url.searchParams.get("t") || ""), url.searchParams.get("refresh") === "1");
+      return list ? send(res, 200, { items: list.slice(0, 60).map(listed) }) : send(res, 404, { message: "No such subject." });
+    }
+    if (p === "/api/thumb") {
+      const u = String(url.searchParams.get("u") || "");
+      return serveThumb(res, feeds.find(u, prefs) || savedList(user).find(s => s.url === u) || null);
+    }
     if (p === "/api/article") {
       const u = String(url.searchParams.get("url") || "");
       if (!(await publicUrl(u))) return send(res, 400, { message: "Which article?" });
-      let feedItem = null;
-      for (const it of feeds.state(prefs).items) if (it.url === u) { feedItem = it; break; }
+      const feedItem = feeds.find(u, prefs);
       const art = await readArticle(u, feedItem);
       return send(res, 200, art);
     }
@@ -159,8 +187,7 @@ http.createServer(async (req, res) => {
       if (p === "/api/save") {
         const u = String(b.url || "");
         if (!(await publicUrl(u))) return send(res, 400, { message: "Which article?" });
-        let feedItem = null;
-        for (const it of feeds.state(prefs).items) if (it.url === u) { feedItem = it; break; }
+        const feedItem = feeds.find(u, prefs);
         const art = await readArticle(u, feedItem);
         // always keep a copy, however short, so it opens from Saved
         try { fs.writeFileSync(path.join(ARTICLES_DIR, art.id + ".json"), JSON.stringify({ ...art, at: Date.now() })); }
