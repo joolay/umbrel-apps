@@ -11,11 +11,11 @@ const fake = async (url, o) => {
   if (url.includes("/image/")) return json({});
   if (url.endsWith("/me")) return json({ id: "me", display_name: "Z" });
   if (url.includes("/me/playlists")) return json({ items: [{ id: "p1", name: "Mine", owner: { id: "me" }, items: { total: 1 }, images: img }, { id: "p2", name: "Theirs", owner: { id: "x" }, images: img }] });
+  if (url.includes("/me/tracks")) return json({ total: 2, items: ["l1", "l2"].map(id => ({ track: { id, name: "Liked " + id, artists: [{ name: "B", id: "ar2" }], album: { id: "al3", name: "Faves", images: img }, duration_ms: 1000 } })) });
   if (url.includes("/me/albums")) return json({ items: [{ album: { id: "al1", name: "../..", artists: [{ name: ".." }], total_tracks: 2, images: img, tracks: { items: [{ id: "t2", name: "Deep cut", artists: [{ name: "B", id: "ar2" }] }] } } }] });
+  if (url.endsWith("/playlists/p1/items") && o && o.method) { edits.push([o.method, JSON.parse(o.body)]); return json({ snapshot_id: "s" }); }
   if (url.includes("/playlists/p1/items")) return json({ items: [{ item: { id: "t1", name: "Song", explicit: true, artists: [{ name: "AC/DC", id: "ar1" }], album: { id: "al2", name: "LP", images: img }, duration_ms: 1000 } }, { item: null }] });
-  if (url.includes("/artists?ids=")) return json({ artists: [{ id: "ar1", name: "AC/DC", genres: ["hard rock"] }, { id: "ar2", name: "B", genres: ["jazz"] }] });
-  if (url.endsWith("/playlists/p1/tracks")) { edits.push([o.method, JSON.parse(o.body)]); return json({ snapshot_id: "s" }); }
-  if (url.endsWith("/playlists/p1/followers")) { edits.push([o.method, "unfollow"]); return json({}); }
+  if (url.endsWith("/me/library?uris=spotify%3Aplaylist%3Ap1")) { edits.push([o.method, "unfollow"]); return json({}); }
   if (url.endsWith("/playlists/p1") && o && o.method === "PUT") { edits.push(["PUT", JSON.parse(o.body)]); return json({}); }
   throw new Error("unexpected " + url);
 };
@@ -34,17 +34,20 @@ const fake = async (url, o) => {
   const state = new URL(lib.authUrl("https://x/auth/spotify/callback")).searchParams.get("state");
   await assert.rejects(lib.finishAuth("c", "wrong"));
   await lib.finishAuth("c", state);
+  await lib.start("lists");   // a first refresh also reads playlists never read yet, not only their names
+  assert.strictEqual(lib.tracksOf("p1")[0].title, "Song");
   await lib.start("all");
   const s = lib.state();
-  assert.deepStrictEqual(s.stats, { playlists: 2, albums: 1, tracks: 2 });
-  assert.deepStrictEqual(lib.songs().map(t => t.title), ["Deep cut", "Song"]);
+  assert.deepStrictEqual(s.stats, { playlists: 2, albums: 1, tracks: 4 });   // Liked Songs is not counted as a playlist
+  assert.deepStrictEqual(lib.songs().map(t => t.title), ["Deep cut", "Liked l1", "Liked l2", "Song"]);
   assert.strictEqual(lib.songs().find(t => t.id === "t1").explicit, 1);   // explicit badge
-  assert.strictEqual(lib.songs().find(t => t.id === "t1").genres, "hard rock");   // genres come from the first artist
-  assert.strictEqual(lib.songs().find(t => t.id === "t2").genres, "jazz");
   assert.strictEqual(lib.albumTracks("al1")[0].id, "t2");
   assert(fs.existsSync(lib.coverFile(lib.song("t1"))));
   assert.strictEqual(s.job.errors, 0, s.job.message);
-  assert.deepStrictEqual(s.playlists.map(p => p.readable), [1, 0]);
+  assert.deepStrictEqual(s.playlists.map(p => [p.id, p.readable]), [["liked", 1], ["p1", 1], ["p2", 0]]);   // Liked Songs comes first
+  assert.strictEqual(s.playlists[0].total, 2);
+  assert.strictEqual(s.job.pct, 100);
+  assert.deepStrictEqual(lib.tracksOf("liked").map(t => t.id), ["l1", "l2"]);
   assert.strictEqual(lib.tracksOf("p1")[0].title, "Song");
   assert(fs.existsSync(path.join(dir, "lib", "Music", "AC_DC", "LP", "cover.jpg")));
   assert(fs.existsSync(path.join(dir, "lib", "Playlists", "Mine (p1).json")));
@@ -54,6 +57,10 @@ const fake = async (url, o) => {
   await assert.rejects(lib.play({ device: "a&b", type: "playlist", id: "p1" }));
   await lib.play({ device: "abc123", type: "track", id: "t1" });
   assert.deepStrictEqual(played[1], { uris: ["spotify:track:t1"] });
+  await lib.play({ device: "abc123", type: "playlist", id: "liked", track: "l2" });
+  assert.deepStrictEqual(played[2], { uris: ["spotify:track:l2"] });
+  await assert.rejects(lib.deletePlaylist("liked"), /Liked Songs/);
+  await assert.rejects(lib.addToPlaylist("liked", "t1"), /Liked Songs/);
   // Saving songs: one song to the Umbrel folder, a playlist to the device (zipped), then re-saving skips what is already there.
   await assert.throws(() => lib.startSave("track", "nope", "mp3", 192, "umbrel"), /Sync first/);
   await assert.throws(() => lib.startSave("track", "t1", "mp3", 123, "umbrel"), /format/);
@@ -78,7 +85,7 @@ const fake = async (url, o) => {
   await lib.addToPlaylist("p1", "t2");
   assert.deepStrictEqual(edits[0], ["POST", { uris: ["spotify:track:t2"] }]);
   await lib.removeFromPlaylist("p1", "t1");
-  assert.deepStrictEqual(edits[1], ["DELETE", { tracks: [{ uri: "spotify:track:t1", positions: [0] }] }]);
+  assert.deepStrictEqual(edits[1], ["DELETE", { items: [{ uri: "spotify:track:t1" }] }]);
   await assert.rejects(lib.removeFromPlaylist("p1", "nope"), /not in the playlist/);
   // Playlist delete and rename: on Spotify, then the local rows follow.
   await lib.editPlaylist("p1", "Mine 2", "notes");

@@ -24,7 +24,7 @@ folderAccess:
         readOnly: false
 category: media
 name: JoolzJamz
-version: "1.0.0"
+version: "1.0.1"
 tagline: Your music, saved and managed on your Umbrel
 description: >-
   JoolzJamz keeps a copy of your Spotify playlists, saved albums, song details and cover art on your Umbrel.
@@ -40,7 +40,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "First release: a copy of Spotify Sync that marks downloaded songs, playlists and albums, lets you edit, move, play and delete the files, and can use your Home folder, external drives and network shares."
+releaseNotes: "A sync button in the top bar with a progress ring. Your whole library syncs as soon as you connect Spotify, Liked Songs appears first under Playlists, and adding, removing and deleting in playlists works with the way Spotify does it now."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-joolzjamz/icon.svg

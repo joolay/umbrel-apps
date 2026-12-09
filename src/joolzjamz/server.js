@@ -66,7 +66,7 @@ http.createServer(async (req, res) => {
     // Spotify sends the browser back here. The one-time state (made for a signed-in admin) and the PKCE verifier protect it.
     if (p === "/auth/spotify/callback") {
       let result = "ok";
-      try { await lib.finishAuth(url.searchParams.get("code"), url.searchParams.get("state") || ""); lib.start("lists").catch(() => {}); }
+      try { await lib.finishAuth(url.searchParams.get("code"), url.searchParams.get("state") || ""); lib.start("all").catch(() => {}); }
       catch (e) { console.error("connect:", e.message); result = "failed"; }
       res.writeHead(302, { location: "../../?spotify=" + result }); return res.end();
     }
