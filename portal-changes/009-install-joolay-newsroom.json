@@ -1,1 +1,6 @@
-{ "op": "install-app", "id": "joolay-newsroom" }
+{
+  "id": "install-newsroom",
+  "title": "Install Newsroom",
+  "summary": "Adds Newsroom: South African and global news from your sources, with a clean reading view and saved articles. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-newsroom" } ]
+}

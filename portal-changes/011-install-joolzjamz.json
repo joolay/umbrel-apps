@@ -1,1 +1,6 @@
-{ "op": "install-app", "id": "joolay-joolzjamz" }
+{
+  "id": "install-joolzjamz",
+  "title": "Install JoolzJamz",
+  "summary": "Adds JoolzJamz: your Spotify library with saving and managing of music files in your Umbrel folders. Admin only. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-joolzjamz" } ]
+}
