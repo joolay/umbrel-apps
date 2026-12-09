@@ -19,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Cleaner reading: articles are now picked out with Mozilla Readability (and News24 and TimesLIVE from their own article data), without adverts, related stories, promos or links in the text. Topic pages no longer show as headlines, SABC News now shows news instead of company press releases, Reuters and WION were removed because they refuse to be read in the app, subscriber or blocked stories say so, and saving is more reliable and secure."
+releaseNotes: "Cleaner reading: articles are now picked out with Mozilla Readability (and News24 and TimesLIVE from their own article data), without adverts, related stories, promos or links in the text. Topic pages no longer show as headlines, SABC News now shows news instead of company press releases, Reuters and WION were removed because they refuse to be read in the app, subscriber or blocked stories say so, saving is more reliable and secure, and there is a new layout: headline-led cards in one, two or three columns, search in the toolbar, a cleaner reading page with Back, Save and Source always in reach, and tidier Settings."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-newsroom/icon.svg

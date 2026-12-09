@@ -2,7 +2,7 @@
   "use strict";
   var S = null, items = [], saved = [], settings = false, tab = "front", reading = null, art = null, ver = null;
   var src = "", q = "", timer = 0;
-  var main = document.getElementById("main"), box = document.getElementById("q");
+  var main = document.getElementById("main"), box = document.getElementById("q"), toolbarEl = document.querySelector(".toolbar"), listY = 0;
   var gear = document.querySelector("[data-settings]"), menubar = document.querySelector(".menubar");
   var token = function () { try { return localStorage.getItem("gd.token") || sessionStorage.getItem("gd.token") || ""; } catch (e) { return ""; } };
   function api(method, path, body) {
@@ -42,31 +42,34 @@
   var inTab = function (it) { var g = GROUP[tab]; return g ? (it.group || "za") === g : true; };
   var IC = {
     save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.5-6 4.5z"/></svg>',
-    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
-    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2m-8 0 1 13h8l1-13"/></svg>',
-    out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5v16h4M14 8l4 4-4 4M18 12H9"/></svg>'
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2m-8 0 1 13h8l1-13"/></svg>'
   };
   function icBtn(kind, attrs, label, cls) { return '<button class="btn small ' + (cls || "") + '"' + attrs + ' aria-label="' + esc(label) + '" title="' + esc(label) + '">' + IC[kind] + "</button>"; }
-  var shown = {};
-  function card(it) {
-    shown[it.url] = it;
-    var isSaved = saved.some(function (s) { return s.url === it.url; });
-    return '<article class="nr-card" role="button" tabindex="0" data-open="' + esc(it.url) + '">' +
-      '<div class="nr-thumb">' + (it.image ? '<img alt="" loading="lazy" src="' + esc(it.image) + '">' : '<span>' + esc((it.sourceName || it.source || "?").slice(0, 1).toUpperCase()) + "</span>") + "</div>" +
-      '<div class="nr-body"><div class="nr-title">' + esc(it.title) + "</div>" +
-      (it.summary ? '<div class="nr-sum">' + esc(it.summary) + "</div>" : "") +
-      '<div class="nr-meta"><span class="nr-src">' + esc(it.sourceName || it.source) + '</span><span class="nr-dot">·</span><span>' + esc(ago(it.published)) + "</span>" +
-      (isSaved ? '<span class="nr-read" aria-label="Saved">saved</span>' : "") + "</div></div>" +
-      '<div class="nr-side">' + (isSaved ? icBtn("trash", ' data-unsave="' + esc(it.url) + '"', "Remove " + it.title + " from saved", "nr-tilebtn") : icBtn("save", ' data-save="' + esc(it.url) + '"', "Save " + it.title, "nr-tilebtn")) + "</div></article>";
+  function meta(source, ts, extra) {
+    return '<div class="nr-meta"><span class="nr-src">' + esc(source) + "</span>" + (ts ? "<span>" + esc(ago(ts)) + "</span>" : "") + (extra ? "<span>" + esc(extra) + "</span>" : "") + "</div>";
+  }
+  function tile(o, lead) {
+    return '<article class="nr-card' + (lead ? " nr-lead" : "") + (o.image ? " nr-pic" : "") + '" role="button" tabindex="0" ' + o.open + '="' + esc(o.url) + '">' +
+      (o.image ? '<img class="nr-img" alt="" loading="lazy" src="' + esc(o.image) + '">' : "") +
+      '<div class="nr-body">' + meta(o.source, o.published, o.extra) + '<h2 class="nr-title">' + esc(o.title) + "</h2>" +
+      (o.summary ? '<p class="nr-sum">' + esc(o.summary) + "</p>" : "") + "</div>" + o.button + "</article>";
+  }
+  function isSaved(url) { return saved.some(function (s) { return s.url === url; }); }
+  function matches(text) {
+    var s = text.toLowerCase();
+    return q.toLowerCase().split(/\s+/).every(function (w) { return s.indexOf(w) >= 0; });
+  }
+  function empty(msg) { return '<p class="nr-empty glass">' + msg + "</p>"; }
+  function card(it, i) {
+    var on = isSaved(it.url);
+    return tile({ open: "data-open", url: it.url, image: it.image, source: it.sourceName || it.source, published: it.published, title: it.title, summary: it.summary,
+      button: '<button type="button" class="nr-save' + (on ? " on" : "") + '" ' + (on ? "data-unsave" : "data-save") + '="' + esc(it.url) + '" aria-label="' + esc((on ? "Remove from saved: " : "Save: ") + it.title) + '" title="' + (on ? "Remove from saved" : "Save") + '">' + IC.save + "</button>" }, i === 0);
   }
   function feed() {
     var list = items.filter(inTab);
     if (src) list = list.filter(function (i) { return i.source === src; });
-    if (q) {
-      var words = q.toLowerCase().split(/\s+/);
-      list = list.filter(function (i) { var s = (i.title + " " + i.sourceName + " " + i.summary).toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); });
-    }
-    if (!list.length) return '<p class="muted">' + (q ? "Nothing matches." : "No news yet. Pull to refresh in a moment.") + "</p>";
+    if (q) list = list.filter(function (i) { return matches(i.title + " " + i.sourceName + " " + i.summary); });
+    if (!list.length) return empty(q ? "Nothing matches your search." : "No news yet. Give it a moment, then press refresh.");
     return '<div class="nr-feed">' + list.map(card).join("") + "</div>";
   }
 
@@ -84,28 +87,26 @@
     unreadable: "This page could not be turned into a clean article. Use Open at source to read it."
   };
   function articleView() {
-    var a = art, saved_ = saved.some(function (s) { return s.url === reading.url; });
-    return '<div class="nr-art">' +
-      '<div class="nr-acts" style="margin:6px 0 0"><button class="btn small" data-back>' + IC.back + " Back</button>" +
-      (saved_ ? icBtn("trash", ' data-unsave="' + esc(reading.url) + '"', "Remove from saved", "danger") : icBtn("save", ' data-save="' + esc(reading.url) + '"', "Save this article", "primary")) +
-      '<span class="tool-gap"></span><a class="btn small nr-src-link" target="_blank" rel="noopener" href="' + esc(a.realUrl || reading.url) + '">Open at source</a></div>' +
-      (a.hero ? '<img class="nr-hero" alt="" src="' + esc(a.hero) + '">' : "") +
+    var a = art;
+    return '<article class="nr-art glass">' +
+      '<div class="nr-kicker">' + esc(a.source) + "</div>" +
       '<h1 class="nr-h1">' + esc(a.title) + "</h1>" +
-      '<div class="nr-by">' + (a.byline ? "<span>By " + esc(a.byline) + "</span><span>·</span>" : "") + "<span>" + esc(when(a.published)) + "</span><span>·</span><span>" + esc(a.source) + "</span></div>" +
+      '<div class="nr-by">' + [a.byline ? "By " + a.byline : "", when(a.published)].filter(Boolean).map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("") + "</div>" +
+      (a.hero ? '<img class="nr-hero" alt="" src="' + esc(a.hero) + '">' : "") +
       a.blocks.map(blockHtml).join("") +
       (a.note ? '<p class="nr-note">' + esc(NOTES[a.note] ? NOTES[a.note].replace("%s", a.source) : NOTES.unreadable) + "</p>" : "") +
-      "</div>";
+      "</article>";
   }
 
   // ---- saved ----
   function savedView() {
-    if (!saved.length) return '<p class="muted">Nothing saved yet. Open an article and press Save; it then stays readable even if the publisher removes it.</p>';
-    return '<div class="nr-feed">' + saved.map(function (s) {
-      return '<article class="nr-card" role="button" tabindex="0" data-saved="' + esc(s.url) + '">' +
-        '<div class="nr-thumb">' + (s.hero ? '<img alt="" loading="lazy" src="' + esc(s.hero) + '">' : '<span>' + esc((s.source || "?").slice(0, 1).toUpperCase()) + "</span>") + "</div>" +
-        '<div class="nr-body"><div class="nr-title">' + esc(s.title) + "</div>" +
-        '<div class="nr-meta"><span class="nr-src">' + esc(s.source) + '</span><span class="nr-dot">·</span><span>' + esc(ago(s.published)) + '</span><span class="nr-dot">·</span><span class="nr-wordcount">' + Math.max(1, Math.round((s.words || 0) / 5)) + " words</span></div></div>" +
-        '<div class="nr-saved-row">' + icBtn("trash", ' data-unsave="' + esc(s.url) + '"', "Remove " + s.title, "danger") + "</div></article>";
+    if (!saved.length) return empty("Nothing saved yet. Use the bookmark on a story; it then stays readable even if the publisher removes it.");
+    var list = q ? saved.filter(function (s) { return matches(s.title + " " + s.source); }) : saved;
+    if (!list.length) return empty("Nothing matches your search.");
+    return '<div class="nr-feed">' + list.map(function (s) {
+      return tile({ open: "data-saved", url: s.url, image: s.hero, source: s.source, published: s.published, title: s.title,
+        extra: Math.max(1, Math.round((s.words || 0) / 1000)) + " min read",   // words = characters of text
+        button: '<button type="button" class="nr-save danger" data-unsave="' + esc(s.url) + '" aria-label="' + esc("Remove " + s.title) + '" title="Remove">' + IC.trash + "</button>" });
     }).join("") + "</div>";
   }
 
@@ -115,11 +116,11 @@
     var groups = [{ g: "za", title: "South Africa (Front tab)" }, { g: "global", title: "Global tab" }, { g: "custom", title: "Your feeds (Front tab)" }];
     var byGroup = { za: [], global: [], custom: [] };
     S.sources.forEach(function (s) { (byGroup[s.custom ? "custom" : (s.group || "za")] || (byGroup[s.custom ? "custom" : (s.group || "za")] = [])).push(s); });
-    return '<section class="card"><h2>Sources</h2><p class="muted">Choose the publishers on your Front and Global tabs.</p>' +
+    return '<div class="nr-settings"><section class="card"><h2>Sources</h2><p class="muted">Choose the publishers on your Front and Global tabs.</p>' +
       groups.filter(function (G) { return (byGroup[G.g] || []).length; }).map(function (G) {
-        return '<h3 style="margin:12px 0 2px">' + esc(G.title) + "</h3>" +
+        return '<h3 class="nr-group">' + esc(G.title) + "</h3>" +
           (byGroup[G.g] || []).map(function (s) {
-        return '<label class="row" style="display:flex;gap:10px;align-items:center;padding:8px 0"><input type="checkbox" data-src-toggle="' + esc(s.id) + '"' + (chosen.has(s.id) ? " checked" : "") + (s.fixed && s.id === "top" ? "" : "") + '><span>' + esc(s.name) + (s.custom ? " <small class=\"muted\">(yours)</small>" : "") + "</span></label>";
+        return '<label class="nr-row"><span>' + esc(s.name) + '</span><input type="checkbox" data-src-toggle="' + esc(s.id) + '"' + (chosen.has(s.id) ? " checked" : "") + "></label>";
           }).join("");
       }).join("") +
       '<div class="nr-acts"><button class="btn primary" data-srckey>Apply</button></div></section>' +
@@ -127,21 +128,39 @@
       '<label class="f">Name<input class="f" id="feedName" placeholder="My newspaper"></label>' +
       '<label class="f">Feed address<input class="f" id="feedUrl" placeholder="https://example.co.za/rss" inputmode="url" spellcheck="false"></label>' +
       '<div class="nr-acts"><button class="btn" data-feedadd>Add feed</button></div>' +
-      (p.custom && p.custom.length ? '<div>' + p.custom.map(function (c) { return '<div class="row nr-saved-row" style="padding:6px 0"><span>' + esc(c.name) + '</span><span class="tool-gap"></span>' + icBtn("trash", ' data-feeddel="' + esc(c.url) + '"', "Remove " + c.name, "danger") + "</div>"; }).join("") + "</div>" : "") +
+      (p.custom && p.custom.length ? '<div>' + p.custom.map(function (c) { return '<div class="nr-row"><span>' + esc(c.name) + '</span>' + icBtn("trash", ' data-feeddel="' + esc(c.url) + '"', "Remove " + c.name, "danger") + "</div>"; }).join("") + "</div>" : "") +
       "</section>" +
       '<section class="card"><h2>About</h2><p class="muted">Articles are fetched by your Umbrel and shown as clean text with their photos - no ads, cookie banners or sign-in walls. Saved articles are kept on your JoolzApp account.</p></section>' +
       '<section class="card"><h2>Account</h2><div class="nr-acts">' + (QA ? '<button class="btn" data-quick>Quick Access (PIN or pattern)</button>' : "") + '<button class="btn danger" data-signout>Sign out</button></div></section>' +
-      '<section class="card"><h2>Version history</h2>' + ((ver && ver.history) || []).slice().reverse().map(function (h) { return '<p class="muted"><b>v' + esc(h.version) + "</b> " + when(h.since) + (h.notes ? "<br>" + esc(h.notes) : "") + "</p>"; }).join("") + "</section>";
+      '<section class="card"><h2>Version history</h2>' + ((ver && ver.history) || []).slice().reverse().map(function (h) { return '<p class="muted"><b>v' + esc(h.version) + "</b> " + when(h.since) + (h.notes ? "<br>" + esc(h.notes) : "") + "</p>"; }).join("") + "</section></div>";
   }
 
+  function toolbar() {
+    var list = !reading, news = list && tab !== "saved";
+    toolbarEl.hidden = settings;
+    el("tbSource").hidden = !news; el("tbRefresh").hidden = !news; box.hidden = !list;
+    el("tbBack").hidden = list; el("tbGap").hidden = list;
+    var save = el("tbSave"), open = el("tbOpen");
+    save.hidden = open.hidden = list || !art;
+    if (!list && art) {
+      var on = isSaved(reading.url);
+      save.removeAttribute("data-save"); save.removeAttribute("data-unsave");
+      save.setAttribute(on ? "data-unsave" : "data-save", reading.url);
+      save.setAttribute("aria-pressed", on);
+      save.setAttribute("aria-label", on ? "Remove from saved" : "Save this article");
+      save.querySelector("span").textContent = on ? "Saved" : "Save";
+      open.href = art.realUrl || reading.url;
+    }
+  }
   function render() {
     if (!S) return;
-    menubar.hidden = settings; box.parentNode.hidden = settings || !!reading;
+    menubar.hidden = settings;
+    toolbar();
     gear.setAttribute("aria-pressed", settings);
-    menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab && !reading); });
+    menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
     if (settings && document.activeElement && /^feed/.test(document.activeElement.id)) return;   // don't pull the form away while typing
     if (settings) { main.innerHTML = settingsView(); return; }
-    if (reading) { main.innerHTML = art ? articleView() : '<p class="muted">Reading…</p>'; return; }
+    if (reading) { main.innerHTML = art ? articleView() : empty("Reading…"); return; }
     main.innerHTML = tab === "saved" ? savedView() : feed();
     // the toolbar's source dropdown
     var lbl = document.querySelector(".mb-select .mb-label"), menu = document.querySelector("[data-menu-for=source]");
@@ -170,6 +189,7 @@
 
   // ---- reading an article ----
   function openArticle(url) {
+    if (!reading) listY = window.scrollY;
     reading = { url: url }; art = null; render();
     window.scrollTo(0, 0);
     return api("GET", "api/article?url=" + encodeURIComponent(url)).then(function (a) {
@@ -182,6 +202,7 @@
     });
   }
   function openSaved(url) {
+    if (!reading) listY = window.scrollY;
     reading = { url: url }; art = null; render();
     window.scrollTo(0, 0);
     return api("GET", "api/saved/article?url=" + encodeURIComponent(url)).then(function (a) {
@@ -202,11 +223,11 @@
     var t = e.target.closest("[data-tab],[data-settings],[data-open],[data-saved],[data-back],[data-save],[data-unsave],[data-goto],[data-quick],[data-signout],[data-srckey],[data-feedadd],[data-feeddel],[data-pick],[data-logout]");
     if (!t) return;
     var d = t.dataset;
-    if (d.tab) { reading = null; tab = d.tab; settings = false; src = ""; render(); }
+    if (d.tab) { reading = null; tab = d.tab; settings = false; src = ""; render(); window.scrollTo(0, 0); }
     else if (t.hasAttribute("data-settings")) { reading = null; settings = !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; if (settings) render(); }).catch(function () {}); }
     else if (d.open) openArticle(d.open);
     else if (d.saved) openSaved(d.saved);
-    else if (t.hasAttribute("data-back")) { reading = null; render(); }
+    else if (t.hasAttribute("data-back")) { reading = null; render(); window.scrollTo(0, listY); }
     else if (d.save) saveArticle(d.save);
     else if (d.unsave) unsave(d.unsave);
     else if (d.goto) openArticle(d.goto);   // a link inside an article: read it here too
@@ -228,6 +249,11 @@
     }
     else if (d.pick !== undefined && d.pick !== null) { src = d.pick; render(); }
   });
+  document.addEventListener("error", function (e) {
+    var i = e.target; if (!i.matches || !i.matches(".nr-img,.nr-hero,.nr-art figure img")) return;
+    var c = i.closest(".nr-card"); if (c) c.classList.remove("nr-pic");
+    (i.closest("figure") || i).remove();
+  }, true);
   box.addEventListener("input", function () { q = box.value.trim(); if (!reading && !settings) render(); });
   el("tbRefresh").addEventListener("click", function () { var b = el("tbRefresh"); b.disabled = true; toast("Refreshing…"); load(true).then(function () { b.disabled = false; }); });
   window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
