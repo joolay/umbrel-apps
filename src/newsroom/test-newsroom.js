@@ -132,7 +132,7 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
     const st = f.state({});
     const za = st.sources.filter(s => (s.group || "za") === "za"), gl = st.sources.filter(s => s.group === "global");
     assert(za.length >= 6, "za sources: " + za.length);
-    assert(["zeteo", "aljazeera", "wion", "nyt"].every(id => gl.some(s => s.id === id)), "global sources present");
+    assert(["zeteo", "aljazeera", "wion", "reuters"].every(id => gl.some(s => s.id === id)), "global sources present");
     assert(gl.every(s => /^https?:\/\//.test(s.url)), "global feeds have urls");
   });
   await test("reader: feed summary fallback (NYT-like, page refuses to be read)", async () => {

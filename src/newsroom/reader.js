@@ -235,7 +235,7 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
       if (!blocks.length) blocks = fromPageHtml(html, base, target);
     }
 
-    // A publisher that refuses being read (like the NYT) still leaves the feed's own summary: show that
+    // A publisher that refuses being read still leaves the feed's own summary: show that
     // rather than nothing, with the full article a tap away at the source.
     if (!blocks.length && feedItem && feedItem.summary) {
       const b = para(clean(feedItem.summary));

@@ -21,9 +21,8 @@ const DEFAULTS = [
   { id: "zeteo", name: "Zeteo", kind: "rss", url: "https://zeteo.substack.com/feed", site: "https://www.zeteo.com", group: "global", fixed: true },
   { id: "aljazeera", name: "Al Jazeera", kind: "rss", url: "https://www.aljazeera.com/xml/rss/all.xml", site: "https://www.aljazeera.com", group: "global", fixed: true },
   { id: "wion", name: "WION", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:wionews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.wionews.com", group: "global", fixed: true },
-  // The New York Times blocks being read server-side (403 to any fetch); its feed still gives the headlines,
-  // photos and a summary, so the app shows those and offers the full article at the source.
-  { id: "nyt", name: "NYT", kind: "rss", url: "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml", site: "https://www.nytimes.com", group: "global", fixed: true }
+  // Reuters has no public feed of its own any more; it comes via a Google News site query.
+  { id: "reuters", name: "Reuters", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:reuters.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.reuters.com", group: "global", fixed: true }
 ];
 
 const sha1 = s => crypto.createHash("sha1").update(String(s)).digest("hex");
@@ -77,9 +76,9 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
           if (r.ok) {
             const txt = await r.text();
             // the row holds ["garturlres","<real url>",...]; the URL may carry escaped slashes
-            const m = /\\?"garturlres\\?",\s*\\?"((?:[^"\\]|\\[^"])*)"/.exec(txt);
-            if (m) { try { url = JSON.parse('"' + m[1] + '"'); } catch { /* malformed row */ } }
-            if (!url) { const n = /"(https?:(?:\\?\/){2}[^"\\]{8,})"/.exec(txt); if (n) { try { url = JSON.parse('"' + n[1] + '"'); } catch {} } }
+            const m = /garturlres[\s\S]{0,6}?((?:https?:)?\\?\/?\\?\/(?:[^"\\]|\\[^"]){10,})/.exec(txt);   // URL may be https:\/\/ (escaped) or https:// (plain)
+            if (m) { try { url = JSON.parse('"' + m[1] + '"'); } catch { /* malformed row */ } if (!/^https?:\/\//.test(url)) url = m[1]; }
+            if (!url && m) { url = /^https?:\/\//.test(m[1]) ? m[1] : ""; }   // already unescaped by the same capture
           }
         }
       } catch (e) { log("google news decode: " + e.message); }
