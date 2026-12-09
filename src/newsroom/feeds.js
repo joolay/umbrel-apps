@@ -17,7 +17,7 @@ const DEFAULTS = [
   { id: "news24", name: "News24", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:news24.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.news24.com", group: "za", fixed: true },
   { id: "timeslive", name: "TimesLIVE", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:timeslive.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.timeslive.co.za", group: "za", fixed: true },
   { id: "ewn", name: "EWN", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:ewn.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.ewn.co.za", group: "za", fixed: true },
-  { id: "sabc", name: "SABC News", kind: "rss", url: "https://www.sabc.co.za/sabc/feed/", site: "https://www.sabc.co.za", group: "za", fixed: true },
+  { id: "sabc", name: "SABC News", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:sabcnews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.sabcnews.com", group: "za", fixed: true },
   { id: "zeteo", name: "Zeteo", kind: "rss", url: "https://zeteo.substack.com/feed", site: "https://www.zeteo.com", group: "global", fixed: true },
   { id: "aljazeera", name: "Al Jazeera", kind: "rss", url: "https://www.aljazeera.com/xml/rss/all.xml", site: "https://www.aljazeera.com", group: "global", fixed: true },
   { id: "wion", name: "WION", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:wionews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.wionews.com", group: "global", fixed: true },
@@ -119,6 +119,7 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
         const pub = text(it, "pubDate") || text(it, "dc:date") || "";
         const author = text(it, "dc:creator") || text(it, "author");
         const sourceName = text(it, "source");
+        if (sourceName && isPage(stripPublisher(title, sourceName))) continue;
         items.push(mkItem({ title, url: link, published: pub, author, summary, image, content, sourceName }));
       }
       return { items };
@@ -149,6 +150,8 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     }
     return t;
   };
+  // Google News site searches also return topic and author pages ("diesel price", "Tamika van As"): not stories.
+  const isPage = t => t.split(/\s+/).length < 4 || t === t.toLowerCase() || /latest .*news|news headlines/i.test(t);
   const mkItem = o => ({
     id: sha1(o.url),
     title: stripPublisher(o.title, o.sourceName),

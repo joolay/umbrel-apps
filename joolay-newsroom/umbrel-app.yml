@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-newsroom
 category: news
 name: Newsroom
-version: "1.0.2"
+version: "1.0.3"
 tagline: The day's news, clean and readable, from many publishers
 description: >-
   Newsroom gathers the news from many publishers and shows each article inside the app as clean text with its photos -
@@ -19,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "A Save button on every headline tile (and a matching icon size on the article's buttons), and Google News sources (EWN, News24, WION, Reuters, Top stories) now show clean headlines: publisher suffixes, doubled summaries and stray &nbsp; characters are gone."
+releaseNotes: "Cleaner reading: articles are now picked out with Mozilla Readability (and News24 and TimesLIVE from their own article data), without adverts, related stories, promos or links in the text. Topic pages no longer show as headlines, SABC News now shows news instead of company press releases, subscriber or blocked stories say so, and saving is more reliable and secure."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-newsroom/icon.svg

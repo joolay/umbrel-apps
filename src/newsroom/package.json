@@ -1,1 +1,1 @@
-{ "name": "newsroom", "version": "1.0.2", "private": true, "main": "server.js", "scripts": { "start": "node server.js", "test": "node test-newsroom.js" }, "engines": { "node": ">=22.13" } }
+{ "name": "newsroom", "version": "1.0.3", "private": true, "dependencies": { "@mozilla/readability": "0.6.0", "linkedom": "0.18.15" }, "main": "server.js", "scripts": { "start": "node server.js", "test": "node test-newsroom.js" }, "engines": { "node": ">=22.13" } }

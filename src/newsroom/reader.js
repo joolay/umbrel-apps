@@ -3,18 +3,29 @@
 // of text and photos - no ads, cookie banners, sign-in walls, auto-playing videos or tracker pixels, because
 // only the article itself is kept and every picture is served through the app's own image proxy.
 // Extraction order, best first:
-//   1. the feed's full content (content:encoded) when the feed carries the whole article (SABC does);
-//   2. JSON-LD articleBody (structured data on the page);
-//   3. the page's escaped Next.js/RSC payload holding the body text with \n\n paragraphs (IOL);
-//   4. the rendered HTML: the main article block's paragraphs and figures (News24 and most publishers).
+//   1. the feed's full content (content:encoded) when the feed carries the whole article (Zeteo does);
+//   2. the article data Arc publishers put on the page (News24, TimesLIVE): exact paragraphs, nothing else;
+//   3. JSON-LD articleBody;
+//   4. Mozilla Readability (Firefox's Reader View) on the page, after adverts and "related" boxes are removed;
+//   5. the escaped Next.js/RSC payload holding the body text (IOL), only when the above found little.
+// Whatever the path, tidy() then drops promo lines, and every link inside the text is turned into plain text.
 const crypto = require("crypto");
 const { execFile } = require("child_process");
+const { Readability } = require("@mozilla/readability");
+const { parseHTML } = require("linkedom");
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const sha1 = s => crypto.createHash("sha1").update(String(s)).digest("hex");
 const MAX_HTML = 4 * 1024 * 1024;
+const VERSION = 2;   // raise it when extraction changes, so cached articles are read again
 
-const NOISE = /newsletter|subscribe|signup|sign-up|related|advert|sidebar|footer|cookie|banner|share|social|comment|promo|paywall|breadcrumbs?-|masthead|__|hidden|skip/;
+// Short lines that are advertising or navigation, never part of a story.
+const DROP = /^(also read|read (also|more|next)\b|related( stories| articles)?\b|recommended stories|(watch|listen)( also| now)?\s*:|share( this( article| story)?)?$|story audio is generated|list \d+ of \d+|advertisement$|subscribe (now|today|here|to)\b|sign up\b|follow us\b|click here\b|save$|spotify$|apple podcasts$|read this for free$|play now$|find a job$)/i;
+const PROMO = /whatsapp channel|join us on whatsapp|just click follow|download (the|our) .{0,25}app\b|subscribe or donate|please (subscribe|donate)|become a (paid )?subscriber|emails sometimes get buried|newsletter without a paywall|jobs portal|browse the latest vacancies/i;
+// Everything from one of these lines on is the publisher's sign-off clutter.
+const STOP = /^(join us on whatsapp|check out more from|still want to get .{0,40}content|ready for your next move|thank you for being a paid subscriber)/i;
+// Page boxes removed before the article is picked out.
+const JUNK = /(^|[-_\s])(ad|ads|adslot|advert\w*|promo\w*|related|recommend\w*|more-on|newsletter|subscri\w*|paywall|share|sharing|social|comments?|whatsapp|cookie\w*|banner|breadcrumbs?|read-?more|jobs?|outbrain|taboola)([-_\s]|$)/i;
 
 module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log = () => {} }) {
   const doFetch = fetchImpl || ((u, o) => fetch(u, o));
@@ -56,16 +67,34 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
     const alt = decodeEnt(/(?:\balt)="([^"]*)"/i.exec(tag) ? /(?:\balt)="([^"]*)"/i.exec(tag)[1] : "");
     return { t: "img", src: proxied(src, ref), raw: src, alt: (alt || cap || "").slice(0, 200), cap };
   }
-  // A paragraph of inline HTML: keep only em/strong/b/i/a/br, drop every other tag and attribute.
+  // A paragraph keeps its words and emphasis only: links become plain text and every attribute is dropped.
+  // A paragraph that is nothing but a link is navigation, so it goes altogether.
   function para(html) {
-    let s = String(html)
-      .replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "")
-      .replace(/<\/?(?!\/?(a|em|strong|b|i|br)\b)[a-z][a-z0-9-]*[^>]*>/gi, " ")   // drop all tags except the inline set
-      .replace(/<a\s[^>]*href="([^"]*)"[^>]*>/gi, (m, h) => /^https?:\/\//i.test(h) ? '<a data-href="' + h.replace(/"/g, "&quot;") + '">' : " ")
+    const raw = String(html).replace(/(<|&lt;)!--[\s\S]*?--(>|&gt;)/g, "").replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "");
+    const linked = (raw.match(/<a\b[\s\S]*?<\/a>/gi) || []).reduce((n, a) => n + stripTags(a).length, 0);
+    const s = raw
+      .replace(/<(\/?)(em|strong|b|i|br)\b[^>]*>/gi, "\u0001$1$2\u0002")
+      .replace(/<\/?a\b[^>]*>/gi, "")
+      .replace(/<\/?[a-z][^>]*>/gi, " ")
+      .replace(/</g, "&lt;")
+      .replace(/\u0001/g, "<").replace(/\u0002/g, ">")
       .replace(/\s+/g, " ").trim();
     const text = stripTags(s);
-    if (!text || text.length < 2) return null;
+    if (text.length < 2 || linked / text.length > 0.8) return null;
     return { t: "p", html: s.slice(0, 6000) };
+  }
+  function tidy(blocks) {
+    const out = [], seen = new Set();
+    for (const b of blocks) {
+      if (b.t === "img") { if (!seen.has(b.raw)) { seen.add(b.raw); out.push(b); } continue; }
+      const t = stripTags(b.html);
+      if (STOP.test(t)) break;
+      if (!t || (t.length < 200 && DROP.test(t)) || (t.length < 320 && PROMO.test(t))) continue;
+      if (t.length < 80) { if (seen.has(t)) continue; seen.add(t); }   // a repeated short line is clutter
+      out.push(b);
+    }
+    while (out.length && out[out.length - 1].t === "h") out.pop();
+    return out.slice(0, 220);
   }
   function fromText(text) {   // plain body text with \n\n paragraphs (JSON-LD, RSC payloads)
     const out = [];
@@ -76,65 +105,75 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
       if (p.length < 80 && !/[.!?…]$/.test(p)) out.push({ t: "h", html: clean(p).slice(0, 200) });
       else { const b = para(clean(p)); if (b) out.push(b); }
     }
-    return out;
+    return tidy(out);
   }
   function fromFeedHtml(html, base, ref) {   // content:encoded / Atom content: full article HTML
-    return walkHtml(String(html).replace(/<!--[\s\S]*?-->/g, ""), base, ref);
+    return fromPageHtml("<html><body><article>" + String(html) + "</article></body></html>", base, ref);
   }
 
-  // The element walker: paragraphs, headings, figures and quotes in document order.
+  // The element walker: paragraphs, headings, list items, figures and quotes in document order.
   function walkHtml(body, base, ref) {
     const out = [];
-    // self-closing <img> first, then paired elements (so an opening tag is never eaten on its own)
-    const re = /<img[^>]*\/?>|<(p|h2|h3|figure|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi;
+    const re = /<img[^>]*\/?>|<(p|h2|h3|figure|blockquote|li)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi;
     let m;
-    while ((m = re.exec(body)) && out.length < 220) {
-      if (m[1]) {   // paired element
-        const tag = m[1].toLowerCase(), inner = m[2];
-        if (tag === "p") {
-          const t = clean(inner);
-          if (NOISE.test(t) && t.length < 120) continue;
-          const b = para(inner);
-          if (b) out.push(b);
-        } else if (tag === "h2" || tag === "h3") {
-          const t = clean(inner);
-          if (t && t.length < 120 && !NOISE.test(t)) out.push({ t: "h", html: t.slice(0, 200) });
-        } else if (tag === "blockquote") {
-          const b = para(inner); if (b) out.push({ t: "q", html: b.html.slice(0, 2000) });
-        } else {
-          const b = imgBlock(m[0], base, ref); if (b) out.push(b);
-        }
-      } else {
-        const b = imgBlock(m[0], base, ref); if (b) out.push(b);
-      }
+    while ((m = re.exec(body)) && out.length < 400) {
+      const tag = m[1] && m[1].toLowerCase(), inner = m[2];
+      if (!tag || tag === "figure") { const b = imgBlock(m[0], base, ref); if (b && !tiny(m[0])) out.push(b); }
+      else if (tag === "h2" || tag === "h3") { const t = clean(inner); if (t && t.length < 160) out.push({ t: "h", html: t }); }
+      else if (tag === "blockquote") { const t = clean(inner); if (t) out.push({ t: "q", html: t.slice(0, 2000) }); }
+      else { const b = para(inner); if (b) out.push(b); }
     }
     return out;
   }
+  const tiny = tag => { const w = /\bwidth="(\d+)"/i.exec(tag); return !!w && +w[1] < 200; };   // avatars and badges
 
-  // The rendered-HTML extractor: walk the likely article containers plus the whole page, and keep the
-  // one whose paragraphs give the most real text (some pages carry an empty <article>, like News24).
+  // Readability on the page, with adverts, menus and "related stories" boxes taken out first.
   function fromPageHtml(html, base, ref) {
-    let h = String(html)
-      .replace(/<!--[\s\S]*?-->/g, "")
-      .replace(/<(script|style|noscript|svg|iframe|form|nav|header|footer|aside|button|select|template)[\s\S]*?<\/\1>/gi, "");
-    const cands = [];
-    let m;
-    const articleRe = /<article[^>]*>/gi;
-    while ((m = articleRe.exec(h)) && cands.length < 12) cands.push(h.slice(m.index, m.index + 400000).split("</article>")[0]);
-    for (const marker of ["article-body", "article__body", "article_body", "story-body", "storyBody", "post-content", "entry-content", "articleBody", "article-content", "c-entry-content", "article__content"]) {
-      const i = h.indexOf(marker);
-      if (i > -1) cands.push(h.slice(Math.max(0, i - 200), i + 400000));
-    }
-    let best = null, bestLen = 0;
-    for (const c of cands) {
-      const blocks = walkHtml(c, base, ref);
-      const len = blocks.filter(b => b.t === "p").reduce((n, b) => n + stripTags(b.html).length, 0);
-      if (len > bestLen) { bestLen = len; best = blocks; }
-    }
-    // nothing usable in the containers: walk the whole page (the noise filter drops menus and banners)
-    if (bestLen < 600) { const blocks = walkHtml(h, base, ref); const len = blocks.filter(b => b.t === "p").reduce((n, b) => n + stripTags(b.html).length, 0); if (len > bestLen) best = blocks; }
-    return best || [];
+    try {
+      const { document } = parseHTML(String(html));
+      for (const el of [...document.querySelectorAll("script,style,noscript,svg,iframe,form,nav,aside,footer,button,select,template")]) el.remove();
+      for (const el of [...document.querySelectorAll("[class],[id]")]) {
+        if (/^(HTML|BODY|ARTICLE|MAIN)$/.test(el.tagName)) continue;
+        if (JUNK.test((el.getAttribute("class") || "") + " " + (el.getAttribute("id") || "")) && el.textContent.length < 1500) el.remove();
+      }
+      const fallback = (document.querySelector("article") || document.body || {}).innerHTML || "";
+      let content = "";
+      try { const a = new Readability(document, { charThreshold: 200 }).parse(); content = (a && a.content) || ""; } catch (e) { log("readability: " + e.message); }
+      return tidy(walkHtml(content || fallback, base, ref));
+    } catch (e) { log("extract: " + e.message); return []; }
   }
+
+  // Arc publishers (News24, TimesLIVE) put the whole article on the page as data.
+  function fusionData(html) {
+    const i = html.indexOf("Fusion.globalContent=");
+    if (i < 0) return null;
+    const start = html.indexOf("{", i);
+    let depth = 0, quoted = false;
+    for (let j = start; j >= 0 && j < html.length; j++) {
+      const c = html[j];
+      if (quoted) { if (c === "\\") j++; else if (c === '"') quoted = false; continue; }
+      if (c === '"') quoted = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && !--depth) { try { return JSON.parse(html.slice(start, j + 1)); } catch { return null; } }
+    }
+    return null;
+  }
+  function fromFusion(g, base, ref) {
+    const out = [];
+    const walk = els => {
+      for (const e of els || []) {
+        if (!e) continue;
+        if (e.type === "text") { const b = para(e.content || ""); if (b) out.push(b); }
+        else if (e.type === "header") { const t = clean(e.content || ""); if (t) out.push({ t: "h", html: t.slice(0, 200) }); }
+        else if (e.type === "quote") { const t = (e.content_elements || []).map(x => clean(x.content || "")).join(" ").trim(); if (t) out.push({ t: "q", html: t.slice(0, 2000) }); }
+        else if (e.type === "list") for (const it of e.items || []) { const b = it && it.type === "text" && para(it.content || ""); if (b) out.push(b); }
+        else if (e.type === "image" && /^https?:/.test(e.url || "")) out.push({ t: "img", src: proxied(e.url, ref), raw: e.url, alt: clean(e.alt_text || e.caption || "").slice(0, 200), cap: clean(e.caption || "").slice(0, 300) });
+      }
+    };
+    walk(g.content_elements);
+    return tidy(out);
+  }
+  const textOf = blocks => blocks.filter(b => b.t === "p").reduce((n, b) => n + stripTags(b.html).length, 0);
 
   // ---- metadata ----
   function meta(html, prop) {
@@ -187,7 +226,7 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
 
     const base = target;
     let title = (feedItem && feedItem.title) || "", byline = (feedItem && feedItem.author) || "", published = (feedItem && feedItem.published) || 0, hero = (feedItem && feedItem.image) || "";
-    let blocks = [];
+    let blocks = [], note = "", intro = "";
 
     // 1. the feed's own full content
     const feedHtml = (feedItem && feedItem.content) || "";
@@ -203,7 +242,7 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
       const ld = ldJson(html);
       const art = ld.find(e => e && /NewsArticle|Article|ReportageNewsArticle|BlogPosting/i.test(String(e["@type"])));
       if (art) {
-        if (art.headline) title = String(art.headline);
+        if (art.headline) title = decodeEnt(String(art.headline));
         if (art.datePublished) { const t = new Date(art.datePublished).getTime(); if (t) published = t; }
         const authors = [].concat(art.author || []).map(a => (a && a.name) || String(a || "")).filter(Boolean);
         if (authors.length) byline = authors.join(", ").slice(0, 120);
@@ -213,38 +252,55 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
       if (!published) { const t = new Date(meta(html, "article:published_time")).getTime(); if (t) published = t; }
       if (!hero) hero = meta(html, "og:image");
 
-      // 2. JSON-LD articleBody
-      if (!blocks.length && art && typeof art.articleBody === "string" && art.articleBody.length > 400) {
-        blocks = fromText(art.articleBody);
+      // 2. Arc article data
+      const g = fusionData(html);
+      if (g) {
+        if (g.headlines && g.headlines.basic) title = String(g.headlines.basic);
+        const by = ((g.credits && g.credits.by) || []).map(x => x && x.name).filter(Boolean);
+        if (by.length) byline = by.join(", ").slice(0, 120);
+        const pic = g.promo_items && g.promo_items.basic && g.promo_items.basic.url;
+        if (!hero && pic) hero = pic;
+        if (!blocks.length) blocks = fromFusion(g, base, target);
+        // A subscriber story arrives without a body: show its intro and say so; the paywall is left alone.
+        if (!blocks.length && g.content_restrictions && g.content_restrictions.content_code === "premium") {
+          note = "subscriber";
+          intro = (g.description && g.description.basic) || "";
+        }
       }
-      // 3. the escaped body text inside a Next.js/RSC payload: a long JSON string with \n\n between paragraphs
-      if (!blocks.length) {
+      // 3. JSON-LD articleBody
+      if (!blocks.length && !note && art && typeof art.articleBody === "string" && art.articleBody.length > 400) blocks = fromText(decodeEnt(art.articleBody));
+      // 4. Readability
+      if (!blocks.length && !note) blocks = fromPageHtml(html, base, target);
+      // 5. the escaped body text inside a Next.js/RSC payload (never style sheets, which look much the same)
+      const raw = blocks.some(b => b.t === "p" && b.html.includes("\\n\\n"));   // the payload itself leaked through
+      if (!note && (raw || textOf(blocks) < 600)) {
         const re = /"((?:[^"\\]|\\.){900,})"/g;
         let m, hit = "";
         while ((m = re.exec(html)) && !hit) {
           const s = m[1];
-          if ((s.match(/\\n\\n/g) || []).length >= 2 && /[a-z]{3}/i.test(s)) hit = s;
+          if ((s.match(/\\n\\n/g) || []).length >= 2 && /[a-z]{3}/i.test(s) && !/[{}]|!important|font-family/.test(s)) hit = s;
         }
         if (hit) {
           let t = "";
           try { t = JSON.parse('"' + hit + '"'); } catch { /* best effort */ }
-          if (t) blocks = fromText(t);
+          const alt = t ? fromText(t) : [];
+          if (alt.length && (raw || textOf(alt) > textOf(blocks))) blocks = alt;
         }
       }
-      // 4. rendered HTML
-      if (!blocks.length) blocks = fromPageHtml(html, base, target);
     }
 
-    // A publisher that refuses being read still leaves the feed's own summary: show that
-    // rather than nothing, with the full article a tap away at the source.
-    if (!blocks.length && feedItem && feedItem.summary) {
-      const b = para(clean(feedItem.summary));
+    // Nothing readable: show what is known and say why, with the full story a tap away at the source.
+    if (!blocks.length) {
+      if (!note) note = status === 401 || status === 403 ? "blocked" : "unreadable";
+      const b = para(clean(intro || (feedItem && feedItem.summary) || ""));
       if (b) blocks.push(b);
     }
+    const first = blocks.find(b => b.t === "img");
+    if (hero && first && first.raw === hero) blocks.splice(blocks.indexOf(first), 1);   // not the same photo twice
 
     // A hero from the feed's media, in case the page hid its picture behind scripts.
-    const textLen = blocks.filter(b => b.t === "p").reduce((n, b) => n + stripTags(b.html).length, 0);
-    if (!hero && blocks.length) { const first = blocks.find(b => b.t === "img"); if (first) hero = first.raw; }
+    const textLen = textOf(blocks);
+    if (!hero) { const pic = blocks.find(b => b.t === "img"); if (pic) { hero = pic.raw; blocks.splice(blocks.indexOf(pic), 1); } }
 
     return {
       id: sha1(orig),
@@ -253,7 +309,7 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
       byline: byline.slice(0, 120), published: published || 0,
       source: (feedItem && feedItem.sourceName) || hostName(target),
       hero: hero ? proxied(hero, target) : "",
-      blocks, textLen
+      blocks, textLen, note, v: VERSION
     };
   }
 

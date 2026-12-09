@@ -6,6 +6,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { pb, gateOf, currentUser, accountRoutes, readBody, send } = require("./auth");
+const { publicUrl, fetchPublic } = require("./safe");
 
 const PORT = +process.env.PORT || 3941;
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
@@ -39,8 +40,16 @@ const sha1 = s => require("crypto").createHash("sha1").update(String(s)).digest(
 // ---- the person's Newsroom preferences, saved on the JoolzApp account (pref.newsroom) ----
 const PREF = "newsroom";
 const emptyPrefs = () => ({ sources: [], custom: [] });
+// What this server last wrote for each person: the signed-in user record is cached for a while, so it can lag behind.
+const latest = new Map(), writing = new Map();
+function writePrefs(userId, next) {
+  latest.set(userId, next);
+  const p = (writing.get(userId) || Promise.resolve()).catch(() => {}).then(() => pb.setAppPref(userId, JSON.stringify(next)));
+  writing.set(userId, p);
+  return p.catch(e => { latest.delete(userId); throw e; });
+}
 function prefsOf(user) {
-  const p = user.portal && user.portal.prefs && user.portal.prefs[PREF];
+  const p = latest.get(user.id) || (user.portal && user.portal.prefs && user.portal.prefs[PREF]);
   return (p && typeof p === "object") ? { ...emptyPrefs(), ...p } : emptyPrefs();
 }
 function savedList(user) { const p = prefsOf(user); return Array.isArray(p.saved) ? p.saved : []; }
@@ -55,7 +64,7 @@ async function readArticle(url, feedItem) {
   const mem = reads.get(key);
   if (mem && Date.now() - mem.at < READ_TTL && mem.art.textLen) return mem.art;
   const disk = diskArt(sha1(key));
-  if (disk && disk.textLen && Date.now() - disk.at < 12 * 3600e3) { reads.set(key, { at: Date.now(), art: disk }); return disk; }
+  if (disk && disk.v === 2 && disk.textLen && Date.now() - disk.at < 12 * 3600e3) { reads.set(key, { at: Date.now(), art: disk }); return disk; }
   const art = await reader.read(key, feedItem || null);
   if (art.textLen > 400) {
     reads.set(key, { at: Date.now(), art });
@@ -76,7 +85,7 @@ async function serveImage(res, url, ref) {
     return res.end(hit.buf);
   }
   try {
-    const r = await fetch(url, { headers: { "user-agent": UA, accept: "image/*,*/*;q=0.8", ...(ref ? { referer: ref } : {}) }, signal: AbortSignal.timeout(15000) });
+    const r = await fetchPublic(url, { headers: { "user-agent": UA, accept: "image/*,*/*;q=0.8", ...(ref ? { referer: ref } : {}) }, signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const type = String(r.headers.get("content-type") || "").startsWith("image/") ? r.headers.get("content-type") : "image/jpeg";
     const buf = Buffer.from(await r.arrayBuffer());
@@ -85,7 +94,8 @@ async function serveImage(res, url, ref) {
     imgCache.set(url, { at: Date.now(), type, buf }); imgBytes += buf.length;
     res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=86400", "content-length": buf.length });
     res.end(buf);
-  } catch {
+  } catch (e) {
+    if (e.blocked) { res.writeHead(400); return res.end("Bad image"); }
     res.writeHead(302, { location: url, "cache-control": "public, max-age=600" });   // fall back to the publisher's own copy
     res.end();
   }
@@ -96,7 +106,6 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x"), p = url.pathname;
     if (p === "/api/version") return send(res, 200, version.info());
     pb.reload();
-    if (p === "/api/img") return serveImage(res, url.searchParams.get("u") || "", url.searchParams.get("r") || "");
     if (OPEN.has(p)) return file(res, p);
     if (await accountRoutes(req, res, p)) return;
     if (p === "/api/app-config") return send(res, 200, { accounts: pb.enabled, ...(pb.enabled ? { signups: false, portalUrl: await pb.portalUrl().catch(() => "") } : {}) });
@@ -120,6 +129,7 @@ http.createServer(async (req, res) => {
     if (req.method !== "GET" && !/application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { message: "JSON only." });
     if (isPage) { feeds.state(prefsOf(user)); return file(res, "/index.html"); }   // warm the cache while the page loads
 
+    if (p === "/api/img") return serveImage(res, url.searchParams.get("u") || "", url.searchParams.get("r") || "");
     const prefs = prefsOf(user);
     if (p === "/api/state") {
       const st = feeds.state(prefs, url.searchParams.get("refresh") === "1");
@@ -132,39 +142,40 @@ http.createServer(async (req, res) => {
     }
     if (p === "/api/article") {
       const u = String(url.searchParams.get("url") || "");
-      if (!/^https?:\/\//.test(u)) return send(res, 400, { message: "Which article?" });
+      if (!(await publicUrl(u))) return send(res, 400, { message: "Which article?" });
       let feedItem = null;
       for (const it of feeds.state(prefs).items) if (it.url === u) { feedItem = it; break; }
       const art = await readArticle(u, feedItem);
-      if (!art.textLen) return send(res, 404, { code: "unreadable", message: "That page could not be read. Open it at the source instead." });
       return send(res, 200, art);
     }
     if (req.method === "POST") {
       const b = await body(req);
       if (p === "/api/prefs") {
         const next = { sources: Array.isArray(b.sources) ? b.sources.filter(s => typeof s === "string").slice(0, 60) : prefs.sources, custom: Array.isArray(b.custom) ? b.custom.filter(c => c && typeof c.name === "string" && /^https?:\/\//.test(c.url || "")).slice(0, 20).map(c => ({ name: c.name.slice(0, 40), url: c.url.slice(0, 500) })) : prefs.custom, saved: prefs.saved, theme: b.theme !== undefined ? String(b.theme).slice(0, 10) : prefs.theme };
-        await pb.setAppPref(user.id, JSON.stringify(next));
+        await writePrefs(user.id, next);
         feeds.state(next);   // any new custom feed is fetched at once
         return send(res, 200, { ok: true, prefs: next });
       }
       if (p === "/api/save") {
         const u = String(b.url || "");
-        if (!/^https?:\/\//.test(u)) return send(res, 400, { message: "Which article?" });
+        if (!(await publicUrl(u))) return send(res, 400, { message: "Which article?" });
         let feedItem = null;
         for (const it of feeds.state(prefs).items) if (it.url === u) { feedItem = it; break; }
         const art = await readArticle(u, feedItem);
-        if (!art.textLen) return send(res, 404, { code: "unreadable", message: "That page could not be read." });
+        // always keep a copy, however short, so it opens from Saved
+        try { fs.writeFileSync(path.join(ARTICLES_DIR, art.id + ".json"), JSON.stringify({ ...art, at: Date.now() })); }
+        catch { return send(res, 500, { message: "Could not keep a copy of that article." }); }
         const saved = savedList(user).filter(s => s.url !== u);
         saved.unshift({ id: art.id, url: u, title: art.title, source: art.source, hero: art.hero, published: art.published, savedAt: Date.now(), words: art.textLen });
-        const next = { ...prefs, saved: saved.slice(0, 500) };
-        await pb.setAppPref(user.id, JSON.stringify(next));
+        const next = { ...prefsOf(user), saved: saved.slice(0, 500) };   // read again: another save may have landed meanwhile
+        await writePrefs(user.id, next);
         return send(res, 200, { ok: true, saved: next.saved });
       }
       if (p === "/api/unsave") {
         const u = String(b.url || "");
         const saved = savedList(user).filter(s => s.url !== u);
         const next = { ...prefs, saved };
-        await pb.setAppPref(user.id, JSON.stringify(next));
+        await writePrefs(user.id, next);
         return send(res, 200, { ok: true, saved });
       }
     }

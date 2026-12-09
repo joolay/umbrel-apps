@@ -35,6 +35,7 @@
 .nr-art figure img{width:100%;border-radius:14px}
 .nr-art figcaption{color:var(--muted);font-size:.8em;margin-top:6px}
 .nr-art a{color:var(--accent);text-decoration:underline;cursor:pointer}
+.nr-note{border:1px solid var(--accent);border-radius:14px;padding:12px 14px;color:var(--muted)}
 .nr-src-link{color:var(--muted);font-size:.8em}
 
 /* icon buttons: glass.css sizes bare svgs only by max-width, so give them a real size */

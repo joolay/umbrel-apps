@@ -78,6 +78,11 @@
     // paragraphs keep only inline markup; links open inside Newsroom
     return "<p>" + b.html.replace(/<a data-href="([^"]*)">([\s\S]*?)<\/a>/g, function (m, h, t) { return '<a data-goto="' + esc(h) + '">' + t + "</a>"; }) + "</p>";
   }
+  var NOTES = {
+    subscriber: "This story is for %s subscribers, so only the intro is shown. Use Open at source to read it.",
+    blocked: "%s does not let apps read its articles. Use Open at source to read it.",
+    unreadable: "This page could not be turned into a clean article. Use Open at source to read it."
+  };
   function articleView() {
     var a = art, saved_ = saved.some(function (s) { return s.url === reading.url; });
     return '<div class="nr-art">' +
@@ -87,7 +92,8 @@
       (a.hero ? '<img class="nr-hero" alt="" src="' + esc(a.hero) + '">' : "") +
       '<h1 class="nr-h1">' + esc(a.title) + "</h1>" +
       '<div class="nr-by">' + (a.byline ? "<span>By " + esc(a.byline) + "</span><span>·</span>" : "") + "<span>" + esc(when(a.published)) + "</span><span>·</span><span>" + esc(a.source) + "</span></div>" +
-      (a.blocks.length ? a.blocks.map(blockHtml).join("") : '<p class="muted">This article could not be read.</p>') +
+      a.blocks.map(blockHtml).join("") +
+      (a.note ? '<p class="nr-note">' + esc(NOTES[a.note] ? NOTES[a.note].replace("%s", a.source) : NOTES.unreadable) + "</p>" : "") +
       "</div>";
   }
 

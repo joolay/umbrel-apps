@@ -119,7 +119,7 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
     const art = await r.read("https://www.sabc.co.za/one", SABCFEEDITEM);
     const ps = art.blocks.filter(b => b.t === "p");
     assert(ps.length >= 2, "feed paragraphs");
-    assert(art.blocks.some(b => b.t === "img" && b.src.includes("/api/img?u=")), "feed image proxied");
+    assert(art.hero.includes("/api/img?u="), "feed image proxied, shown at the top");
     assert(art.textLen > 400);
   });
   await test("reader: imgSrc picks data-src and skips sprites", () => {
@@ -149,6 +149,39 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
     assert(art.hero.includes("/api/img?u="), "feed photo still shown");
   });
 
+  await test("reader: adverts, related boxes and links are stripped from a page", async () => {
+    const p = t => "<p>" + t + "</p>";
+    const html = '<html><body><div class="article-body">' + [1, 2, 3].map(n => p("Real sentence " + n + " about the story, with <a href='https://x.test/y'>a linked phrase</a> inside it, long enough to count. ".repeat(2))).join("") +
+      p('Read more: <a href="https://x.test/o">Another story</a>') + p('<a href="https://x.test/p">A link on its own line</a>') + "</div>" +
+      '<div class="promo">' + p("ADVERT best insurance deals from our partner") + '<img src="https://ads.test/b.jpg"></div><div class="related">' + p("RELATED teaser for a different story.") + "</div></body></html>";
+    const art = await makeFakeReader(html, "https://x.test/a").read("https://x.test/a");
+    const all = JSON.stringify(art.blocks);
+    assert(!/ADVERT|RELATED|Read more|on its own line|ads\.test|data-href|<a /.test(all), "clutter left: " + all.slice(0, 200));
+    assert(all.includes("a linked phrase"), "words of a link are kept");
+    eq(art.note, "");
+  });
+  await test("reader: subscriber story shows the intro and says so", async () => {
+    const html = "<script>Fusion.globalContent=" + JSON.stringify({ headlines: { basic: "H" }, content_elements: [], content_restrictions: { content_code: "premium" }, description: { basic: "The intro only." } }) + ";</script>";
+    const art = await makeFakeReader(html, "https://www.news24.com/x").read("https://www.news24.com/x");
+    eq(art.note, "subscriber");
+    eq(art.blocks.length, 1);
+  });
+  await test("reader: a refused page with no summary still opens, with a note", async () => {
+    const r = require("./reader")({ fetchImpl: async () => ({ status: 401, ok: false, text: async () => "" }) });
+    const art = await r.read("https://www.reuters.com/x", { title: "Headline only", summary: "" });
+    eq(art.note, "blocked"); eq(art.title, "Headline only");
+  });
+  await test("feeds: Google News topic and author pages are not headlines", () => {
+    const item = t => "<item><title>" + t + " - EWN</title><link>https://news.google.com/rss/articles/" + t.length + "</link><source url='x'>EWN</source></item>";
+    const got = feeds.parseFeed("<rss>" + ["life imprisonment", "Tamika van As", "charlie and the chocolate factory", "Man dies in Tembisa settlement fire"].map(item).join("") + "</rss>").items;
+    eq(got.length, 1);
+  });
+  await test("safe: home network addresses are refused", async () => {
+    const { publicUrl } = require("./safe");
+    for (const u of ["http://127.0.0.1/x", "http://192.168.1.5/", "http://100.118.10.62:3941/", "http://umbrel.local/", "http://[::1]/", "file:///etc/passwd", "http://localhost:3000/"]) eq(await publicUrl(u), false, u);
+    eq(await publicUrl("https://x.example.com/a", async () => [{ address: "93.184.216.34" }]), true);
+    eq(await publicUrl("https://x.example.com/a", async () => [{ address: "10.0.0.2" }]), false);
+  });
   console.log((fail ? "\n" + fail + " failed, " : "\nAll ") + pass + " passed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
