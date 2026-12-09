@@ -10,13 +10,20 @@ const crypto = require("crypto");
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 // The built-in sources. "gnews" sources are Google News feeds (top stories or site: queries); their items
 // need link decoding, and every item names its real publisher in <source>.
+// "group" splits the front page: "za" sources make up the Front tab, "global" ones the Global tab.
 const DEFAULTS = [
-  { id: "top", name: "Top stories", kind: "gnews", url: "https://news.google.com/rss?hl=en-ZA&gl=ZA&ceid=ZA:en", fixed: true },
-  { id: "iol", name: "IOL", kind: "rss", url: "https://www.iol.co.za/rss/", site: "https://www.iol.co.za", fixed: true },
-  { id: "news24", name: "News24", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:news24.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.news24.com", fixed: true },
-  { id: "timeslive", name: "TimesLIVE", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:timeslive.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.timeslive.co.za", fixed: true },
-  { id: "ewn", name: "EWN", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:ewn.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.ewn.co.za", fixed: true },
-  { id: "sabc", name: "SABC News", kind: "rss", url: "https://www.sabc.co.za/sabc/feed/", site: "https://www.sabc.co.za", fixed: true }
+  { id: "top", name: "Top stories", kind: "gnews", url: "https://news.google.com/rss?hl=en-ZA&gl=ZA&ceid=ZA:en", group: "za", fixed: true },
+  { id: "iol", name: "IOL", kind: "rss", url: "https://www.iol.co.za/rss/", site: "https://www.iol.co.za", group: "za", fixed: true },
+  { id: "news24", name: "News24", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:news24.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.news24.com", group: "za", fixed: true },
+  { id: "timeslive", name: "TimesLIVE", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:timeslive.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.timeslive.co.za", group: "za", fixed: true },
+  { id: "ewn", name: "EWN", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:ewn.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.ewn.co.za", group: "za", fixed: true },
+  { id: "sabc", name: "SABC News", kind: "rss", url: "https://www.sabc.co.za/sabc/feed/", site: "https://www.sabc.co.za", group: "za", fixed: true },
+  { id: "zeteo", name: "Zeteo", kind: "rss", url: "https://zeteo.substack.com/feed", site: "https://www.zeteo.com", group: "global", fixed: true },
+  { id: "aljazeera", name: "Al Jazeera", kind: "rss", url: "https://www.aljazeera.com/xml/rss/all.xml", site: "https://www.aljazeera.com", group: "global", fixed: true },
+  { id: "wion", name: "WION", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:wionews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.wionews.com", group: "global", fixed: true },
+  // The New York Times blocks being read server-side (403 to any fetch); its feed still gives the headlines,
+  // photos and a summary, so the app shows those and offers the full article at the source.
+  { id: "nyt", name: "NYT", kind: "rss", url: "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml", site: "https://www.nytimes.com", group: "global", fixed: true }
 ];
 
 const sha1 = s => crypto.createHash("sha1").update(String(s)).digest("hex");
@@ -148,7 +155,7 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
   const sourcesOf = prefs => {
     const out = DEFAULTS.slice();
     for (const c of (prefs && Array.isArray(prefs.custom) ? prefs.custom : [])) {
-      if (c && /^https?:\/\//.test(c.url || "") && c.name) out.push({ id: "c-" + sha1(c.url).slice(0, 10), name: String(c.name).slice(0, 40), kind: "rss", url: c.url, site: c.url.replace(/^(https?:\/\/[^/]+).*/, "$1"), custom: true });
+      if (c && /^https?:\/\//.test(c.url || "") && c.name) out.push({ id: "c-" + sha1(c.url).slice(0, 10), name: String(c.name).slice(0, 40), kind: "rss", url: c.url, site: c.url.replace(/^(https?:\/\/[^/]+).*/, "$1"), group: "za", custom: true });
     }
     return out;
   };
@@ -189,7 +196,7 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     for (const s of sources) {
       if (!enabled.has(s.id)) continue;
       const c = cached(s, force);
-      const items = ((c && c.items) || []).map(it => ({ ...it, source: s.id, sourceName: it.sourceName || s.name, kind: s.kind, site: s.site || "" }));
+      const items = ((c && c.items) || []).map(it => ({ ...it, source: s.id, sourceName: it.sourceName || s.name, kind: s.kind, site: s.site || "", group: s.group || "za" }));
       bySource[s.id] = items;
       for (const it of items) merged.push(it);
     }

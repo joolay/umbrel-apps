@@ -127,6 +127,21 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
     const r = require("./reader")({});
     assert(f.state({}) && r, "no crash");
   });
+  await test("built-in sources split into Front and Global groups", () => {
+    const f = require("./feeds")({ dataDir: tmp + "-c" });
+    const st = f.state({});
+    const za = st.sources.filter(s => (s.group || "za") === "za"), gl = st.sources.filter(s => s.group === "global");
+    assert(za.length >= 6, "za sources: " + za.length);
+    assert(["zeteo", "aljazeera", "wion", "nyt"].every(id => gl.some(s => s.id === id)), "global sources present");
+    assert(gl.every(s => /^https?:\/\//.test(s.url)), "global feeds have urls");
+  });
+  await test("reader: feed summary fallback (NYT-like, page refuses to be read)", async () => {
+    const r = makeFakeReader("", "https://www.nytimes.com/x");   // empty page: the fetch failed
+    const art = await r.read("https://www.nytimes.com/x", { title: "NYT headline", summary: "A short summary of the story for the card.", image: "https://static01.nyt.com/img.jpg" });
+    assert(art.blocks.length === 1 && art.blocks[0].t === "p", "summary becomes the body");
+    assert(art.textLen > 0, "some text");
+    assert(art.hero.includes("/api/img?u="), "feed photo still shown");
+  });
 
   console.log((fail ? "\n" + fail + " failed, " : "\nAll ") + pass + " passed");
   process.exit(fail ? 1 : 0);

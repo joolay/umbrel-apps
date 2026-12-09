@@ -5,9 +5,10 @@ name: Newsroom
 version: "1.0.0"
 tagline: The day's news, clean and readable, from many publishers
 description: >-
-  Newsroom gathers the news from many publishers (IOL, News24, TimesLIVE, EWN, SABC News, Google News, and any RSS feed
-  you add) and shows each article inside the app as clean text with its photos - no ads, cookie banners, sign-in walls
-  or having to open the publisher's page. Save articles to read later; your reading list follows your JoolzApp account.
+  Newsroom gathers the news from many publishers and shows each article inside the app as clean text with its photos -
+  no ads, cookie banners, sign-in walls or having to open the publisher's page. The Front tab covers South Africa
+  (IOL, News24, TimesLIVE, EWN, SABC News, Google News) and the Global tab the world (Zeteo, Al Jazeera, WION, NYT).
+  Choose your sources in Settings, add any RSS feed, and save articles to read later; your reading list follows your JoolzApp account.
 developer: joolay
 website: https://github.com/joolay/umbrel-apps/tree/main/src/newsroom
 dependencies: []
@@ -18,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "First release: front page from many South African publishers and Google News, in-app readable articles with photos, source picker, saved articles, custom RSS feeds."
+releaseNotes: "First release: Front tab with South African publishers and Google News, Global tab with Zeteo, Al Jazeera, WION and NYT, in-app readable articles with photos, source picker, saved articles, custom RSS feeds."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-newsroom/icon.svg

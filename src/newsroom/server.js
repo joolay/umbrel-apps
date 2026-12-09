@@ -16,7 +16,7 @@ try { fs.mkdirSync(ARTICLES_DIR, { recursive: true }); } catch { /* read-only da
 
 const PREVIEW = process.env.NEWSROOM_PREVIEW === "1";   // never set in the image: for local screenshots only
 let previewSt = null;
-const previewState = () => { if (!previewSt) { const st = feeds.state({}); previewSt = { sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, custom: !!s.custom, count: (st.bySource[s.id] || []).length })), items: st.items.map(it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind })), prefs: { sources: [], custom: [] }, saved: [], user: { name: "Preview", prefs: {} } }; } return previewSt; };
+const previewState = () => { if (!previewSt) { const st = feeds.state({}); previewSt = { sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, group: s.group || "za", custom: !!s.custom, count: (st.bySource[s.id] || []).length })), items: st.items.map(it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind, group: it.group || "za" })), prefs: { sources: [], custom: [] }, saved: [], user: { name: "Preview", prefs: {} } }; } return previewSt; };
 const feeds = require("./feeds")({ dataDir: DATA_DIR, log: m => console.log(m) });
 const reader = require("./reader")({ resolveUrl: feeds.resolveUrl, log: m => console.log(m) });
 const version = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-newsroom" });
@@ -124,8 +124,8 @@ http.createServer(async (req, res) => {
     if (p === "/api/state") {
       const st = feeds.state(prefs, url.searchParams.get("refresh") === "1");
       return send(res, 200, {
-        sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, custom: !!s.custom, count: (st.bySource[s.id] || []).length })),
-        items: st.items.map(it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind })),
+        sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, group: s.group || "za", custom: !!s.custom, count: (st.bySource[s.id] || []).length })),
+        items: st.items.map(it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind, group: it.group || "za" })),
         prefs, saved: savedList(user),
         user: { name: user.name || user.email || "", prefs: user.portal && user.portal.prefs || {} }
       });

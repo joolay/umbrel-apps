@@ -37,6 +37,9 @@
   }
 
   // ---- the front page ----
+  // The tabs: Front = South African sources, Global = the world's, Saved = bookmarks.
+  var GROUP = { front: "za", global: "global" };
+  var inTab = function (it) { var g = GROUP[tab]; return g ? (it.group || "za") === g : true; };
   var IC = {
     save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.5-6 4.5z"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -57,7 +60,7 @@
       (isSaved ? '<span class="nr-read" aria-label="Saved">saved</span>' : "") + "</div></div></article>";
   }
   function feed() {
-    var list = items;
+    var list = items.filter(inTab);
     if (src) list = list.filter(function (i) { return i.source === src; });
     if (q) {
       var words = q.toLowerCase().split(/\s+/);
@@ -103,9 +106,15 @@
   // ---- settings ----
   function settingsView() {
     var p = S.prefs || {}, chosen = new Set(p.sources && p.sources.length ? p.sources : S.sources.map(function (s) { return s.id; }));
-    return '<section class="card"><h2>Sources</h2><p class="muted">Choose the publishers on your front page.</p>' +
-      S.sources.map(function (s) {
+    var groups = [{ g: "za", title: "South Africa (Front tab)" }, { g: "global", title: "Global tab" }, { g: "custom", title: "Your feeds (Front tab)" }];
+    var byGroup = { za: [], global: [], custom: [] };
+    S.sources.forEach(function (s) { (byGroup[s.custom ? "custom" : (s.group || "za")] || (byGroup[s.custom ? "custom" : (s.group || "za")] = [])).push(s); });
+    return '<section class="card"><h2>Sources</h2><p class="muted">Choose the publishers on your Front and Global tabs.</p>' +
+      groups.filter(function (G) { return (byGroup[G.g] || []).length; }).map(function (G) {
+        return '<h3 style="margin:12px 0 2px">' + esc(G.title) + "</h3>" +
+          (byGroup[G.g] || []).map(function (s) {
         return '<label class="row" style="display:flex;gap:10px;align-items:center;padding:8px 0"><input type="checkbox" data-src-toggle="' + esc(s.id) + '"' + (chosen.has(s.id) ? " checked" : "") + (s.fixed && s.id === "top" ? "" : "") + '><span>' + esc(s.name) + (s.custom ? " <small class=\"muted\">(yours)</small>" : "") + "</span></label>";
+          }).join("");
       }).join("") +
       '<div class="nr-acts"><button class="btn primary" data-srckey>Apply</button></div></section>' +
       '<section class="card"><h2>Add a feed</h2><p class="muted">Any news site\'s RSS or Atom feed address.</p>' +
@@ -131,7 +140,8 @@
     // the toolbar's source dropdown
     var lbl = document.querySelector(".mb-select .mb-label"), menu = document.querySelector("[data-menu-for=source]");
     var all = '<button type="button" class="mb-item" role="option" data-pick="" aria-selected="' + (src ? "false" : "true") + '">All sources</button>';
-    var mine = S.sources.filter(function (s) { return !src || true; }).map(function (s) { return '<button type="button" class="mb-item" role="option" data-pick="' + esc(s.id) + '" aria-selected="' + (src === s.id ? "true" : "false") + '">' + esc(s.name) + "</button>"; }).join("");
+    var g = GROUP[tab] || "za";
+    var mine = S.sources.filter(function (s) { return (s.group || "za") === g; }).map(function (s) { return '<button type="button" class="mb-item" role="option" data-pick="' + esc(s.id) + '" aria-selected="' + (src === s.id ? "true" : "false") + '">' + esc(s.name) + "</button>"; }).join("");
     if (menu) menu.innerHTML = all + mine;
     if (lbl) lbl.textContent = src ? (S.sources.filter(function (s) { return s.id === src; })[0] || {}).name || "All sources" : "All sources";
   }
@@ -186,7 +196,7 @@
     var t = e.target.closest("[data-tab],[data-settings],[data-open],[data-saved],[data-back],[data-save],[data-unsave],[data-goto],[data-quick],[data-signout],[data-srckey],[data-feedadd],[data-feeddel],[data-pick],[data-logout]");
     if (!t) return;
     var d = t.dataset;
-    if (d.tab) { reading = null; tab = d.tab; settings = false; render(); }
+    if (d.tab) { reading = null; tab = d.tab; settings = false; src = ""; render(); }
     else if (t.hasAttribute("data-settings")) { reading = null; settings = !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; if (settings) render(); }).catch(function () {}); }
     else if (d.open) openArticle(d.open);
     else if (d.saved) openSaved(d.saved);

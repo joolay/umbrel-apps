@@ -235,6 +235,13 @@ module.exports = function makeReader({ fetchImpl, resolveUrl = async u => u, log
       if (!blocks.length) blocks = fromPageHtml(html, base, target);
     }
 
+    // A publisher that refuses being read (like the NYT) still leaves the feed's own summary: show that
+    // rather than nothing, with the full article a tap away at the source.
+    if (!blocks.length && feedItem && feedItem.summary) {
+      const b = para(clean(feedItem.summary));
+      if (b) blocks.push(b);
+    }
+
     // A hero from the feed's media, in case the page hid its picture behind scripts.
     const textLen = blocks.filter(b => b.t === "p").reduce((n, b) => n + stripTags(b.html).length, 0);
     if (!hero && blocks.length) { const first = blocks.find(b => b.t === "img"); if (first) hero = first.raw; }
