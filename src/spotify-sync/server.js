@@ -67,10 +67,25 @@ http.createServer(async (req, res) => {
     if (p === "/api/state") return send(res, 200, { ...lib.state(), redirectUri: redirectUri(req), user: { name: user.name || user.email || "", prefs } });
     if (p === "/api/tracks") {
       const pl = url.searchParams.get("playlist") || "", al = url.searchParams.get("album") || "";
-      return send(res, 200, { tracks: lib.validId(pl) ? lib.tracksOf(pl) : lib.validId(al) ? lib.albumTracks(al) : [] });
+      const tracks = lib.validId(pl) ? lib.tracksOf(pl) : lib.validId(al) ? lib.albumTracks(al) : [];
+      return send(res, 200, { tracks: tracks.map(t => ({ ...t, saved: lib.isSaved(t.id) })) });
     }
-    if (p === "/api/songs") return send(res, 200, { songs: lib.songs() });
+    if (p === "/api/songs") {
+      const songs = lib.songs();
+      return send(res, 200, { songs: songs.map(s => ({ ...s, saved: lib.isSaved(s.id) })) });
+    }
     if (p === "/api/saved") return send(res, 200, { saved: lib.savedList() });
+    // Library browsing endpoints
+    if (p === "/api/library/artists") return send(res, 200, { artists: lib.libraryArtists() });
+    if (p === "/api/library/albums") {
+      const artist = url.searchParams.get("artist") || "";
+      return send(res, 200, { albums: lib.libraryAlbums(artist) });
+    }
+    if (p === "/api/library/songs") {
+      const artist = url.searchParams.get("artist") || "";
+      const album = url.searchParams.get("album") || "";
+      return send(res, 200, { songs: lib.librarySongs(artist, album) });
+    }
     // Folder picker: only folders, only inside the roots the app can reach (its own data and anything granted in Umbrel).
     if (p === "/api/fs") {
       const ROOTS = ["/data", "/umbrel/home", "/umbrel/external", "/umbrel/network", "/music"].filter(r => fs.existsSync(r));

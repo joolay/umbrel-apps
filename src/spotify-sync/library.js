@@ -348,6 +348,32 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
     savedScanAt = new Date().toISOString();
   }
   const savedList = () => { if (!scanned) { scanned = true; scanSaved(); setInterval(scanSaved, 60000).unref(); } return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit FROM saved s LEFT JOIN tracks t ON t.id=s.track_id ORDER BY s.artist, s.album, s.title COLLATE NOCASE").all(); };
+  
+  // Library browsing: organize saved files by artist/album/playlist
+  const libraryArtists = () => db.prepare("SELECT DISTINCT s.artist FROM saved s WHERE s.artist!='' ORDER BY s.artist COLLATE NOCASE").all().map(r => r.artist);
+  const libraryAlbums = (artist) => {
+    artist = artist || "";
+    if (artist) {
+      return db.prepare("SELECT DISTINCT s.album FROM saved s WHERE s.artist=? ORDER BY s.album COLLATE NOCASE").all(artist).map(r => r.album);
+    }
+    return db.prepare("SELECT DISTINCT s.album FROM saved s WHERE s.artist!='' ORDER BY s.album COLLATE NOCASE").all().map(r => r.album);
+  };
+  const librarySongs = (artist, album) => {
+    artist = artist || ""; album = album || "";
+    if (artist && album) {
+      return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit, COALESCE(t.genres, '') genres FROM saved s LEFT JOIN tracks t ON t.id=s.track_id WHERE s.artist=? AND s.album=? ORDER BY s.title COLLATE NOCASE").all(artist, album);
+    }
+    if (artist) {
+      return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit, COALESCE(t.genres, '') genres FROM saved s LEFT JOIN tracks t ON t.id=s.track_id WHERE s.artist=? ORDER BY s.album, s.title COLLATE NOCASE").all(artist);
+    }
+    return savedList();
+  };
+  
+  // Check if a track is saved
+  const isSaved = (trackId) => db.prepare("SELECT 1 FROM saved WHERE track_id=?").get(trackId) !== undefined;
+  
+  // Get playlists that contain a saved track
+  const savedInPlaylists = (trackId) => db.prepare("SELECT p.id, p.name FROM saved s JOIN playlist_tracks pt ON pt.track_id=s.track_id JOIN playlists p ON p.id=pt.playlist_id WHERE s.track_id=?").all(trackId);
   function deleteSaved(rel) {
     const root = saveRoot(), file = path.resolve(root, String(rel || ""));
     if (!file.startsWith(root + path.sep)) throw fail(400, "That file is not in the Music folder.");
@@ -411,5 +437,5 @@ module.exports = function makeLibrary({ dataDir, libraryDir, fetchImpl = fetch, 
     playlists: db.prepare("SELECT * FROM playlists ORDER BY pos").all(),
     albums: db.prepare("SELECT * FROM albums ORDER BY pos").all(),
   });
-  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId };
+  return { albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
 };

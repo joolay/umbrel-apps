@@ -72,3 +72,4 @@ input[type=range]{padding:0;accent-color:var(--accent)}
 .ss-lyr{max-height:calc(80dvh - 170px);overflow:auto;scroll-behavior:smooth;padding:4px 2px}
 .ss-ly{margin:10px 0;font-size:1.05rem;color:var(--muted);transition:color .25s,transform .25s;transform-origin:left center}
 .ss-ly.on{color:var(--text);font-weight:650;transform:scale(1.04)}
+.ss-saved{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:4px;font-size:12px;color:#1db954}
