@@ -32,7 +32,8 @@ const entities = s => String(s == null ? "" : s)
   .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, " ")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const cdata = s => { const m = /^<!\[CDATA\[([\s\S]*)\]\]>$/m.exec(String(s == null ? "" : s).trim()); return m ? m[1] : String(s == null ? "" : s); };
-const text = (xml, tag) => { const m = new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i").exec(xml); return m ? entities(cdata(m[1])).trim() : ""; };
+const entities2 = s => entities(entities(s));   // Google News double-encodes (&amp;nbsp;), so decode twice
+const text = (xml, tag) => { const m = new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i").exec(xml); return m ? entities2(cdata(m[1])).trim() : ""; };
 const attr = (xml, tag, name) => { const m = new RegExp("<" + tag + "[^>]*\\b" + name + '="([^"]*)"', "i").exec(xml); return m ? entities(m[1]) : ""; };
 
 module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyMs = 15 * 60000, log = () => {} }) {
@@ -112,7 +113,7 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
         const ce = /<content:encoded>([\s\S]*?)<\/content:encoded>/i.exec(it);
         if (ce) content = cdata(ce[1]);
         const desc = /<description>([\s\S]*?)<\/description>/i.exec(it);
-        const summary = desc ? entities(cdata(desc[1])).replace(/<[^>]+>/g, "").trim() : "";
+        const summary = desc ? entities2(cdata(desc[1])).replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim() : "";
         let image = attr(it, "media:content", "url") || attr(it, "media:thumbnail", "url") || attr(it, "enclosure", "url") || "";
         if (!image) { const mi = /<media:content[^>]*url="([^"]+)"/i.exec(it) || /<enclosure[^>]*url="([^"]+)"/i.exec(it); image = mi ? entities(mi[1]) : ""; }
         const pub = text(it, "pubDate") || text(it, "dc:date") || "";
@@ -138,13 +139,23 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     }
     return { items };
   }
+  // Google News items ("Top stories" and site: queries): the title is "Headline - Publisher" and the
+  // description only repeats the headline with the publisher name - strip both so the tiles read cleanly.
+  const stripPublisher = (title, publisher) => {
+    let t = title.replace(/\s+/g, " ").trim();
+    if (publisher) {
+      const esc = String(publisher).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t.replace(new RegExp("\\s*[-\u2013\u2014|]?\\s*" + esc + "\\s*$", "i"), "").trim();
+    }
+    return t;
+  };
   const mkItem = o => ({
     id: sha1(o.url),
-    title: o.title.replace(/\s+/g, " ").trim(),
+    title: stripPublisher(o.title, o.sourceName),
     url: o.url,
     published: o.published ? new Date(o.published).getTime() || 0 : 0,
     author: (o.author || "").replace(/\s+/g, " ").trim(),
-    summary: o.summary.slice(0, 600),
+    summary: o.sourceName ? "" : o.summary.slice(0, 600),   // a gnews description is only the headline again
     image: o.image || "",
     content: o.content || "",
     sourceName: o.sourceName || ""
