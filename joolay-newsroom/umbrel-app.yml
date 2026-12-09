@@ -1,0 +1,24 @@
+manifestVersion: 1
+id: joolay-newsroom
+category: news
+name: Newsroom
+version: "1.0.0"
+tagline: The day's news, clean and readable, from many publishers
+description: >-
+  Newsroom gathers the news from many publishers (IOL, News24, TimesLIVE, EWN, SABC News, Google News, and any RSS feed
+  you add) and shows each article inside the app as clean text with its photos - no ads, cookie banners, sign-in walls
+  or having to open the publisher's page. Save articles to read later; your reading list follows your JoolzApp account.
+developer: joolay
+website: https://github.com/joolay/umbrel-apps/tree/main/src/newsroom
+dependencies: []
+repo: https://github.com/joolay/umbrel-apps
+support: https://github.com/joolay/umbrel-apps/issues
+port: 3941
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: "First release: front page from many South African publishers and Google News, in-app readable articles with photos, source picker, saved articles, custom RSS feeds."
+submitter: joolay
+submission: https://github.com/joolay/umbrel-apps
+icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-newsroom/icon.svg

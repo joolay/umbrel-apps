@@ -1,0 +1,48 @@
+/* Newsroom: brand tokens (see templates/glass/README.md) and the app's own layout. */
+:root{--accent:#1d4ed8;--accent-2:#60a5fa;--accent-t:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#60a5fa;--accent-2:#93c5fd;--accent-t:#0b1c3f}}
+:root[data-theme="dark"]{--accent:#60a5fa;--accent-2:#93c5fd;--accent-t:#0b1c3f}
+
+.nr-search{margin:14px 0 10px}
+.nr-search input{width:100%}
+
+/* ---- the front page: news cards with their photos ---- */
+.nr-feed{display:flex;flex-direction:column;gap:10px;margin:6px 0 24px}
+.nr-card{display:flex;gap:12px;align-items:flex-start;padding:10px;border-radius:16px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);cursor:pointer}
+.nr-card:active{transform:scale(.995)}
+.nr-thumb{position:relative;width:96px;height:96px;flex:none;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,var(--accent),var(--accent-2));display:flex;align-items:center;justify-content:center}
+.nr-thumb img{width:100%;height:100%;object-fit:cover}
+.nr-thumb span{font-weight:800;font-size:22px;color:var(--accent-t)}
+.nr-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.nr-title{font-weight:700;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.nr-sum{color:var(--muted);font-size:.9em;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nr-meta{color:var(--muted);font-size:.78em;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.nr-meta .nr-src{color:var(--accent);font-weight:700}
+.nr-meta .nr-dot{opacity:.5}
+.nr-read{background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:.72em;font-weight:700;color:var(--accent)}
+
+/* ---- the article view ---- */
+.nr-art{margin:4px 0 40px;animation:nr-in .25s ease}
+@keyframes nr-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.nr-hero{width:100%;border-radius:18px;overflow:hidden;margin:10px 0 14px;aspect-ratio:16/9;object-fit:cover;background:var(--glass)}
+.nr-h1{font-size:1.45em;line-height:1.25;margin:4px 0 6px}
+.nr-by{color:var(--muted);font-size:.9em;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.nr-acts{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
+.nr-art p,.nr-art h2,.nr-art h3,.nr-art blockquote{margin:0 0 14px;line-height:1.62;font-size:1.04em}
+.nr-art h2,.nr-art h3{margin-top:8px;font-size:1.15em}
+.nr-art blockquote{border-left:3px solid var(--accent);padding:2px 0 2px 14px;color:var(--muted)}
+.nr-art figure{margin:0 0 18px}
+.nr-art figure img{width:100%;border-radius:14px}
+.nr-art figcaption{color:var(--muted);font-size:.8em;margin-top:6px}
+.nr-art a{color:var(--accent);text-decoration:underline;cursor:pointer}
+.nr-src-link{color:var(--muted);font-size:.8em}
+
+/* ---- saved and settings ---- */
+.nr-saved-row{display:flex;gap:10px;align-items:center}
+.nr-wordcount{color:var(--muted);font-size:.75em}
+
+@media (max-width:600px){
+  .nr-card{padding:8px;gap:10px}
+  .nr-thumb{width:76px;height:76px}
+  .nr-h1{font-size:1.25em}
+}

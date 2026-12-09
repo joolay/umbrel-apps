@@ -1,0 +1,185 @@
+// Newsroom: clean, readable news from many publishers, on the Umbrel. Articles are fetched server-side and
+// rebuilt as text and photos, so there are no ads, overlays or sign-in walls. Zero-dependency Node server.
+// Sign-in is the shared JoolzApp account; reading lists and saved articles follow the person.
+"use strict";
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { pb, gateOf, currentUser, accountRoutes, readBody, send } = require("./auth");
+
+const PORT = +process.env.PORT || 3941;
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
+const PUBLIC_DIR = path.join(__dirname, "public");
+const ARTICLES_DIR = path.join(DATA_DIR, "articles");
+fs.mkdirSync(DATA_DIR, { recursive: true });
+try { fs.mkdirSync(ARTICLES_DIR, { recursive: true }); } catch { /* read-only data folder */ }
+
+const PREVIEW = process.env.NEWSROOM_PREVIEW === "1";   // never set in the image: for local screenshots only
+let previewSt = null;
+const previewState = () => { if (!previewSt) { const st = feeds.state({}); previewSt = { sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, custom: !!s.custom, count: (st.bySource[s.id] || []).length })), items: st.items.map(it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind })), prefs: { sources: [], custom: [] }, saved: [], user: { name: "Preview", prefs: {} } }; } return previewSt; };
+const feeds = require("./feeds")({ dataDir: DATA_DIR, log: m => console.log(m) });
+const reader = require("./reader")({ resolveUrl: feeds.resolveUrl, log: m => console.log(m) });
+const version = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-newsroom" });
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+// Pages and data need a sign-in; the sign-in page and its own files do not.
+const OPEN = new Set(["/gate.html", "/sso.html", "/gate.css", "/gate.js", "/pwtoggle.js", "/quick-ui.js", "/glass.css", "/theme-global.js", "/jz.js", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/icon-maskable-512.png"]);
+const SETUP = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5"><title>Newsroom</title><body style="font:16px system-ui;text-align:center;padding:15vh 20px"><h2>Almost there</h2><p>Newsroom is waiting to be linked to your JoolzApp account. In Portal Admin &gt; Changes, check "Limited login for each app". This page refreshes by itself.</p>';
+
+function file(res, name) {
+  const f = path.join(PUBLIC_DIR, path.normalize(name));
+  if (!f.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end("Not found"); }
+  res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" });
+  fs.createReadStream(f).pipe(res);
+}
+const body = async req => JSON.parse((await readBody(req)).toString() || "{}");
+const sha1 = s => require("crypto").createHash("sha1").update(String(s)).digest("hex");
+
+// ---- the person's Newsroom preferences, saved on the JoolzApp account (pref.newsroom) ----
+const PREF = "newsroom";
+const emptyPrefs = () => ({ sources: [], custom: [] });
+function prefsOf(user) {
+  const p = user.portal && user.portal.prefs && user.portal.prefs[PREF];
+  return (p && typeof p === "object") ? { ...emptyPrefs(), ...p } : emptyPrefs();
+}
+function savedList(user) { const p = prefsOf(user); return Array.isArray(p.saved) ? p.saved : []; }
+
+// Article reads are cached for a while: memory first, then the data folder, so opening an article again is instant
+// and a saved article survives the publisher deleting it.
+const reads = new Map();   // url -> { at, art }
+const READ_TTL = 20 * 60000;
+function diskArt(id) { try { return JSON.parse(fs.readFileSync(path.join(ARTICLES_DIR, id + ".json"), "utf8")); } catch { return null; } }
+async function readArticle(url, feedItem) {
+  const key = String(url || "");
+  const mem = reads.get(key);
+  if (mem && Date.now() - mem.at < READ_TTL && mem.art.textLen) return mem.art;
+  const disk = diskArt(sha1(key));
+  if (disk && disk.textLen && Date.now() - disk.at < 12 * 3600e3) { reads.set(key, { at: Date.now(), art: disk }); return disk; }
+  const art = await reader.read(key, feedItem || null);
+  if (art.textLen > 400) {
+    reads.set(key, { at: Date.now(), art });
+    if (reads.size > 300) { const k = reads.keys().next().value; reads.delete(k); }
+    try { fs.writeFileSync(path.join(ARTICLES_DIR, art.id + ".json"), JSON.stringify({ ...art, at: Date.now() })); } catch { /* read-only */ }
+  }
+  return art;
+}
+
+// ---- the image proxy: articles' pictures come from the app itself, with the publisher as referer ----
+const imgCache = new Map();   // url -> { at, type, buf }
+let imgBytes = 0;
+async function serveImage(res, url, ref) {
+  if (!/^https?:\/\//.test(url)) { res.writeHead(400); return res.end("Bad image"); }
+  const hit = imgCache.get(url);
+  if (hit && Date.now() - hit.at < 6 * 3600e3) {
+    res.writeHead(200, { "content-type": hit.type, "cache-control": "public, max-age=86400", "content-length": hit.buf.length });
+    return res.end(hit.buf);
+  }
+  try {
+    const r = await fetch(url, { headers: { "user-agent": UA, accept: "image/*,*/*;q=0.8", ...(ref ? { referer: ref } : {}) }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const type = String(r.headers.get("content-type") || "").startsWith("image/") ? r.headers.get("content-type") : "image/jpeg";
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 12 * 1024 * 1024 || buf.length < 100) throw new Error("bad size");
+    if (imgCache.size > 250) { const k = imgCache.keys().next().value; imgBytes -= (imgCache.get(k).buf || { length: 0 }).length; imgCache.delete(k); }
+    imgCache.set(url, { at: Date.now(), type, buf }); imgBytes += buf.length;
+    res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=86400", "content-length": buf.length });
+    res.end(buf);
+  } catch {
+    res.writeHead(302, { location: url, "cache-control": "public, max-age=600" });   // fall back to the publisher's own copy
+    res.end();
+  }
+}
+
+http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://x"), p = url.pathname;
+    if (p === "/api/version") return send(res, 200, version.info());
+    pb.reload();
+    if (p === "/api/img") return serveImage(res, url.searchParams.get("u") || "", url.searchParams.get("r") || "");
+    if (OPEN.has(p)) return file(res, p);
+    if (await accountRoutes(req, res, p)) return;
+    if (p === "/api/app-config") return send(res, 200, { accounts: pb.enabled, ...(pb.enabled ? { signups: false, portalUrl: await pb.portalUrl().catch(() => "") } : {}) });
+
+    const isPage = p === "/" || p === "/index.html";
+    if (PREVIEW) {   // NEWSROOM_PREVIEW=1: the app runs signed-out for a quick look (tests and screenshots only)
+      if (p === "/api/state") return send(res, 200, previewState());
+      if (p === "/api/article") { let fi = null; for (const it of feeds.state({}).items) if (it.url === url.searchParams.get("url")) fi = it; const art = await readArticle(String(url.searchParams.get("url") || ""), fi); return art.textLen ? send(res, 200, art) : send(res, 404, { code: "unreadable", message: "Could not read that page." }); }
+      if (isPage) return file(res, "/index.html");
+      if (fs.existsSync(path.join(PUBLIC_DIR, path.normalize(p)))) return file(res, p);
+    }
+    if (!pb.enabled) {   // fail closed
+      if (isPage) { res.writeHead(503, { "content-type": TYPES[".html"] }); return res.end(SETUP); }
+      return send(res, 503, { code: "accounts_unavailable", message: "Accounts aren't set up yet." });
+    }
+    const user = await currentUser(req);
+    if (!user || !gateOf(user).ok) {
+      if (isPage) return file(res, "/gate.html");
+      return user ? send(res, 403, { code: "no_access", message: gateOf(user).message }) : send(res, 401, { code: "signin_required", message: "Sign in to continue." });
+    }
+    if (req.method !== "GET" && !/application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { message: "JSON only." });
+    if (isPage) { feeds.state(prefsOf(user)); return file(res, "/index.html"); }   // warm the cache while the page loads
+
+    const prefs = prefsOf(user);
+    if (p === "/api/state") {
+      const st = feeds.state(prefs, url.searchParams.get("refresh") === "1");
+      return send(res, 200, {
+        sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, custom: !!s.custom, count: (st.bySource[s.id] || []).length })),
+        items: st.items.map(it => ({ id: it.id, title: it.title, url: it.url, published: it.published, image: it.image ? "/api/img?u=" + encodeURIComponent(it.image) + "&r=" + encodeURIComponent(it.site || "") : "", source: it.source, sourceName: it.sourceName, summary: it.summary, kind: it.kind })),
+        prefs, saved: savedList(user),
+        user: { name: user.name || user.email || "", prefs: user.portal && user.portal.prefs || {} }
+      });
+    }
+    if (p === "/api/article") {
+      const u = String(url.searchParams.get("url") || "");
+      if (!/^https?:\/\//.test(u)) return send(res, 400, { message: "Which article?" });
+      let feedItem = null;
+      for (const it of feeds.state(prefs).items) if (it.url === u) { feedItem = it; break; }
+      const art = await readArticle(u, feedItem);
+      if (!art.textLen) return send(res, 404, { code: "unreadable", message: "That page could not be read. Open it at the source instead." });
+      return send(res, 200, art);
+    }
+    if (req.method === "POST") {
+      const b = await body(req);
+      if (p === "/api/prefs") {
+        const next = { sources: Array.isArray(b.sources) ? b.sources.filter(s => typeof s === "string").slice(0, 60) : prefs.sources, custom: Array.isArray(b.custom) ? b.custom.filter(c => c && typeof c.name === "string" && /^https?:\/\//.test(c.url || "")).slice(0, 20).map(c => ({ name: c.name.slice(0, 40), url: c.url.slice(0, 500) })) : prefs.custom, saved: prefs.saved, theme: b.theme !== undefined ? String(b.theme).slice(0, 10) : prefs.theme };
+        await pb.setAppPref(user.id, JSON.stringify(next));
+        feeds.state(next);   // any new custom feed is fetched at once
+        return send(res, 200, { ok: true, prefs: next });
+      }
+      if (p === "/api/save") {
+        const u = String(b.url || "");
+        if (!/^https?:\/\//.test(u)) return send(res, 400, { message: "Which article?" });
+        let feedItem = null;
+        for (const it of feeds.state(prefs).items) if (it.url === u) { feedItem = it; break; }
+        const art = await readArticle(u, feedItem);
+        if (!art.textLen) return send(res, 404, { code: "unreadable", message: "That page could not be read." });
+        const saved = savedList(user).filter(s => s.url !== u);
+        saved.unshift({ id: art.id, url: u, title: art.title, source: art.source, hero: art.hero, published: art.published, savedAt: Date.now(), words: art.textLen });
+        const next = { ...prefs, saved: saved.slice(0, 500) };
+        await pb.setAppPref(user.id, JSON.stringify(next));
+        return send(res, 200, { ok: true, saved: next.saved });
+      }
+      if (p === "/api/unsave") {
+        const u = String(b.url || "");
+        const saved = savedList(user).filter(s => s.url !== u);
+        const next = { ...prefs, saved };
+        await pb.setAppPref(user.id, JSON.stringify(next));
+        return send(res, 200, { ok: true, saved });
+      }
+    }
+    if (p === "/api/saved/article") {
+      const u = String(url.searchParams.get("url") || "");
+      const saved = savedList(user).find(s => s.url === u);
+      const art = saved ? diskArt(saved.id) : null;
+      if (!art) return send(res, 404, { message: "This article isn't saved any more." });
+      return send(res, 200, art);
+    }
+    res.writeHead(404); res.end("Not found");
+  } catch (e) {
+    console.error("request:", e);
+    if (!res.headersSent) send(res, 500, { message: "Something went wrong. Try again." });
+    else res.end();
+  }
+}).listen(PORT, () => console.log("Newsroom on " + PORT));
+feeds.start({});   // the built-in sources refresh at once, then every 15 minutes; custom feeds join as they are used
