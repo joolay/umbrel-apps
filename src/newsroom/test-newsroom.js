@@ -62,10 +62,16 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
     assert(one.published > 0, "date parsed");
     eq(j.items[1].content, "", "short item has no content");
   });
-  await test("Google News feed items carry their publisher", () => {
+  await test("Google News feed items carry their publisher, clean title, no junk summary", () => {
     const j = feeds.parseFeed(GNEWS);
     eq(j.items[0].sourceName, "Example News");
     assert(j.items[0].url.includes("CBMiTESTID12345"));
+    eq(j.items[0].title, "A big story happening", "publisher suffix stripped: " + j.items[0].title);
+    eq(j.items[0].summary, "", "gnews summary is only the repeated headline");
+  });
+  await test("double-encoded entities decode fully (&amp;nbsp; -> space)", () => {
+    const j = feeds.parseFeed(GNEWS.replace("A big story happening", "A big&amp;nbsp;story&amp;nbsp;happening"));
+    eq(j.items[0].title, "A big story happening", "decoded twice");
   });
   await test("Atom parsing", () => {
     const j = feeds.parseFeed(ATOM);

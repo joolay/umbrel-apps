@@ -50,14 +50,14 @@
   var shown = {};
   function card(it) {
     shown[it.url] = it;
-    var read = reading && reading.url === it.url ? "" : "";
     var isSaved = saved.some(function (s) { return s.url === it.url; });
     return '<article class="nr-card" role="button" tabindex="0" data-open="' + esc(it.url) + '">' +
       '<div class="nr-thumb">' + (it.image ? '<img alt="" loading="lazy" src="' + esc(it.image) + '">' : '<span>' + esc((it.sourceName || it.source || "?").slice(0, 1).toUpperCase()) + "</span>") + "</div>" +
       '<div class="nr-body"><div class="nr-title">' + esc(it.title) + "</div>" +
       (it.summary ? '<div class="nr-sum">' + esc(it.summary) + "</div>" : "") +
       '<div class="nr-meta"><span class="nr-src">' + esc(it.sourceName || it.source) + '</span><span class="nr-dot">·</span><span>' + esc(ago(it.published)) + "</span>" +
-      (isSaved ? '<span class="nr-read" aria-label="Saved">saved</span>' : "") + "</div></div></article>";
+      (isSaved ? '<span class="nr-read" aria-label="Saved">saved</span>' : "") + "</div></div>" +
+      '<div class="nr-side">' + (isSaved ? icBtn("trash", ' data-unsave="' + esc(it.url) + '"', "Remove " + it.title + " from saved", "nr-tilebtn") : icBtn("save", ' data-save="' + esc(it.url) + '"', "Save " + it.title, "nr-tilebtn")) + "</div></article>";
   }
   function feed() {
     var list = items.filter(inTab);
