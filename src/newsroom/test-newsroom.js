@@ -1,0 +1,153 @@
+"use strict";
+// Newsroom's tests: feed parsing, Google News link decoding (with a fake network) and article extraction,
+// all offline. Regression rule from Spotify Sync: construct the modules with NO injections at least once,
+// exactly like the server does, so a default-parameter scope bug can't slip through.
+process.env.NEWSROOM_NO_CURL = "1";   // the reader tests fake the network; never shell out to curl
+const assert = require("assert");
+const os = require("os"), fs = require("fs"), path = require("path");
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "newsroom-test-"));
+const feeds = require("./feeds")({ dataDir: tmp, now: () => Date.now() });
+const reader = require("./reader")({ log: () => {} });
+
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  try { await fn(); console.log("ok   " + name); pass++; }
+  catch (e) { console.log("FAIL " + name + ": " + e.message); fail++; }
+}
+const eq = (a, b, m) => assert.strictEqual(a, b, m);
+
+// ---- fixtures ----
+const RSS = `<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel><title>Feed</title>
+<item><title><![CDATA[Police warn public &amp; warn again]]></title><link>https://example.co.za/a/one</link><pubDate>Wed, 09 Dec 2026 05:16:52 GMT</pubDate><dc:creator><![CDATA[Thabo Covane]]></dc:creator>
+<description><![CDATA[A summary &amp; more.]]></description>
+<content:encoded><![CDATA[<p>${"Word ".repeat(60)}</p><p>Second paragraph here.</p><figure><img src="https://img.example.co.za/pic.jpg"><figcaption>A caption</figcaption></figure>]]></content:encoded>
+<media:content url="https://img.example.co.za/thumb.jpg"><media:credit>Someone</media:credit></media:content></item>
+<item><title>No content item</title><link>https://example.co.za/a/two</link><description>Short one.</description></item>
+</channel></rss>`;
+
+const GNEWS = `<?xml version="1.0"?><rss version="2.0"><channel><title>Google News</title>
+<item><title>A big story happening - Example News</title><link>https://news.google.com/rss/articles/CBMiTESTID12345?oc=5</link><pubDate>Tue, 08 Dec 2026 20:00:00 GMT</pubDate><description>&lt;a href="x"&gt;Example News&lt;/a&gt;</description><source url="https://www.example.com">Example News</source></item>
+</channel></rss>`;
+
+const ATOM = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Atom feed</title>
+<entry><title>Atom entry</title><link rel="alternate" href="https://atom.example/one"/><published>2026-12-08T10:00:00Z</published><author><name>Janie Atom</name></author><content type="html">&lt;p&gt;${"Atom ".repeat(120)}&lt;/p&gt;</content><summary>An atom summary</summary></entry></feed>`;
+
+const N24PAGE = `<!doctype html><html><head><title>t</title>
+<meta property="og:title" content="TV licences set for hike">
+<meta property="og:image" content="https://cdn.example/hero.jpg">
+<script type="application/ld+json">{"@type":"NewsArticle","headline":"TV licences set for hike","articleBody":"${"Para text. ".repeat(60)}\\n\\n${"Second para text. ".repeat(60)}\\n\\n${"Third para text. ".repeat(60)}","datePublished":"2026-12-08T09:00:00Z","author":{"name":"William Reporter"}}</script>
+</head><body><article class="b-article-body"><p>${"Body paragraph number one has plenty of words. ".repeat(8)}</p><figure><img data-src="https://cdn.example/inline.jpg" alt="Inline"><figcaption>The inline picture</figcaption></figure><p>${"Body paragraph number two also has plenty of words. ".repeat(8)}</p><p class="ad">Subscribe to our newsletter!</p><h2>A subheading</h2><p>${"Third body paragraph with words to say. ".repeat(8)}</p></article></body></html>`;
+
+const IOLPAGE = `<!doctype html><html><head><meta property="og:title" content="IOL headline"><meta property="og:image" content="https://iol.example/img.jpg"></head><body><script id="x">{"stuff":1}</script>
+<script>self.__next_f.push([1,"0:[\\"$L1\\"...]"])</script>
+<div hidden>hydration</div>
+<script>{"props":1}</script>
+<div data="groot">"${"IOL paragraph text repeated a good number of times to pass the length test. ".repeat(20)}\\n\\nSecond paragraph of the IOL body text.\\n\\nThird paragraph of the IOL body text." , "more":1}</div>
+</body></html>`;
+
+const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sourceName: "SABC News", published: 1, image: "", author: "", content: `<p>${"SABC body ".repeat(200)}</p><p>Second paragraph of SABC body text.</p><figure><img src="https://sabc.example/pic.jpg"></figure>`, summary: "" };
+
+(async () => {
+  await test("RSS parsing: CDATA, entities, media image, content:encoded, creator", () => {
+    const j = feeds.parseFeed(RSS);
+    eq(j.items.length, 2, "item count");
+    const one = j.items[0];
+    eq(one.title, "Police warn public & warn again", "title with entity");
+    eq(one.url, "https://example.co.za/a/one");
+    eq(one.image, "https://img.example.co.za/thumb.jpg", "media:content image");
+    eq(one.author, "Thabo Covane");
+    assert(one.content.includes("Second paragraph"), "content:encoded kept");
+    assert(one.published > 0, "date parsed");
+    eq(j.items[1].content, "", "short item has no content");
+  });
+  await test("Google News feed items carry their publisher", () => {
+    const j = feeds.parseFeed(GNEWS);
+    eq(j.items[0].sourceName, "Example News");
+    assert(j.items[0].url.includes("CBMiTESTID12345"));
+  });
+  await test("Atom parsing", () => {
+    const j = feeds.parseFeed(ATOM);
+    eq(j.items.length, 1);
+    eq(j.items[0].url, "https://atom.example/one");
+    eq(j.items[0].author, "Janie Atom");
+    assert(j.items[0].content.length > 100);
+  });
+
+  // Google News decoding with a fake network: the article page gives sg/ts, batchexecute answers with the URL.
+  const fakeFeeds = require("./feeds")({
+    dataDir: tmp + "-g", fetchImpl: async (u, o) => {
+      if (String(u).includes("/rss/articles/")) return { ok: true, text: async () => '<c-wiz data-n-a-sg="SIG123" data-n-a-ts="1796794007"></c-wiz>' };
+      return { ok: true, text: async () => `)]}'\n\n[[["wrb.fr","garturlreq","[\\"garturlres\\",\\"https:\\/\\/www.news24.com\\/story\\/20261208\\/",null,null,null,"generic"]],null,null,null,null]]` };
+    }
+  });
+  await test("Google News link decoding via signature + batchexecute", async () => {
+    const url = await fakeFeeds.resolveUrl("https://news.google.com/rss/articles/CBMiTESTID12345?oc=5");
+    eq(url, "https://www.news24.com/story/20261208/", "decoded");
+  });
+  await test("non-Google links pass through untouched", async () => {
+    eq(await fakeFeeds.resolveUrl("https://www.iol.co.za/x/"), "https://www.iol.co.za/x/");
+  });
+
+  await test("reader: JSON-LD articleBody path (News24-like)", async () => {
+    const art = await makeFakeReader(N24PAGE, "https://www.news24.com/story/").read("https://www.news24.com/story/", { title: "From feed" });
+    eq(art.title, "TV licences set for hike", "og:title / headline");
+    eq(art.byline, "William Reporter");
+    assert(art.published > 0, "ld date");
+    assert(art.hero.includes("/api/img?u="), "hero proxied");
+    const ps = art.blocks.filter(b => b.t === "p");
+    assert(ps.length >= 3, "paragraphs: " + ps.length);
+    assert(!JSON.stringify(art.blocks).includes("newsletter"), "noise paragraph dropped");
+    assert(art.textLen > 400, "enough text");
+  });
+  await test("reader: escaped RSC payload path (IOL-like)", async () => {
+    const art = await makeFakeReader(IOLPAGE, "https://www.iol.co.za/x/").read("https://www.iol.co.za/x/", { title: "From feed" });
+    const ps = art.blocks.filter(b => b.t === "p");
+    assert(ps.length >= 3, "paragraphs from \\\\n\\\\n payload: " + ps.length);
+    assert(art.textLen > 400);
+    eq(art.source, "iol.co.za");
+  });
+  await test("reader: feed content path (SABC-like) - no network needed", async () => {
+    const r = makeFakeReader("", "https://www.sabc.co.za/x/");
+    const art = await r.read("https://www.sabc.co.za/one", SABCFEEDITEM);
+    const ps = art.blocks.filter(b => b.t === "p");
+    assert(ps.length >= 2, "feed paragraphs");
+    assert(art.blocks.some(b => b.t === "img" && b.src.includes("/api/img?u=")), "feed image proxied");
+    assert(art.textLen > 400);
+  });
+  await test("reader: imgSrc picks data-src and skips sprites", () => {
+    const src = reader.imgSrc('<img data-src="https://cdn.example/inline.jpg" src="1x1.gif" alt="">', "https://www.news24.com/");
+    eq(src, "https://cdn.example/inline.jpg");
+    eq(reader.imgSrc('<img src="https://cdn.example/logo.svg">', "https://x/"), "", "svg skipped");
+  });
+
+  await test("modules construct with NO injections (regression rule)", () => {
+    const f = require("./feeds")({ dataDir: tmp + "-b" });
+    const r = require("./reader")({});
+    assert(f.state({}) && r, "no crash");
+  });
+  await test("built-in sources split into Front and Global groups", () => {
+    const f = require("./feeds")({ dataDir: tmp + "-c" });
+    const st = f.state({});
+    const za = st.sources.filter(s => (s.group || "za") === "za"), gl = st.sources.filter(s => s.group === "global");
+    assert(za.length >= 6, "za sources: " + za.length);
+    assert(["zeteo", "aljazeera", "wion", "reuters"].every(id => gl.some(s => s.id === id)), "global sources present");
+    assert(gl.every(s => /^https?:\/\//.test(s.url)), "global feeds have urls");
+  });
+  await test("reader: feed summary fallback (NYT-like, page refuses to be read)", async () => {
+    const r = makeFakeReader("", "https://www.nytimes.com/x");   // empty page: the fetch failed
+    const art = await r.read("https://www.nytimes.com/x", { title: "NYT headline", summary: "A short summary of the story for the card.", image: "https://static01.nyt.com/img.jpg" });
+    assert(art.blocks.length === 1 && art.blocks[0].t === "p", "summary becomes the body");
+    assert(art.textLen > 0, "some text");
+    assert(art.hero.includes("/api/img?u="), "feed photo still shown");
+  });
+
+  console.log((fail ? "\n" + fail + " failed, " : "\nAll ") + pass + " passed");
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+
+function makeFakeReader(html, url) {
+  // tests fake the page the same way fetchPage returns it: { status, ok, text }
+  return require("./reader")({ resolveUrl: async () => url, fetchImpl: async () => ({ status: 200, ok: true, text: async () => html }) });
+}

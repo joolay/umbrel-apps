@@ -1,0 +1,229 @@
+(function () {
+  "use strict";
+  var S = null, items = [], saved = [], settings = false, tab = "front", reading = null, art = null, ver = null;
+  var src = "", q = "", timer = 0;
+  var main = document.getElementById("main"), box = document.getElementById("q");
+  var gear = document.querySelector("[data-settings]"), menubar = document.querySelector(".menubar");
+  var token = function () { try { return localStorage.getItem("gd.token") || sessionStorage.getItem("gd.token") || ""; } catch (e) { return ""; } };
+  function api(method, path, body) {
+    var h = {}; if (token()) h["x-gd-token"] = token(); if (method !== "GET") h["content-type"] = "application/json";
+    return fetch(path.replace(/^\//, ""), { method: method, headers: h, body: method === "GET" ? undefined : JSON.stringify(body || {}) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (r.ok) return j; var e = new Error(j.message || "Error " + r.status); e.status = r.status; e.code = j.code; throw e; });
+    });
+  }
+  var QA = window.JZQuick ? JZQuick({ app: "newsroom", name: "Newsroom", request: api }) : null;
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+  function pref(k) { return S && S.user && S.user.prefs ? S.user.prefs[k] : undefined; }
+  function el(id) { return document.getElementById(id); }
+  function toast(msg) { var t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3500); }
+  var oops = function (e) { if (e.status === 401) location.reload(); else toast(e.message || "Something went wrong."); };
+
+  // Time ago on the cards; full regional date and time inside an article.
+  function ago(ts) {
+    if (!ts) return "";
+    var s = Math.max(1, Math.round((Date.now() - ts) / 1000));
+    if (s < 3600) return Math.max(1, Math.round(s / 60)) + " min ago";
+    if (s < 86400) return Math.round(s / 3600) + " h ago";
+    if (s < 2 * 86400) return "yesterday";
+    return when(ts, true);
+  }
+  function when(ts, dateOnly) {
+    if (!ts) return "";
+    var d = new Date(ts), p = function (n) { return (n < 10 ? "0" : "") + n; }, f = pref("dateFormat") || "DD/MM/YYYY";
+    var date = f.replace("YYYY", d.getFullYear()).replace("MM", p(d.getMonth() + 1)).replace("DD", p(d.getDate()));
+    if (dateOnly) return date;
+    var time = String(pref("timeFormat") || "24").indexOf("12") === 0 ? d.toLocaleTimeString("en-ZA", { hour: "numeric", minute: "2-digit", hour12: true }) : p(d.getHours()) + ":" + p(d.getMinutes());
+    return date + " " + time;
+  }
+
+  // ---- the front page ----
+  // The tabs: Front = South African sources, Global = the world's, Saved = bookmarks.
+  var GROUP = { front: "za", global: "global" };
+  var inTab = function (it) { var g = GROUP[tab]; return g ? (it.group || "za") === g : true; };
+  var IC = {
+    save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.5-6 4.5z"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2m-8 0 1 13h8l1-13"/></svg>',
+    out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5v16h4M14 8l4 4-4 4M18 12H9"/></svg>'
+  };
+  function icBtn(kind, attrs, label, cls) { return '<button class="btn small ' + (cls || "") + '"' + attrs + ' aria-label="' + esc(label) + '" title="' + esc(label) + '">' + IC[kind] + "</button>"; }
+  var shown = {};
+  function card(it) {
+    shown[it.url] = it;
+    var read = reading && reading.url === it.url ? "" : "";
+    var isSaved = saved.some(function (s) { return s.url === it.url; });
+    return '<article class="nr-card" role="button" tabindex="0" data-open="' + esc(it.url) + '">' +
+      '<div class="nr-thumb">' + (it.image ? '<img alt="" loading="lazy" src="' + esc(it.image) + '">' : '<span>' + esc((it.sourceName || it.source || "?").slice(0, 1).toUpperCase()) + "</span>") + "</div>" +
+      '<div class="nr-body"><div class="nr-title">' + esc(it.title) + "</div>" +
+      (it.summary ? '<div class="nr-sum">' + esc(it.summary) + "</div>" : "") +
+      '<div class="nr-meta"><span class="nr-src">' + esc(it.sourceName || it.source) + '</span><span class="nr-dot">·</span><span>' + esc(ago(it.published)) + "</span>" +
+      (isSaved ? '<span class="nr-read" aria-label="Saved">saved</span>' : "") + "</div></div></article>";
+  }
+  function feed() {
+    var list = items.filter(inTab);
+    if (src) list = list.filter(function (i) { return i.source === src; });
+    if (q) {
+      var words = q.toLowerCase().split(/\s+/);
+      list = list.filter(function (i) { var s = (i.title + " " + i.sourceName + " " + i.summary).toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); });
+    }
+    if (!list.length) return '<p class="muted">' + (q ? "Nothing matches." : "No news yet. Pull to refresh in a moment.") + "</p>";
+    return '<div class="nr-feed">' + list.map(card).join("") + "</div>";
+  }
+
+  // ---- the article view ----
+  function blockHtml(b) {
+    if (b.t === "h") return "<h2>" + esc(b.html) + "</h2>";
+    if (b.t === "q") return "<blockquote>" + esc(b.html) + "</blockquote>";
+    if (b.t === "img") return '<figure><img alt="' + esc(b.alt) + '" loading="lazy" src="' + esc(b.src) + '">' + (b.cap ? "<figcaption>" + esc(b.cap) + "</figcaption>" : "") + "</figure>";
+    // paragraphs keep only inline markup; links open inside Newsroom
+    return "<p>" + b.html.replace(/<a data-href="([^"]*)">([\s\S]*?)<\/a>/g, function (m, h, t) { return '<a data-goto="' + esc(h) + '">' + t + "</a>"; }) + "</p>";
+  }
+  function articleView() {
+    var a = art, saved_ = saved.some(function (s) { return s.url === reading.url; });
+    return '<div class="nr-art">' +
+      '<div class="nr-acts" style="margin:6px 0 0"><button class="btn small" data-back>' + IC.back + " Back</button>" +
+      (saved_ ? icBtn("trash", ' data-unsave="' + esc(reading.url) + '"', "Remove from saved", "danger") : icBtn("save", ' data-save="' + esc(reading.url) + '"', "Save this article", "primary")) +
+      '<span class="tool-gap"></span><a class="btn small nr-src-link" target="_blank" rel="noopener" href="' + esc(a.realUrl || reading.url) + '">Open at source</a></div>' +
+      (a.hero ? '<img class="nr-hero" alt="" src="' + esc(a.hero) + '">' : "") +
+      '<h1 class="nr-h1">' + esc(a.title) + "</h1>" +
+      '<div class="nr-by">' + (a.byline ? "<span>By " + esc(a.byline) + "</span><span>·</span>" : "") + "<span>" + esc(when(a.published)) + "</span><span>·</span><span>" + esc(a.source) + "</span></div>" +
+      (a.blocks.length ? a.blocks.map(blockHtml).join("") : '<p class="muted">This article could not be read.</p>') +
+      "</div>";
+  }
+
+  // ---- saved ----
+  function savedView() {
+    if (!saved.length) return '<p class="muted">Nothing saved yet. Open an article and press Save; it then stays readable even if the publisher removes it.</p>';
+    return '<div class="nr-feed">' + saved.map(function (s) {
+      return '<article class="nr-card" role="button" tabindex="0" data-saved="' + esc(s.url) + '">' +
+        '<div class="nr-thumb">' + (s.hero ? '<img alt="" loading="lazy" src="' + esc(s.hero) + '">' : '<span>' + esc((s.source || "?").slice(0, 1).toUpperCase()) + "</span>") + "</div>" +
+        '<div class="nr-body"><div class="nr-title">' + esc(s.title) + "</div>" +
+        '<div class="nr-meta"><span class="nr-src">' + esc(s.source) + '</span><span class="nr-dot">·</span><span>' + esc(ago(s.published)) + '</span><span class="nr-dot">·</span><span class="nr-wordcount">' + Math.max(1, Math.round((s.words || 0) / 5)) + " words</span></div></div>" +
+        '<div class="nr-saved-row">' + icBtn("trash", ' data-unsave="' + esc(s.url) + '"', "Remove " + s.title, "danger") + "</div></article>";
+    }).join("") + "</div>";
+  }
+
+  // ---- settings ----
+  function settingsView() {
+    var p = S.prefs || {}, chosen = new Set(p.sources && p.sources.length ? p.sources : S.sources.map(function (s) { return s.id; }));
+    var groups = [{ g: "za", title: "South Africa (Front tab)" }, { g: "global", title: "Global tab" }, { g: "custom", title: "Your feeds (Front tab)" }];
+    var byGroup = { za: [], global: [], custom: [] };
+    S.sources.forEach(function (s) { (byGroup[s.custom ? "custom" : (s.group || "za")] || (byGroup[s.custom ? "custom" : (s.group || "za")] = [])).push(s); });
+    return '<section class="card"><h2>Sources</h2><p class="muted">Choose the publishers on your Front and Global tabs.</p>' +
+      groups.filter(function (G) { return (byGroup[G.g] || []).length; }).map(function (G) {
+        return '<h3 style="margin:12px 0 2px">' + esc(G.title) + "</h3>" +
+          (byGroup[G.g] || []).map(function (s) {
+        return '<label class="row" style="display:flex;gap:10px;align-items:center;padding:8px 0"><input type="checkbox" data-src-toggle="' + esc(s.id) + '"' + (chosen.has(s.id) ? " checked" : "") + (s.fixed && s.id === "top" ? "" : "") + '><span>' + esc(s.name) + (s.custom ? " <small class=\"muted\">(yours)</small>" : "") + "</span></label>";
+          }).join("");
+      }).join("") +
+      '<div class="nr-acts"><button class="btn primary" data-srckey>Apply</button></div></section>' +
+      '<section class="card"><h2>Add a feed</h2><p class="muted">Any news site\'s RSS or Atom feed address.</p>' +
+      '<label class="f">Name<input class="f" id="feedName" placeholder="My newspaper"></label>' +
+      '<label class="f">Feed address<input class="f" id="feedUrl" placeholder="https://example.co.za/rss" inputmode="url" spellcheck="false"></label>' +
+      '<div class="nr-acts"><button class="btn" data-feedadd>Add feed</button></div>' +
+      (p.custom && p.custom.length ? '<div>' + p.custom.map(function (c) { return '<div class="row nr-saved-row" style="padding:6px 0"><span>' + esc(c.name) + '</span><span class="tool-gap"></span>' + icBtn("trash", ' data-feeddel="' + esc(c.url) + '"', "Remove " + c.name, "danger") + "</div>"; }).join("") + "</div>" : "") +
+      "</section>" +
+      '<section class="card"><h2>About</h2><p class="muted">Articles are fetched by your Umbrel and shown as clean text with their photos - no ads, cookie banners or sign-in walls. Saved articles are kept on your JoolzApp account.</p></section>' +
+      '<section class="card"><h2>Account</h2><div class="nr-acts">' + (QA ? '<button class="btn" data-quick>Quick Access (PIN or pattern)</button>' : "") + '<button class="btn danger" data-signout>Sign out</button></div></section>' +
+      '<section class="card"><h2>Version history</h2>' + ((ver && ver.history) || []).slice().reverse().map(function (h) { return '<p class="muted"><b>v' + esc(h.version) + "</b> " + when(h.since) + (h.notes ? "<br>" + esc(h.notes) : "") + "</p>"; }).join("") + "</section>";
+  }
+
+  function render() {
+    if (!S) return;
+    menubar.hidden = settings; box.parentNode.hidden = settings || !!reading;
+    gear.setAttribute("aria-pressed", settings);
+    menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab && !reading); });
+    if (settings && document.activeElement && /^feed/.test(document.activeElement.id)) return;   // don't pull the form away while typing
+    if (settings) { main.innerHTML = settingsView(); return; }
+    if (reading) { main.innerHTML = art ? articleView() : '<p class="muted">Reading…</p>'; return; }
+    main.innerHTML = tab === "saved" ? savedView() : feed();
+    // the toolbar's source dropdown
+    var lbl = document.querySelector(".mb-select .mb-label"), menu = document.querySelector("[data-menu-for=source]");
+    var all = '<button type="button" class="mb-item" role="option" data-pick="" aria-selected="' + (src ? "false" : "true") + '">All sources</button>';
+    var g = GROUP[tab] || "za";
+    var mine = S.sources.filter(function (s) { return (s.group || "za") === g; }).map(function (s) { return '<button type="button" class="mb-item" role="option" data-pick="' + esc(s.id) + '" aria-selected="' + (src === s.id ? "true" : "false") + '">' + esc(s.name) + "</button>"; }).join("");
+    if (menu) menu.innerHTML = all + mine;
+    if (lbl) lbl.textContent = src ? (S.sources.filter(function (s) { return s.id === src; })[0] || {}).name || "All sources" : "All sources";
+  }
+  function load(refresh) {
+    clearTimeout(timer);
+    return api("GET", "api/state" + (refresh ? "?refresh=1" : "")).then(function (j) {
+      var first = !S;
+      S = j; items = j.items || []; saved = j.saved || [];
+      if (first) start();
+      if (window.JZBar) JZBar.setUser({ name: S.user.name });
+      render();
+      if (!items.length && !refresh) timer = setTimeout(function () { load(true); }, 8000);   // first fetch still warming up
+    }).catch(oops);
+  }
+  function start() {
+    var mine = pref("newsroom") || {};
+    if (mine.theme !== undefined && window.JZTheme) JZTheme.set(mine.theme, true);   // the theme choice follows the account
+    if (QA) QA.offer();
+  }
+
+  // ---- reading an article ----
+  function openArticle(url) {
+    reading = { url: url }; art = null; render();
+    window.scrollTo(0, 0);
+    return api("GET", "api/article?url=" + encodeURIComponent(url)).then(function (a) {
+      if (!reading || reading.url !== url) return;
+      art = a; render();
+    }).catch(function (e) {
+      reading = null;
+      if (e.code === "unreadable") { toast("That page could not be read."); render(); }
+      else oops(e);
+    });
+  }
+  function openSaved(url) {
+    reading = { url: url }; art = null; render();
+    window.scrollTo(0, 0);
+    return api("GET", "api/saved/article?url=" + encodeURIComponent(url)).then(function (a) {
+      if (!reading || reading.url !== url) return;
+      art = a; art.realUrl = url; render();
+    }).catch(function (e) { reading = null; oops(e); });
+  }
+  function saveArticle(url) {
+    return api("POST", "api/save", { url: url }).then(function (j) { saved = j.saved || saved; toast("Saved"); render(); }).catch(oops);
+  }
+  function unsave(url) {
+    return api("POST", "api/unsave", { url: url }).then(function (j) { saved = j.saved || []; toast("Removed"); if (reading && reading.url === url) render(); else render(); }).catch(oops);
+  }
+  function savePref(next) { return api("POST", "api/prefs", next).then(function (j) { S.prefs = j.prefs || S.prefs; }).catch(function () {}); }
+
+  document.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button]")) { e.preventDefault(); e.target.click(); } });
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-tab],[data-settings],[data-open],[data-saved],[data-back],[data-save],[data-unsave],[data-goto],[data-quick],[data-signout],[data-srckey],[data-feedadd],[data-feeddel],[data-pick],[data-logout]");
+    if (!t) return;
+    var d = t.dataset;
+    if (d.tab) { reading = null; tab = d.tab; settings = false; src = ""; render(); }
+    else if (t.hasAttribute("data-settings")) { reading = null; settings = !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; if (settings) render(); }).catch(function () {}); }
+    else if (d.open) openArticle(d.open);
+    else if (d.saved) openSaved(d.saved);
+    else if (t.hasAttribute("data-back")) { reading = null; render(); }
+    else if (d.save) saveArticle(d.save);
+    else if (d.unsave) unsave(d.unsave);
+    else if (d.goto) openArticle(d.goto);   // a link inside an article: read it here too
+    else if (t.hasAttribute("data-quick")) QA.manage();
+    else if (t.hasAttribute("data-signout") || t.hasAttribute("data-logout")) api("POST", "api/account/logout").catch(function () {}).then(function () { try { localStorage.removeItem("gd.token"); sessionStorage.removeItem("gd.token"); } catch (x) {} location.reload(); });
+    else if (t.hasAttribute("data-srckey")) {
+      var on = [].slice.call(document.querySelectorAll("[data-src-toggle]:checked")).map(function (c) { return c.dataset.srcToggle; });
+      savePref({ sources: on }).then(function () { toast("Sources saved"); load(true); });
+    }
+    else if (t.hasAttribute("data-feedadd")) {
+      var name = el("feedName").value.trim(), url = el("feedUrl").value.trim();
+      if (!name || !/^https?:\/\//.test(url)) return toast("Give the feed a name and address.");
+      var custom = ((S.prefs && S.prefs.custom) || []).concat([{ name: name, url: url }]);
+      savePref({ custom: custom }).then(function () { el("feedName").value = ""; el("feedUrl").value = ""; toast("Feed added"); load(true).then(function () { settings = true; render(); }); });
+    }
+    else if (d.feeddel) {
+      var keep = ((S.prefs && S.prefs.custom) || []).filter(function (c) { return c.url !== d.feeddel; });
+      savePref({ custom: keep }).then(function () { toast("Feed removed"); load(true).then(function () { settings = true; render(); }); });
+    }
+    else if (d.pick !== undefined && d.pick !== null) { src = d.pick; render(); }
+  });
+  box.addEventListener("input", function () { q = box.value.trim(); if (!reading && !settings) render(); });
+  el("tbRefresh").addEventListener("click", function () { var b = el("tbRefresh"); b.disabled = true; toast("Refreshing…"); load(true).then(function () { b.disabled = false; }); });
+  window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
+  load();
+})();

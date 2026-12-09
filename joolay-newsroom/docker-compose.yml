@@ -1,0 +1,24 @@
+# Newsroom. Source: src/newsroom in this repo, built by .github/workflows/build-images.yml. Keep the image tag equal to `version` in umbrel-app.yml.
+# <app data>/data holds the feed cache, the saved-article copies and the gnews link table. People sign in with their JoolzApp account.
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-newsroom_web_1
+      APP_PORT: 3941
+      # No Umbrel login for this app: Newsroom locks itself behind the JoolzApp account.
+      PROXY_AUTH_ADD: "false"
+
+  web:
+    image: ghcr.io/joolay/newsroom:1.0.0
+    restart: on-failure
+    stop_grace_period: 10s
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Host port 3942 gives it the LAN / Tailscale-address routes like the other apps, and lets Port Master keep its Tailscale name.
+    ports:
+      - "3942:3941"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    environment:
+      - POCKETBASE_APP_ID=newsroom
+      - POCKETBASE_APP_NAME=Newsroom
