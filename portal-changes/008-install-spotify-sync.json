@@ -1,6 +1,0 @@
-{
-  "id": "install-spotify-sync",
-  "title": "Install Spotify Sync",
-  "summary": "Adds Spotify Sync: your playlists, saved albums, song details and artwork kept on the Umbrel (no audio). Admin only. App Updater installs it once umbrelOS lists it.",
-  "ops": [ { "op": "install-app", "id": "joolay-spotify-sync" } ]
-}

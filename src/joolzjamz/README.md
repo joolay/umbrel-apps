@@ -1,6 +1,6 @@
 # JoolzJamz
 
-A copy of Spotify Sync that also manages the downloaded music files.
+Started as a copy of Spotify Sync (since removed) and also manages the downloaded music files.
 
 ## Downloaded music
 A download mark sits on the cover of every downloaded song, playlist and album (a count such as 3/12 when only part of one
