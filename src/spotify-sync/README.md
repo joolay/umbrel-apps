@@ -6,7 +6,7 @@ Keeps a copy of your Spotify **playlists, saved albums, track details and artwor
 Playing streams from Spotify inside the app. **Save** makes a copy of a song, a playlist or an album as music files
 (mp3 or m4a, with a choice of bitrate) — into the app's `Saved/` folder on the Umbrel, or straight to the device you
 are using (a single song arrives as its own file; bigger saves as a zip). Songs already saved are skipped, so a save
-resumes. Lyrics come from Spotify itself (the lyrics the Spotify app shows) and are embedded in the file's tags, with a synced `.lrc` side file next to it.
+resumes. Songs carry their genre (from the artist) and an explicit flag: lists show an E badge, Settings can hide explicit songs or artwork, and the Songs tab has a genre filter. The player crossfades between songs (Settings, up to 12 s) and has a Lyrics button showing Spotify's lyrics for the playing song, line by line. Lyrics are also embedded in saved files' tags, with a synced `.lrc` side file next to them.
 Format, bitrate and destination are picked once in Settings and serve every Save button. The Music folder
 (where songs go on the Umbrel) is chosen in Settings with a folder picker — grant a folder to the app in Umbrel's app
 settings first (it appears under `/umbrel/home` or `/umbrel/external` in the picker).

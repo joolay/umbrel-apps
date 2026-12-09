@@ -81,6 +81,7 @@ http.createServer(async (req, res) => {
       return send(res, 200, { dir, dirs, roots: ROOTS, parent: path.dirname(dir) !== dir && ROOTS.some(r => path.dirname(dir) === r || path.dirname(dir).startsWith(r + path.sep)) ? path.dirname(dir) : "" });
     }
     if (p === "/api/search") return send(res, 200, { songs: await lib.search(url.searchParams.get("q")) });
+    if (p === "/api/lyrics") return send(res, 200, { lyrics: await lib.fetchLyrics({ id: String(url.searchParams.get("track") || "") }) });
     // The zipped songs from a finished save job ("to this device"): the key belongs to that one job.
     if (p === "/api/save/zip") {
       const f = lib.savedZip(String(url.searchParams.get("key") || ""));
@@ -127,6 +128,9 @@ http.createServer(async (req, res) => {
         if (["mp3", "m4a"].includes(b.saveFormat)) next.saveFormat = b.saveFormat;
         if ([128, 192, 256, 320].includes(+b.saveRate)) next.saveRate = +b.saveRate;
         if (["umbrel", "device"].includes(b.saveDest)) next.saveDest = b.saveDest;
+        if (typeof b.hideEx === "boolean") next.hideEx = b.hideEx;
+        if (typeof b.hideArt === "boolean") next.hideArt = b.hideArt;
+        if (Number.isFinite(+b.crossfade)) next.crossfade = Math.max(0, Math.min(12, Math.round(+b.crossfade)));
         await pb.setAppPref(user.id, next); return send(res, 200, { ok: true });
       }
     }

@@ -11,8 +11,9 @@ const fake = async (url, o) => {
   if (url.includes("/image/")) return json({});
   if (url.endsWith("/me")) return json({ id: "me", display_name: "Z" });
   if (url.includes("/me/playlists")) return json({ items: [{ id: "p1", name: "Mine", owner: { id: "me" }, items: { total: 1 }, images: img }, { id: "p2", name: "Theirs", owner: { id: "x" }, images: img }] });
-  if (url.includes("/me/albums")) return json({ items: [{ album: { id: "al1", name: "../..", artists: [{ name: ".." }], total_tracks: 2, images: img, tracks: { items: [{ id: "t2", name: "Deep cut", artists: [{ name: "B" }] }] } } }] });
-  if (url.includes("/playlists/p1/items")) return json({ items: [{ item: { id: "t1", name: "Song", artists: [{ name: "AC/DC" }], album: { id: "al2", name: "LP", images: img }, duration_ms: 1000 } }, { item: null }] });
+  if (url.includes("/me/albums")) return json({ items: [{ album: { id: "al1", name: "../..", artists: [{ name: ".." }], total_tracks: 2, images: img, tracks: { items: [{ id: "t2", name: "Deep cut", artists: [{ name: "B", id: "ar2" }] }] } } }] });
+  if (url.includes("/playlists/p1/items")) return json({ items: [{ item: { id: "t1", name: "Song", explicit: true, artists: [{ name: "AC/DC", id: "ar1" }], album: { id: "al2", name: "LP", images: img }, duration_ms: 1000 } }, { item: null }] });
+  if (url.includes("/artists?ids=")) return json({ artists: [{ id: "ar1", name: "AC/DC", genres: ["hard rock"] }, { id: "ar2", name: "B", genres: ["jazz"] }] });
   if (url.endsWith("/playlists/p1/tracks")) { edits.push([o.method, JSON.parse(o.body)]); return json({ snapshot_id: "s" }); }
   if (url.endsWith("/playlists/p1/followers")) { edits.push([o.method, "unfollow"]); return json({}); }
   if (url.endsWith("/playlists/p1") && o && o.method === "PUT") { edits.push(["PUT", JSON.parse(o.body)]); return json({}); }
@@ -37,6 +38,9 @@ const fake = async (url, o) => {
   const s = lib.state();
   assert.deepStrictEqual(s.stats, { playlists: 2, albums: 1, tracks: 2 });
   assert.deepStrictEqual(lib.songs().map(t => t.title), ["Deep cut", "Song"]);
+  assert.strictEqual(lib.songs().find(t => t.id === "t1").explicit, 1);   // explicit badge
+  assert.strictEqual(lib.songs().find(t => t.id === "t1").genres, "hard rock");   // genres come from the first artist
+  assert.strictEqual(lib.songs().find(t => t.id === "t2").genres, "jazz");
   assert.strictEqual(lib.albumTracks("al1")[0].id, "t2");
   assert(fs.existsSync(lib.coverFile(lib.song("t1"))));
   assert.strictEqual(s.job.errors, 0, s.job.message);
