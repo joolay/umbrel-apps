@@ -7,7 +7,7 @@ tagline: The day's news, clean and readable, from many publishers
 description: >-
   Newsroom gathers the news from many publishers and shows each article inside the app as clean text with its photos -
   no ads, cookie banners, sign-in walls or having to open the publisher's page. The Front tab covers South Africa
-  (IOL, News24, TimesLIVE, EWN, SABC News, Google News) and the Global tab the world (Zeteo, Al Jazeera, WION, Reuters).
+  (IOL, News24, TimesLIVE, EWN, SABC News, Google News) and the Global tab the world (Zeteo, Al Jazeera).
   Choose your sources in Settings, add any RSS feed, and save articles to read later; your reading list follows your JoolzApp account.
 developer: joolay
 website: https://github.com/joolay/umbrel-apps/tree/main/src/newsroom
@@ -19,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Cleaner reading: articles are now picked out with Mozilla Readability (and News24 and TimesLIVE from their own article data), without adverts, related stories, promos or links in the text. Topic pages no longer show as headlines, SABC News now shows news instead of company press releases, subscriber or blocked stories say so, and saving is more reliable and secure."
+releaseNotes: "Cleaner reading: articles are now picked out with Mozilla Readability (and News24 and TimesLIVE from their own article data), without adverts, related stories, promos or links in the text. Topic pages no longer show as headlines, SABC News now shows news instead of company press releases, Reuters and WION were removed because they refuse to be read in the app, subscriber or blocked stories say so, and saving is more reliable and secure."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-newsroom/icon.svg

@@ -19,10 +19,7 @@ const DEFAULTS = [
   { id: "ewn", name: "EWN", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:ewn.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.ewn.co.za", group: "za", fixed: true },
   { id: "sabc", name: "SABC News", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:sabcnews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.sabcnews.com", group: "za", fixed: true },
   { id: "zeteo", name: "Zeteo", kind: "rss", url: "https://zeteo.substack.com/feed", site: "https://www.zeteo.com", group: "global", fixed: true },
-  { id: "aljazeera", name: "Al Jazeera", kind: "rss", url: "https://www.aljazeera.com/xml/rss/all.xml", site: "https://www.aljazeera.com", group: "global", fixed: true },
-  { id: "wion", name: "WION", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:wionews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.wionews.com", group: "global", fixed: true },
-  // Reuters has no public feed of its own any more; it comes via a Google News site query.
-  { id: "reuters", name: "Reuters", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:reuters.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.reuters.com", group: "global", fixed: true }
+  { id: "aljazeera", name: "Al Jazeera", kind: "rss", url: "https://www.aljazeera.com/xml/rss/all.xml", site: "https://www.aljazeera.com", group: "global", fixed: true }
 ];
 
 const sha1 = s => crypto.createHash("sha1").update(String(s)).digest("hex");
