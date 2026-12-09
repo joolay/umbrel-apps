@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -u
+# The folders JoolzJamz mounts must exist before it starts: umbrelOS only creates External and Network once a drive or share is added.
+root="${UMBREL_ROOT:-/home/umbrel/umbrel}"
+for dir in "$root/home" "$root/home/Music" "$root/external" "$root/network"; do
+	if [ ! -d "$dir" ]; then
+		mkdir -p -- "$dir" 2>/dev/null || true
+		chown 1000:1000 -- "$dir" 2>/dev/null || true
+	fi
+done

@@ -1,0 +1,46 @@
+manifestVersion: 1.1
+id: joolay-joolzjamz
+folderAccess:
+  - id: home
+    name: Home
+    note: Where JoolzJamz saves and manages music in your umbrelOS Home folder.
+    mounts:
+      - service: web
+        targetPath: /umbrel/home
+        readOnly: false
+  - id: external
+    name: External drive
+    note: Music on drives shown under External in the Files app.
+    mounts:
+      - service: web
+        targetPath: /umbrel/external
+        readOnly: false
+  - id: network
+    name: Network share
+    note: Music on locations shown under Network in the Files app.
+    mounts:
+      - service: web
+        targetPath: /umbrel/network
+        readOnly: false
+category: media
+name: JoolzJamz
+version: "1.0.0"
+tagline: Your music, saved and managed on your Umbrel
+description: >-
+  JoolzJamz keeps a copy of your Spotify playlists, saved albums, song details and cover art on your Umbrel.
+  Plays your music inside the app (Premium, streaming) and saves songs as music files in common formats and bitrates, to the Umbrel or your device. Sign in with your JoolzApp account (admin),
+  then connect Spotify from Settings on the app's https address. Music files are kept in your umbrelOS Home folder (Music) by default, and the Library tab edits and manages them.
+developer: joolay
+website: https://github.com/joolay/umbrel-apps/tree/main/src/joolzjamz
+dependencies: []
+repo: https://github.com/joolay/umbrel-apps
+support: https://github.com/joolay/umbrel-apps/issues
+port: 3945
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: "First release: JoolzJamz is Spotify Sync with a rebuilt Library tab (edit song details and cover art, move, play, download and delete saved files) and access to your Home folder, external drives and network shares."
+submitter: joolay
+submission: https://github.com/joolay/umbrel-apps
+icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-joolzjamz/icon.svg

@@ -1,0 +1,31 @@
+# JoolzJamz. Source: src/joolzjamz, built by .github/workflows/build-images.yml. Keep the image tag equal to `version` in umbrel-app.yml.
+# <app data>/data holds the SQLite database, the Spotify connection and spotify-library/ (artwork and playlist files).
+# Music files live outside the container: umbrelOS Home, External drives and Network shares (not the rest of the machine).
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-joolzjamz_web_1
+      APP_PORT: 3945
+      # No Umbrel login: the app locks itself behind the JoolzApp account (admin only).
+      PROXY_AUTH_ADD: "false"
+
+  web:
+    image: ghcr.io/joolay/joolzjamz:1.0.0
+    restart: on-failure
+    stop_grace_period: 1m
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Host port 3946 lets Port Master give it its https Tailscale name, which Spotify sign-in needs.
+    ports:
+      - "3946:3945"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${UMBREL_ROOT}/home:/umbrel/home
+      - ${UMBREL_ROOT}/external:/umbrel/external
+      - ${UMBREL_ROOT}/network:/umbrel/network
+    environment:
+      - POCKETBASE_APP_ID=joolzjamz
+      - POCKETBASE_APP_NAME=JoolzJamz
+      - JOOLZAPP_DASHBOARD=hidden
+      - DOWNLOAD_DIR=/data/spotify-library
+      - MUSIC_DIR=/umbrel/home/Music

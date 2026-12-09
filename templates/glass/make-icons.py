@@ -34,6 +34,7 @@ icons={
  'bds-payroll':('#047857','#34d399',f'<g transform="translate(124 126) scale(11)"><g {W} stroke-width="2.2"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H18v3"/><path d="M4 8.5v9A2.5 2.5 0 0 0 6.5 20H20V9H6.5A2.5 2.5 0 0 1 4 6.5"/><path d="M16.5 14.5h.5"/></g></g>'),
  'whatsapp-triage':('#0f766e','#25d366',f'<g {W} stroke-width="26"><path d="M152 152h208a28 28 0 0 1 28 28v128a28 28 0 0 1-28 28H238l-70 56v-56h-16a28 28 0 0 1-28-28V180a28 28 0 0 1 28-28z"/><path d="M204 250l38 38 74-82"/></g>'),
  'spotify-sync':('#15803d','#22c55e',f'<g {W} stroke-width="24"><path d="M384 232a130 130 0 0 0-232-48M152 128v56h56"/><path d="M128 280a130 130 0 0 0 232 48M360 384v-56h-56"/><path d="M232 300v-96l76-16v88"/><circle cx="210" cy="302" r="22"/><circle cx="286" cy="278" r="22"/></g>'),
+ 'joolzjamz':('#a21caf','#e879f9',f'<g {W} stroke-width="24"><path d="M384 232a130 130 0 0 0-232-48M152 128v56h56"/><path d="M128 280a130 130 0 0 0 232 48M360 384v-56h-56"/><path d="M232 300v-96l76-16v88"/><circle cx="210" cy="302" r="22"/><circle cx="286" cy="278" r="22"/></g>'),
  'kiosk-manager':('#be123c','#fb7185',f'<g {W} stroke-width="24"><rect x="126" y="150" width="260" height="170" rx="28"/><path d="M256 320v46M196 366h120"/></g>'),
  'newsroom':('#1d4ed8','#60a5fa',f'<g transform="translate(128 128) scale(10.66)"><g {W} stroke-width="2.1"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></g></g>'),
 }
