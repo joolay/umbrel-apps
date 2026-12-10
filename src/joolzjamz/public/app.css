@@ -51,8 +51,9 @@ select.f{width:100%;font-size:16px;margin-top:4px}
 #tbQueue{position:relative}
 #tbQueue b{position:absolute;top:2px;right:2px;background:var(--accent);color:var(--accent-t);font-size:.6rem;line-height:1;padding:2px 4px;border-radius:99px;min-width:14px;text-align:center}
 .ss-now-row{background:var(--chip)}
-.ss-status{padding:8px 14px;display:flex;flex-direction:column;gap:4px}
-.ss-status p{margin:0;font-size:.85rem}
+.jz-dock>.topbar.ss-has,.topbar.ss-has{position:relative}
+.ss-synced{position:absolute;left:8px;right:8px;bottom:5px;min-height:46px;z-index:2;display:flex;align-items:center;justify-content:center;padding:4px 14px;border-radius:var(--r-sm);border:1px solid var(--glass-line);background:var(--solid);color:var(--text);box-shadow:var(--shadow);font:600 .82rem/1.3 inherit;font-family:inherit;text-align:center;cursor:pointer;animation:ss-in .2s ease}
+@keyframes ss-in{from{opacity:0;transform:translateY(-6px)}}
 .ss-mini{height:5px;margin-top:4px}
 .ss-grow{flex:1;min-width:0}
 .ss-ptime{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}

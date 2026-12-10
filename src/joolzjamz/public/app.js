@@ -251,6 +251,7 @@
       }).join("") + (list.length ? "" : '<p class="muted">Spotify lists no releases for this artist.</p>');
   }
   function reconnect() {
+    if (!S.connected) return '<p class="muted">Spotify not connected. Connect it in Settings.</p>';
     return S.needsReconnect ? '<section class="card ss-recon"><p>Connect Spotify again to use the heart button, Home and Artists.</p><button class="btn primary" data-connect>Connect again</button></section>' : "";
   }
   function setLike(type, id, on) {
@@ -281,28 +282,41 @@
     if (!d.open) d.show();
   }
   // The sync button: a ring that fills as the library is read (a turning arc until the size of the job is known).
-  var wasSyncing = false, doneT = 0;
+  var wasSyncing = false, doneT = 0, seenSync = null, syncedT = 0;
+  // After a sync the library's totals show across the top bar for a few seconds (tap to close).
+  function showSynced() {
+    var bar = document.querySelector(".topbar"), st = S.stats, old = el("synced");
+    if (old) old.remove();
+    clearTimeout(syncedT);
+    var n = document.createElement("button"); n.type = "button"; n.id = "synced"; n.className = "ss-synced"; n.setAttribute("role", "status");
+    n.textContent = st.playlists + " playlists · " + st.albums + " albums · " + st.tracks + " songs · synced " + when(S.job.finishedAt);
+    n.onclick = function () { n.remove(); };
+    bar.classList.add("ss-has"); bar.appendChild(n);
+    syncedT = setTimeout(function () { n.remove(); }, 5000);
+  }
   function keepSyncBtn() {
     var b = el("tbSync"); if (!b || !S) return;
     var j = S.job, c = b.querySelector("circle"), run = !!j.running, wait = run && !j.total;
     b.hidden = !S.connected;
     b.classList.toggle("busy", run); b.classList.toggle("wait", wait);
     if (run) { clearTimeout(doneT); b.classList.remove("done"); c.style.strokeDashoffset = String(wait ? 75 : 100 - (j.pct || 0)); }
-    else if (wasSyncing) {   // close the ring, hold it a moment, then say how it went
+    else if (wasSyncing || (seenSync !== null && (j.finishedAt || "") !== seenSync)) {   // close the ring, hold it a moment, then say how it went
       b.classList.add("done"); c.style.strokeDashoffset = "0";
       doneT = setTimeout(function () { b.classList.remove("done"); c.style.strokeDashoffset = "100"; }, 2000);
-      toast(j.errors ? "Sync finished, " + j.errors + (j.errors === 1 ? " problem: " : " problems. Last: ") + (j.message || "some artwork didn't load") : "Library synced");
+      if (j.errors) toast("Sync finished, " + j.errors + (j.errors === 1 ? " problem: " : " problems. Last: ") + (j.message || "some artwork didn't load"));
+      if (j.finishedAt) showSynced();
     }
     b.title = run ? "Syncing" + (wait ? "" : " \u2014 " + (j.pct || 0) + "%") : "Sync library";
     b.setAttribute("aria-label", b.title);
     wasSyncing = run;
+    if (!run) seenSync = j.finishedAt || "";
   }
   function syncNow() {
     if (!S || S.job.running) return toast("Already syncing");
     api("POST", "api/sync", { what: "all" }).then(load).catch(function (e) { load(); oops(e); });
   }
   // A sync the Umbrel starts by itself shows too: look now and then, and only redraw when one is running.
-  setInterval(function () { if (!document.hidden && S && S.connected && !S.job.running) api("GET", "api/state").then(function (j) { if (j.job.running) load(); }).catch(function () {}); }, 20000);
+  setInterval(function () { if (!document.hidden && S && S.connected && !S.job.running) api("GET", "api/state").then(function (j) { if (j.job.running || (j.job.finishedAt || "") !== (S.job.finishedAt || "")) load(); }).catch(function () {}); }, 20000);
   function keepDlBtn() { var b = el("tbDl"), ring = b ? b.querySelector(".tb-ring") : null, c = ring && ring.querySelector("circle"), d = S && S.dl; if (!b) return; b.hidden = !(d && (d.running || d.finishedAt)); if (!ring || !c) return;
     var pct = d && d.running ? Math.max(0, Math.min(100, Math.round(d.done / Math.max(1, d.total) * 100))) : 0;
     ring.hidden = !d || !d.running; c.style.strokeDashoffset = String(100 - pct); b.title = d && d.running ? "Downloads \u2014 " + pct + "%" : "Downloads"; }
@@ -421,13 +435,6 @@
       if (!settings && (q || tab === "songs")) render(); }).catch(function () { songsKey = ""; });
   }
 
-  function overview() {
-    var j = S.job, st = S.stats, d = S.dl;
-    return '<section class="card ss-status"><p class="muted">' + st.playlists + " playlists · " + st.albums + " albums · " + st.tracks + " songs · " +
-      (j.running ? "syncing " + esc(j.label) + (j.total ? " " + j.done + "/" + j.total : "") : j.finishedAt ? "synced " + when(j.finishedAt) : S.connected ? "connected" + (S.spotifyName ? " as " + esc(S.spotifyName) : "") : "Spotify not connected") +
-      (d && d.running ? " · saving " + d.done + "/" + d.total : d && d.finishedAt && !d.cancel ? " · saved " + d.files : "") + "</p>" +
-      (j.running && j.total ? '<div class="ss-bar ss-mini"><i style="width:' + Math.round(j.done / j.total * 100) + '%"></i></div>' : "") + "</section>";
-  }
   function saving() {
     var d = S.dl;
     if (!d || !d.ready || !d.key || d.key === lastZip) return "";   // the finished folder, straight to this device
@@ -583,7 +590,7 @@
     if (settings && document.activeElement && /^(cid|setFmt|setRate|setDest|hideEx|hideArt)$/.test(document.activeElement.id)) return;
     menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
     if (!dlg.open) shown = [];
-    main.innerHTML = settings ? settingsView() : page ? saving() + artistPage() : q ? results() : overview() + reconnect() + saving() + (tab === "home" ? homeView() : tab === "artists" ? artistsView() : tab === "albums" ? albums() : tab === "songs" ? songsView() : '<div class="ss-new">' + (S.connected ? '<button class="btn" data-newpl>' + IC.plus + " New playlist</button>" : "") + "</div>" + playlists());
+    main.innerHTML = settings ? settingsView() : page ? saving() + artistPage() : q ? results() : reconnect() + saving() + (tab === "home" ? homeView() : tab === "artists" ? artistsView() : tab === "albums" ? albums() : tab === "songs" ? songsView() : '<div class="ss-new">' + (S.connected ? '<button class="btn" data-newpl>' + IC.plus + " New playlist</button>" : "") + "</div>" + playlists());
   }
   function load() {
     clearTimeout(timer);
