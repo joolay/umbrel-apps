@@ -19,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "The Front tab now keeps to South African publishers, in Top stories and in every subject. The Global tab has its own international Top stories."
+releaseNotes: "The Front tab now keeps to South African publishers, in Top stories and in every subject. The Global tab has international Top stories and the world news from IOL, News24, TimesLIVE and EWN."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-newsroom/icon.svg
