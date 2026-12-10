@@ -3,6 +3,7 @@
 // Roles: admin = everything incl. eMD settings and the bin; doctor = the dentist, everything except the admin-only items by default (editable in Access); assistant = search, read and write notes and imaging; receptionist = search, read and add imaging (no clinical notes).
 "use strict";
 const http = require("http");
+const zlib = require("zlib");
 const fs = require("fs");
 const path = require("path");
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
@@ -465,7 +466,9 @@ async function emdLp(req, res, url) {
   if (write) audit(user, "emdlp." + req.method.toLowerCase(), undefined, { path: decodeURIComponent(target.split("?")[0]).slice(-70), q: (target.split("?")[1] || "").replace(/\+/g, " ").slice(0, 120) });
   let r; try { r = await lp.handle({ method: req.method, target, headers: req.headers, body }); } catch (e) { return deny(e.status || 502, e.status ? e.message : "Could not reach eMD."); }
   const h = { "content-type": r.type, "cache-control": r.staticFile ? "private, max-age=600" : "no-store" }; if (r.disposition) h["content-disposition"] = r.disposition; if (r.location) h.location = r.location;
-  res.writeHead(r.status, h); return res.end(r.buf);
+  /* eMD's page and scripts are large: send text compressed, so they arrive sooner on a phone */
+  let out = r.buf; if (out.length > 1400 && /^(text\/|application\/(x-)?(javascript|json))/i.test(r.type) && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) { out = zlib.gzipSync(out, { level: 5 }); h["content-encoding"] = "gzip"; h.vary = "accept-encoding"; }
+  res.writeHead(r.status, h); return res.end(out);
 }
 function emdLpAsset(req, res, url) {
   const user = currentUser(req); if (!user || user.disabled) { res.writeHead(401); return res.end(); }

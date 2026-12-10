@@ -11,3 +11,12 @@ html.bds-lp .form-control,html.bds-lp select,html.bds-lp textarea,html.bds-lp in
 html.bds-lp label,html.bds-lp .control-label,html.bds-lp td,html.bds-lp th,html.bds-lp p{color:var(--text,#1b2233)}
 html.bds-lp .btn-default,html.bds-lp .btn-sm{border-radius:var(--r-pill,99px)!important}
 html.bds-lp .modal-content,html.bds-lp .ui-dialog{background:var(--solid,#fbfcfe)!important;color:var(--text,#1b2233)!important;border-radius:var(--r,18px)!important}
+/* the new patient forms opened from an appointment: solid, one flat sheet, tighter spacing */
+html.bds-new,html.bds-new body,html.bds-new .main-panel,html.bds-new #mainPanelCont{background:#fbfcfe!important}
+html.bds-new .content,html.bds-new .container-fluid{padding:0 6px!important;margin:0!important}
+html.bds-new .card{background:#fbfcfe!important;border:0!important;box-shadow:none!important;margin:0!important}
+html.bds-new .card-content{padding:6px!important}
+html.bds-new hr{display:none!important}
+html.bds-new .form-group{margin:0 0 10px!important;padding:0!important}
+html.bds-new label,html.bds-new .control-label{display:block;margin:0 0 4px!important;font-size:14px!important;font-weight:600;color:#1b2233!important}
+html.bds-new .form-control,html.bds-new select,html.bds-new input[type=text],html.bds-new input[type=email],html.bds-new input[type=date],html.bds-new input[type=tel],html.bds-new input[type=number]{width:100%!important;min-height:44px;box-sizing:border-box;margin:0!important;padding:8px 14px!important;font-size:16px!important;background-color:#eef1f8!important;border:1px solid #d5dbe8!important}

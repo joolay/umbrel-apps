@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.14.0"
+version: "0.14.1"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Calendar: new Legend (from the Legend button) with redesigned status icons, which also replace eMD's icons on the appointments. Appointment colours can be changed in Settings > Calendar: Glass (new default), Pastel, Vivid, Earth or your own; every status keeps its own colour. In an appointment window, Create new patient, Auto Member and Self registration now open in BDS over the calendar instead of asking you to use eMD."
+releaseNotes: "New patient, Auto Member and Self registration from an appointment now open on a solid sheet with the title and Done at the top, tidier fields and no stray drop-downs. The form also opens faster: eMD is loaded while the appointment window is open."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
