@@ -160,7 +160,8 @@ http.createServer(async (req, res) => {
     if (p === "/api/img") return serveImage(res, url.searchParams.get("u") || "", url.searchParams.get("r") || "");
     const prefs = prefsOf(user);
     if (p === "/api/state") {
-      const st = feeds.state(prefs, url.searchParams.get("refresh") === "1");
+      if (url.searchParams.get("refresh") === "1") await feeds.refreshNow(prefs);
+      const st = feeds.state(prefs);
       return send(res, 200, {
         sources: st.sources.map(s => ({ id: s.id, name: s.name, kind: s.kind, group: s.group || "za", custom: !!s.custom, count: (st.bySource[s.id] || []).length })),
         items: st.items.map(listed),

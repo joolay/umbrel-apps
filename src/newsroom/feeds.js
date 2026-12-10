@@ -256,6 +256,12 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     return c;
   }
 
+  // For a person's own refresh: wait for their sources to answer, but never longer than ms.
+  function refreshNow(prefs, ms = 10000) {
+    const on = prefs && Array.isArray(prefs.sources) && prefs.sources.length ? new Set(prefs.sources) : null;
+    let t;
+    return Promise.race([Promise.allSettled(sourcesOf(prefs).filter(s => !on || on.has(s.id)).map(refresh)), new Promise(r => { t = setTimeout(r, ms); })]).then(() => clearTimeout(t));
+  }
   function state(prefs, force) {
     const sources = sourcesOf(prefs);
     const enabled = new Set(prefs && Array.isArray(prefs.sources) && prefs.sources.length ? prefs.sources : sources.map(s => s.id));
@@ -303,5 +309,5 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     if (t.unref) t.unref();
   };
 
-  return { DEFAULTS, ADDED, withNewSources, TOPICS, topic, find, sourcesOf, state, refresh, start, resolveUrl, decodeGnews, parseFeed, parsePage, _entities: entities };
+  return { DEFAULTS, ADDED, withNewSources, TOPICS, topic, find, sourcesOf, state, refreshNow, refresh, start, resolveUrl, decodeGnews, parseFeed, parsePage, _entities: entities };
 };

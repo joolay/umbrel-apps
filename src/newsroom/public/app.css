@@ -123,3 +123,13 @@ html.nr-snap{scroll-snap-type:y proximity;scroll-padding-top:calc(var(--dock-h,1
 .nr-feed.v-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media (min-width:700px){.nr-feed.v-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:1024px){.nr-feed.v-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* ---- refresh: top-bar button with a mouse; pull to refresh on touch screens ---- */
+@media (pointer:coarse){#tbRefresh{display:none}}
+html{overscroll-behavior-y:contain}
+#tbRefresh.spin svg,.nr-pull.spin svg{animation:nr-spin .8s linear infinite}
+@keyframes nr-spin{to{transform:rotate(360deg)}}
+.nr-pull{position:fixed;left:50%;top:calc(var(--dock-h,150px) - 12px);z-index:19;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--glass-strong);border:1px solid var(--glass-line);box-shadow:var(--shadow);color:var(--muted);pointer-events:none}
+.nr-pull[hidden]{display:none}
+.nr-pull svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nr-pull.ready,.nr-pull.spin{color:var(--accent)}
