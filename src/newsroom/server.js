@@ -26,13 +26,13 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 // Pages and data need a sign-in; the sign-in page and its own files do not.
-const OPEN = new Set(["/gate.html", "/sso.html", "/gate.css", "/gate.js", "/pwtoggle.js", "/quick-ui.js", "/glass.css", "/theme-global.js", "/jz.js", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/icon-maskable-512.png"]);
+const OPEN = new Set(["/gate.html", "/sso.html", "/gate.css", "/gate.js", "/pwtoggle.js", "/quick-ui.js", "/glass.css", "/sw.js", "/theme-global.js", "/jz.js", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/icon-maskable-512.png"]);
 const SETUP = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5"><title>Newsroom</title><body style="font:16px system-ui;text-align:center;padding:15vh 20px"><h2>Almost there</h2><p>Newsroom is waiting to be linked to your JoolzApp account. In Portal Admin &gt; Changes, check "Limited login for each app". This page refreshes by itself.</p>';
 
-function file(res, name) {
+function file(res, name, extra) {
   const f = path.join(PUBLIC_DIR, path.normalize(name));
   if (!f.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end("Not found"); }
-  res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" });
+  res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache", ...extra });
   fs.createReadStream(f).pipe(res);
 }
 const body = async req => JSON.parse((await readBody(req)).toString() || "{}");
@@ -142,7 +142,7 @@ http.createServer(async (req, res) => {
     if (PREVIEW) {   // NEWSROOM_PREVIEW=1: the app runs signed-out for a quick look (tests and screenshots only)
       if (p === "/api/state") return send(res, 200, previewState());
       if (p === "/api/article") { let fi = null; for (const it of feeds.state({}).items) if (it.url === url.searchParams.get("url")) fi = it; const art = await readArticle(String(url.searchParams.get("url") || ""), fi); return art.textLen ? send(res, 200, art) : send(res, 404, { code: "unreadable", message: "Could not read that page." }); }
-      if (isPage) return file(res, "/index.html");
+      if (isPage) return file(res, "/index.html", { "x-newsroom": "app" });
       if (fs.existsSync(path.join(PUBLIC_DIR, path.normalize(p)))) return file(res, p);
     }
     if (!pb.enabled) {   // fail closed
@@ -155,7 +155,7 @@ http.createServer(async (req, res) => {
       return user ? send(res, 403, { code: "no_access", message: gateOf(user).message }) : send(res, 401, { code: "signin_required", message: "Sign in to continue." });
     }
     if (req.method !== "GET" && !/application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { message: "JSON only." });
-    if (isPage) { feeds.state(prefsOf(user)); return file(res, "/index.html"); }   // warm the cache while the page loads
+    if (isPage) { feeds.state(prefsOf(user)); return file(res, "/index.html", { "x-newsroom": "app" }); }   // sw.js keeps only this page for offline use, never the sign-in page   // warm the cache while the page loads
 
     if (p === "/api/img") return serveImage(res, url.searchParams.get("u") || "", url.searchParams.get("r") || "");
     const prefs = prefsOf(user);

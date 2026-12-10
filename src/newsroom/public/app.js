@@ -9,7 +9,7 @@
   function api(method, path, body) {
     var h = {}; if (token()) h["x-gd-token"] = token(); if (method !== "GET") h["content-type"] = "application/json";
     return fetch(path.replace(/^\//, ""), { method: method, headers: h, body: method === "GET" ? undefined : JSON.stringify(body || {}) }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { if (r.ok) return j; var e = new Error(j.message || "Error " + r.status); e.status = r.status; e.code = j.code; throw e; });
+      return r.json().catch(function () { return {}; }).then(function (j) { if (r.ok) { if (r.headers && r.headers.get("x-offline")) j._offline = true; return j; } var e = new Error(j.message || "Error " + r.status); e.status = r.status; e.code = j.code; throw e; });
     });
   }
   var QA = window.JZQuick ? JZQuick({ app: "newsroom", name: "Newsroom", request: api }) : null;
@@ -17,7 +17,56 @@
   function pref(k) { return S && S.user && S.user.prefs ? S.user.prefs[k] : undefined; }
   function el(id) { return document.getElementById(id); }
   function toast(msg) { var t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3500); }
-  var oops = function (e) { if (e.status === 401) location.reload(); else toast(e.message || "Something went wrong."); };
+  var oops = function (e) { if (e.status === 401) location.reload(); else toast(!e.status && (offline || e instanceof TypeError) ? "You're offline. Saved articles still open." : e.message || "Something went wrong."); };
+
+  // ---- offline reading: saved articles and their photos are kept on this device (needs the https address) ----
+  var offline = false, kept = {}, syncing = false, again = false, signedOut = false;
+  var canKeep = false;
+  try { canKeep = !!(window.isSecureContext && navigator.serviceWorker && window.caches); } catch (x) { /* some private or boxed-in browsers refuse even the question */ }
+  if (canKeep) {
+    navigator.serviceWorker.register("sw.js").catch(function () { canKeep = false; });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+  }
+  var abs = function (u) { return new URL(u, document.baseURI).href; };
+  function keepOne(cache, url) {   // the response from the cache, fetched into it first if need be
+    return cache.match(url, { ignoreVary: true }).then(function (hit) {
+      if (hit) return hit;
+      return fetch(url, { headers: token() ? { "x-gd-token": token() } : {} }).then(function (r) {
+        if (!r.ok || r.redirected || signedOut) return null;
+        return cache.put(url, r.clone()).then(function () { return r; });
+      }).catch(function () { return null; });
+    });
+  }
+  function syncOffline() {
+    if (!canKeep || offline || signedOut) return;
+    if (syncing) { again = true; return; }
+    syncing = true;
+    var want = {}, have = {}, list = saved.slice(0, 200);
+    caches.open("nr-saved").then(function (cache) {
+      var keep = function (u) { if (!u) return Promise.resolve(null); u = abs(u); want[u] = 1; return keepOne(cache, u); };
+      return list.reduce(function (chain, s) {
+        return chain.then(function () {
+          return keep("api/saved/article?url=" + encodeURIComponent(s.url)).then(function (r) {
+            if (!r) return;
+            return r.clone().json().then(function (a) {
+              var pics = [a.hero, s.hero, "api/thumb?u=" + encodeURIComponent(s.url)].concat((a.blocks || []).map(function (b) { return b.t === "img" ? b.src : ""; }));
+              return Promise.all(pics.map(keep)).then(function () { have[s.url] = 1; });
+            });
+          }).catch(function () {});
+        });
+      }, Promise.resolve()).then(function () {
+        return cache.keys().then(function (keys) { return Promise.all(keys.filter(function (k) { return !want[k.url]; }).map(function (k) { return cache.delete(k); })); });   // no longer saved
+      });
+    }).catch(function () {}).then(function () {
+      syncing = false; kept = have;
+      if (again) { again = false; return syncOffline(); }
+      if (S && !reading && (tab === "saved" || settings)) render();
+    });
+  }
+  function forget() {   // signing out leaves nothing of yours on the device
+    signedOut = true;
+    return canKeep ? Promise.all([caches.delete("nr-saved"), caches.delete("nr-shell")]).catch(function () {}) : Promise.resolve();
+  }
 
   // Time ago on the cards; full regional date and time inside an article.
   function ago(ts) {
@@ -137,7 +186,7 @@
     if (!list.length) return empty("Nothing matches your search.");
     return '<div class="nr-feed v-' + view() + '">' + list.map(function (s) {
       return tile({ open: "data-saved", url: s.url, image: s.hero, source: s.source, published: s.published, title: s.title,
-        extra: Math.max(1, Math.round((s.words || 0) / 1000)) + " min read",   // words = characters of text
+        extra: Math.max(1, Math.round((s.words || 0) / 1000)) + " min read" + (kept[s.url] ? " · on this device" : ""),   // words = characters of text
         button: '<button type="button" class="nr-save danger" data-unsave="' + esc(s.url) + '" aria-label="' + esc("Remove " + s.title) + '" title="Remove">' + IC.trash + "</button>" });
     }).join("") + "</div>";
   }
@@ -162,6 +211,7 @@
       '<div class="nr-acts"><button class="btn" data-feedadd>Add feed</button></div>' +
       (p.custom && p.custom.length ? '<div>' + p.custom.map(function (c) { return '<div class="nr-row"><span>' + esc(c.name) + '</span>' + icBtn("trash", ' data-feeddel="' + esc(c.url) + '"', "Remove " + c.name, "danger") + "</div>"; }).join("") + "</div>" : "") +
       "</section>" +
+      '<section class="card"><h2>Offline reading</h2><p class="muted">' + (canKeep ? Object.keys(kept).length + " of " + saved.length + " saved articles are on this device and open without a connection. On an iPhone or iPad, add Newsroom to your Home Screen so they are kept." : "Not available at this address. Open Newsroom by its https address to read saved articles without a connection.") + "</p></section>" +
       '<section class="card"><h2>About</h2><p class="muted">Articles are fetched by your Umbrel and shown as clean text with their photos - no ads, cookie banners or sign-in walls. Saved articles are kept on your JoolzApp account.</p></section>' +
       '<section class="card"><h2>Account</h2><div class="nr-acts">' + (QA ? '<button class="btn" data-quick>Quick Access (PIN or pattern)</button>' : "") + '<button class="btn danger" data-signout>Sign out</button></div></section>' +
       '<section class="card"><h2>Version history</h2>' + ((ver && ver.history) || []).slice().reverse().map(function (h) { return '<p class="muted"><b>v' + esc(h.version) + "</b> " + when(h.since) + (h.notes ? "<br>" + esc(h.notes) : "") + "</p>"; }).join("") + "</section></div>";
@@ -205,7 +255,7 @@
     if (settings && document.activeElement && /^feed/.test(document.activeElement.id)) return;   // don't pull the form away while typing
     if (settings) { document.documentElement.classList.remove("nr-snap"); main.innerHTML = settingsView(); return; }
     if (reading) { main.innerHTML = art ? articleView() : empty("Reading…"); return; }
-    main.innerHTML = tab === "saved" ? savedView() : feed();
+    main.innerHTML = (offline ? '<p class="nr-offline">Offline: your saved articles and the last headlines.</p>' : "") + (tab === "saved" ? savedView() : feed());
     // the toolbar's source dropdown
     var lbl = document.querySelector(".mb-select .mb-label"), menu = document.querySelector("[data-menu-for=source]");
     var g = GROUP[tab] || "za";
@@ -226,9 +276,12 @@
     return api("GET", "api/state" + (refresh ? "?refresh=1" : "")).then(function (j) {
       var first = !S;
       S = j; items = j.items || []; saved = j.saved || [];
+      offline = !!j._offline;
+      if (first && offline) { tab = "saved"; if (canKeep) caches.open("nr-saved").then(function (c) { saved.forEach(function (s) { c.match(abs("api/saved/article?url=" + encodeURIComponent(s.url)), { ignoreVary: true }).then(function (r) { if (r) { kept[s.url] = 1; if (tab === "saved" && !reading) render(); } }); }); }); }
       if (first) start();
       if (window.JZBar) JZBar.setUser({ name: S.user.name });
       render();
+      syncOffline();
       if (!items.length && !refresh) timer = setTimeout(function () { load(true); }, 8000);   // first fetch still warming up
     }).catch(oops);
   }
@@ -243,6 +296,7 @@
 
   // ---- reading an article ----
   function openArticle(url) {
+    if (offline && isSaved(url)) { markRead(url); return openSaved(url); }
     if (!reading) listY = window.scrollY;
     markRead(url);
     reading = { url: url }; art = null; render();
@@ -252,8 +306,9 @@
       art = a; render();
     }).catch(function (e) {
       reading = null;
-      if (e.code === "unreadable") { toast("That page could not be read."); render(); }
+      if (e.code === "unreadable") toast("That page could not be read.");
       else oops(e);
+      render();
     });
   }
   function openSaved(url) {
@@ -263,13 +318,13 @@
     return api("GET", "api/saved/article?url=" + encodeURIComponent(url)).then(function (a) {
       if (!reading || reading.url !== url) return;
       art = a; art.realUrl = url; render();
-    }).catch(function (e) { reading = null; oops(e); });
+    }).catch(function (e) { reading = null; oops(e); render(); });
   }
   function saveArticle(url) {
-    return api("POST", "api/save", { url: url }).then(function (j) { saved = j.saved || saved; toast("Saved"); render(); }).catch(oops);
+    return api("POST", "api/save", { url: url }).then(function (j) { saved = j.saved || saved; toast("Saved"); render(); syncOffline(); }).catch(oops);
   }
   function unsave(url) {
-    return api("POST", "api/unsave", { url: url }).then(function (j) { saved = j.saved || []; toast("Removed"); if (reading && reading.url === url) render(); else render(); }).catch(oops);
+    return api("POST", "api/unsave", { url: url }).then(function (j) { saved = j.saved || []; toast("Removed"); render(); syncOffline(); }).catch(oops);
   }
   function savePref(next) { return api("POST", "api/prefs", next).then(function (j) { if (j.prefs) { var mine = S.prefs || {}; S.prefs = j.prefs; ["view", "read", "visit", "since"].forEach(function (k) { if (next[k] === undefined && mine[k] !== undefined) S.prefs[k] = mine[k]; }); } }).catch(function () {}); }
 
@@ -287,7 +342,7 @@
     else if (d.unsave) unsave(d.unsave);
     else if (d.goto) openArticle(d.goto);   // a link inside an article: read it here too
     else if (t.hasAttribute("data-quick")) QA.manage();
-    else if (t.hasAttribute("data-signout") || t.hasAttribute("data-logout")) api("POST", "api/account/logout").catch(function () {}).then(function () { try { localStorage.removeItem("gd.token"); sessionStorage.removeItem("gd.token"); } catch (x) {} location.reload(); });
+    else if (t.hasAttribute("data-signout") || t.hasAttribute("data-logout")) forget().then(function () { return api("POST", "api/account/logout"); }).catch(function () {}).then(function () { try { localStorage.removeItem("gd.token"); sessionStorage.removeItem("gd.token"); } catch (x) {} location.reload(); });
     else if (t.hasAttribute("data-srckey")) {
       var on = [].slice.call(document.querySelectorAll("[data-src-toggle]:checked")).map(function (c) { return c.dataset.srcToggle; });
       savePref({ sources: on }).then(function () { toast("Sources saved"); load(true); });
@@ -350,5 +405,7 @@
   document.addEventListener("touchend", function () { release(true); });
   document.addEventListener("touchcancel", function () { release(false); });
   window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
+  window.addEventListener("offline", function () { offline = true; if (S) render(); });
+  window.addEventListener("online", function () { if (S) load(true); });
   load();
 })();
