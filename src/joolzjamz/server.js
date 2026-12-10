@@ -95,6 +95,8 @@ http.createServer(async (req, res) => {
       const tracks = lib.validId(pl) ? lib.tracksOf(pl) : lib.validId(al) ? lib.albumTracks(al) : [];
       return send(res, 200, { tracks: tracks.map(t => ({ ...t, saved: lib.isSaved(t.id) })) });
     }
+    if (p === "/api/album") { const j = await lib.albumPage(String(url.searchParams.get("id") || "")); return send(res, 200, { album: j.album, tracks: j.tracks.map(t => ({ ...t, saved: lib.isSaved(t.id) })) }); }
+    if (p === "/api/artist") return send(res, 200, await lib.artistPage(String(url.searchParams.get("id") || "")));
     if (p === "/api/songs") {
       const songs = lib.songs();
       return send(res, 200, { songs: songs.map(s => ({ ...s, saved: lib.isSaved(s.id) })) });
@@ -126,7 +128,7 @@ http.createServer(async (req, res) => {
     if (p === "/api/home") return send(res, 200, await lib.home(url.searchParams.get("range")));
     if (p === "/api/followed") return send(res, 200, { artists: lib.followedArtists() });
     if (p === "/api/followed/find") return send(res, 200, { artists: await lib.findArtists(url.searchParams.get("q")) });
-    if (p === "/api/search") return send(res, 200, { songs: await lib.search(url.searchParams.get("q")) });
+    if (p === "/api/search") return send(res, 200, await lib.search(url.searchParams.get("q")));
     if (p === "/api/lyrics") return send(res, 200, { lyrics: await lib.fetchLyrics({ id: String(url.searchParams.get("track") || "") }) });
     // The zipped songs from a finished save job ("to this device"): the key belongs to that one job.
     if (p === "/api/save/zip") {
@@ -151,7 +153,7 @@ http.createServer(async (req, res) => {
     if (p === "/api/spotify/token") return send(res, 200, { token: await lib.freshToken() });
     if (req.method === "POST") {
       if (p === "/api/play") { await lib.play(await body(req)); return send(res, 200, { ok: true }); }
-      if (p === "/api/save") { const b = await body(req); lib.startSave(String(b.kind || ""), String(b.id || ""), String(b.format || ""), +b.rate || 0, String(b.dest || "")); return send(res, 202, { ok: true }); }
+      if (p === "/api/save") { const b = await body(req); if (b.kind === "album") await lib.albumPage(String(b.id || "")).catch(() => {}); lib.startSave(String(b.kind || ""), String(b.id || ""), String(b.format || ""), +b.rate || 0, String(b.dest || "")); return send(res, 202, { ok: true }); }
       if (p === "/api/save/cancel") { lib.cancelSave(); return send(res, 200, { ok: true }); }
       if (p === "/api/save-root") {
         const dir = path.resolve(String((await body(req)).path || "."));
@@ -180,6 +182,7 @@ http.createServer(async (req, res) => {
       }
       if (p === "/api/prefs") {
         const b = await body(req), next = { ...(prefs["joolzjamz"] || {}) };
+        delete next.crossfade;   // feature removed in 1.1.0
         if (["light", "dark", ""].includes(b.theme)) next.theme = b.theme;
         if (["home", "playlists", "albums", "songs", "artists"].includes(b.tab)) next.tab = b.tab;
         if (["mp3", "m4a"].includes(b.saveFormat)) next.saveFormat = b.saveFormat;
@@ -187,7 +190,6 @@ http.createServer(async (req, res) => {
         if (["umbrel", "device"].includes(b.saveDest)) next.saveDest = b.saveDest;
         if (typeof b.hideEx === "boolean") next.hideEx = b.hideEx;
         if (typeof b.hideArt === "boolean") next.hideArt = b.hideArt;
-        if (Number.isFinite(+b.crossfade)) next.crossfade = Math.max(0, Math.min(12, Math.round(+b.crossfade)));
         await pb.setAppPref(user.id, next); return send(res, 200, { ok: true });
       }
     }

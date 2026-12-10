@@ -23,11 +23,13 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY, name TEXT, artist TEXT, released TEXT, total INTEGER, art TEXT, pos INTEGER);
     CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title TEXT, artist TEXT, album TEXT, album_id TEXT, track_no INTEGER, duration_ms INTEGER, art TEXT);
     CREATE TABLE IF NOT EXISTS album_tracks(album_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(album_id, pos));
+    CREATE TABLE IF NOT EXISTS browsed(album_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(album_id, pos));
+    CREATE TABLE IF NOT EXISTS browsed_albums(id TEXT PRIMARY KEY, name TEXT, artist TEXT, released TEXT, total INTEGER, art TEXT);
     CREATE TABLE IF NOT EXISTS followed(id TEXT PRIMARY KEY, name TEXT, art TEXT, pos INTEGER);
     CREATE TABLE IF NOT EXISTS playlist_tracks(playlist_id TEXT, pos INTEGER, track_id TEXT, PRIMARY KEY(playlist_id, pos));
     CREATE TABLE IF NOT EXISTS saved(path TEXT PRIMARY KEY, track_id TEXT, title TEXT, artist TEXT, album TEXT, format TEXT, size INTEGER, at TEXT);`);
 
-  for (const c of ["explicit INTEGER DEFAULT 0"]) try { db.exec("ALTER TABLE tracks ADD COLUMN " + c); } catch {}   // older libraries
+  for (const c of ["explicit INTEGER DEFAULT 0", "released TEXT DEFAULT ''"]) try { db.exec("ALTER TABLE tracks ADD COLUMN " + c); } catch {}   // older libraries
   const confFile = path.join(dataDir, "spotify.json");
   let conf = {}; try { conf = JSON.parse(fs.readFileSync(confFile, "utf8")); } catch {}
   const saveConf = () => { fs.writeFileSync(confFile + ".tmp", JSON.stringify(conf), { mode: 0o600 }); fs.renameSync(confFile + ".tmp", confFile); };
@@ -226,9 +228,9 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
       const a = db.prepare("INSERT OR REPLACE INTO albums VALUES(?,?,?,?,?,?,?)");
       albums.forEach((x, i) => a.run(x.id, x.name || "", (x.artists && x.artists[0] && x.artists[0].name) || "Unknown", x.release_date || "", x.total_tracks || (x.tracks && x.tracks.total) || 0, art(x.images), i));
       db.exec("DELETE FROM album_tracks");
-      const t = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit) VALUES(?,?,?,?,?,?,?,?,?)"), l = db.prepare("INSERT INTO album_tracks VALUES(?,?,?)");
+      const t = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit,released) VALUES(?,?,?,?,?,?,?,?,?,?)"), l = db.prepare("INSERT INTO album_tracks VALUES(?,?,?)");
       albums.forEach(x => ((x.tracks && x.tracks.items) || []).filter(s => s && validId(s.id)).forEach((s, i) => {
-        t.run(s.id, s.name || "", (s.artists || []).map(n => n.name).join(", "), x.name || "", x.id, s.track_number || 0, s.duration_ms || 0, art(x.images), s.explicit ? 1 : 0);
+        t.run(s.id, s.name || "", (s.artists || []).map(n => n.name).join(", "), x.name || "", x.id, s.track_number || 0, s.duration_ms || 0, art(x.images), s.explicit ? 1 : 0, x.release_date || "");
         l.run(x.id, i, s.id);
       }));
     });
@@ -241,9 +243,9 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     const items = (await pages(id === LIKED ? "/me/tracks?limit=50" : `/playlists/${id}/items?limit=50`, onRead)).map(x => x && (x.item || x.track)).filter(t => t && validId(t.id) && t.album);
     tx(() => {
       db.prepare("DELETE FROM playlist_tracks WHERE playlist_id=?").run(id);
-      const t = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit) VALUES(?,?,?,?,?,?,?,?,?)"), l = db.prepare("INSERT INTO playlist_tracks VALUES(?,?,?)");
+      const t = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit,released) VALUES(?,?,?,?,?,?,?,?,?,?)"), l = db.prepare("INSERT INTO playlist_tracks VALUES(?,?,?)");
       items.forEach((x, i) => {
-        t.run(x.id, x.name || "", (x.artists || []).map(a => a.name).join(", "), x.album.name || "", x.album.id || "", x.track_number || 0, x.duration_ms || 0, art(x.album.images), x.explicit ? 1 : 0);
+        t.run(x.id, x.name || "", (x.artists || []).map(a => a.name).join(", "), x.album.name || "", x.album.id || "", x.track_number || 0, x.duration_ms || 0, art(x.album.images), x.explicit ? 1 : 0, x.album.release_date || "");
         l.run(id, i, x.id);
       });
       db.prepare("UPDATE playlists SET synced_at=?, total=? WHERE id=?").run(new Date().toISOString(), items.length, id);
@@ -279,10 +281,10 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
   }
 
   const LIKEDCOL = "EXISTS(SELECT 1 FROM playlist_tracks k WHERE k.playlist_id='liked' AND k.track_id=t.id) liked";
-  const tracksOf = id => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit FROM playlist_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.playlist_id=? ORDER BY l.pos").all(id);
-  const albumTracks = id => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit FROM album_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.album_id=? ORDER BY l.pos").all(id);
+  const tracksOf = id => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit, t.released FROM playlist_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.playlist_id=? ORDER BY l.pos").all(id);
+  const albumTracks = id => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit, t.released FROM album_tracks l JOIN tracks t ON t.id=l.track_id WHERE l.album_id=? ORDER BY l.pos").all(id);
   // Every song seen in a synced playlist or a saved album (not ones since removed from both).
-  const songs = () => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, id, title, artist, album, duration_ms, art, explicit FROM tracks t WHERE id IN (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks) ORDER BY title COLLATE NOCASE").all();
+  const songs = () => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, id, title, artist, album, duration_ms, art, explicit, released FROM tracks t WHERE id IN (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks) ORDER BY title COLLATE NOCASE").all();
   const song = id => db.prepare("SELECT * FROM tracks WHERE id=?").get(id);
   const coverFile = t => albumFile(String(t.artist).split(", ")[0], t.album);
 
@@ -307,7 +309,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     let list = [], label = "";
     if (kind === "track") { const t = song(id); if (!t) throw fail(404, "That song isn't in your library. Sync first."); list = [t]; label = t.title; }
     else if (kind === "playlist") { list = tracksOf(id); label = (db.prepare("SELECT name FROM playlists WHERE id=?").get(id) || {}).name || "Playlist"; }
-    else if (kind === "album") { list = albumTracks(id); label = (db.prepare("SELECT name FROM albums WHERE id=?").get(id) || {}).name || "Album"; }
+    else if (kind === "album") { list = albumTracks(id); if (!list.length) list = browsedTracks(id); label = (db.prepare("SELECT name FROM albums WHERE id=? UNION ALL SELECT name FROM browsed_albums WHERE id=?").get(id, id) || {}).name || "Album"; }
     else throw fail(400, "Save a song, a playlist or an album.");
     if (!list.length) throw fail(404, "No songs saved yet. Sync the " + (kind === "album" ? "lists" : kind) + " first.");
     Object.assign(dl, { running: true, label: `${label} (${list.length} songs)`, done: 0, total: list.length, errors: 0, finishedAt: "", message: "", key: crypto.randomBytes(8).toString("hex"), ready: false, dest, files: 0, cancel: false, items: list.map(x => ({ title: x.title, artist: x.artist || "", pct: 0, state: "waiting" })), singleFile: "" });
@@ -382,7 +384,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     db.exec("UPDATE saved SET track_id=COALESCE((SELECT t.id FROM tracks t WHERE t.title=saved.title COLLATE NOCASE AND (t.artist=saved.artist COLLATE NOCASE OR instr(lower(t.artist), lower(saved.artist)||', ')=1) LIMIT 1),'') WHERE track_id=''");
   }
   const ensureScan = () => { if (!scanned) { scanned = true; scanSaved(); setInterval(scanSaved, 60000).unref(); } };
-  const savedList = () => { ensureScan(); return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit FROM saved s LEFT JOIN tracks t ON t.id=s.track_id ORDER BY s.artist, s.album, s.title COLLATE NOCASE").all(); };
+  const savedList = () => { ensureScan(); return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit, t.released FROM saved s LEFT JOIN tracks t ON t.id=s.track_id ORDER BY s.artist, s.album, s.title COLLATE NOCASE").all(); };
   
   // Library browsing: organize saved files by artist/album/playlist
   const libraryArtists = () => db.prepare("SELECT DISTINCT s.artist FROM saved s WHERE s.artist!='' ORDER BY s.artist COLLATE NOCASE").all().map(r => r.artist);
@@ -396,10 +398,10 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
   const librarySongs = (artist, album) => {
     artist = artist || ""; album = album || "";
     if (artist && album) {
-      return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit FROM saved s LEFT JOIN tracks t ON t.id=s.track_id WHERE s.artist=? AND s.album=? ORDER BY s.title COLLATE NOCASE").all(artist, album);
+      return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit, t.released FROM saved s LEFT JOIN tracks t ON t.id=s.track_id WHERE s.artist=? AND s.album=? ORDER BY s.title COLLATE NOCASE").all(artist, album);
     }
     if (artist) {
-      return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit FROM saved s LEFT JOIN tracks t ON t.id=s.track_id WHERE s.artist=? ORDER BY s.album, s.title COLLATE NOCASE").all(artist);
+      return db.prepare("SELECT s.path, s.track_id, s.title, s.artist, s.album, s.format, s.size, COALESCE(t.explicit, 0) explicit, t.released FROM saved s LEFT JOIN tracks t ON t.id=s.track_id WHERE s.artist=? ORDER BY s.album, s.title COLLATE NOCASE").all(artist);
     }
     return savedList();
   };
@@ -453,9 +455,50 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     await syncPlaylist(playlist).catch(() => {});
   }
 
+  // A song seen outside the library (an artist's album, a search, Home) is remembered so it can be played, queued and saved.
+  // It is in no playlist or saved album, so the library lists never show it.
+  function remember(t, album) {
+    db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit,released) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .run(t.id, t.name || "", (t.artists || []).map(a => a.name).join(", "), album.name || "", album.id || "", t.track_number || 0, t.duration_ms || 0, art(album.images), t.explicit ? 1 : 0, album.release_date || "");
+  }
+  const browsedTracks = id => db.prepare("SELECT " + LIKEDCOL + ", t.album_id, t.id, t.title, t.artist, t.album, t.duration_ms, t.art, t.explicit, t.released FROM browsed l JOIN tracks t ON t.id=l.track_id WHERE l.album_id=? ORDER BY l.pos").all(id);
+  const asAlbum = a => ({ id: a.id, name: a.name || "", artist: (a.artists && a.artists[0] && a.artists[0].name) || "Unknown", released: a.release_date || "", total: a.total_tracks || 0, art: art(a.images), group: a.album_type || "album" });
+
+  // One album with its songs: from the library when it is saved there, otherwise from Spotify.
+  async function albumPage(id) {
+    if (!validId(id)) throw fail(400, "Pick an album.");
+    const mine = db.prepare("SELECT * FROM albums WHERE id=?").get(id), had = mine ? albumTracks(id) : [];
+    if (had.length) return { album: mine, tracks: had };
+    const kept = db.prepare("SELECT * FROM browsed_albums WHERE id=?").get(id);
+    if (kept) return { album: kept, tracks: browsedTracks(id) };
+    const x = await api("/albums/" + id), items = [...((x.tracks && x.tracks.items) || [])];
+    if (x.tracks && x.tracks.next) items.push(...await pages(x.tracks.next));
+    const a = asAlbum(x);
+    tx(() => {
+      db.prepare("DELETE FROM browsed WHERE album_id=?").run(id);
+      items.filter(t => t && validId(t.id)).forEach((t, i) => { remember(t, x); db.prepare("INSERT INTO browsed VALUES(?,?,?)").run(id, i, t.id); });
+      db.prepare("INSERT OR REPLACE INTO browsed_albums VALUES(?,?,?,?,?,?)").run(id, a.name, a.artist, a.released, a.total, a.art);
+    });
+    return { album: a, tracks: browsedTracks(id) };
+  }
+  // Everything an artist has released, whether or not it is in your library. Ten at a time is the most every Spotify app may ask for.
+  async function artistPage(id) {
+    if (!validId(id)) throw fail(400, "Pick an artist.");
+    const who = await api("/artists/" + id), seen = new Map();
+    let url = `/artists/${id}/albums?include_groups=album,single,compilation&limit=10`;
+    for (let n = 0; url && n < 30; n++) {
+      if (url.startsWith("http") && !url.startsWith(API + "/")) break;
+      const j = await api(url);
+      for (const a of j.items || []) if (a && validId(a.id)) seen.set(a.id, a);
+      url = j.next;
+    }
+    const albums = [...seen.values()].map(asAlbum).sort((a, b) => b.released.localeCompare(a.released));
+    return { artist: asArtist(who), albums };
+  }
+
   // A song as Spotify describes it, in the shape the lists use.
   const isLiked = id => !!db.prepare("SELECT 1 FROM playlist_tracks WHERE playlist_id='liked' AND track_id=?").get(id);
-  const asSong = t => ({ id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: (t.album && t.album.name) || "", album_id: (t.album && t.album.id) || "", duration_ms: t.duration_ms || 0, art: art(t.album && t.album.images), explicit: t.explicit ? 1 : 0, liked: isLiked(t.id) ? 1 : 0 });
+  const asSong = t => ({ id: t.id, title: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), album: (t.album && t.album.name) || "", album_id: (t.album && t.album.id) || "", released: (t.album && t.album.release_date) || "", duration_ms: t.duration_ms || 0, art: art(t.album && t.album.images), explicit: t.explicit ? 1 : 0, liked: isLiked(t.id) ? 1 : 0 });
   const isFollowed = id => !!db.prepare("SELECT 1 FROM followed WHERE id=?").get(id);
   const asArtist = a => ({ id: a.id, name: a.name || "", art: art(a.images), followed: isFollowed(a.id) ? 1 : 0 });
   const followedArtists = () => db.prepare("SELECT id, name, art, 1 followed FROM followed ORDER BY name COLLATE NOCASE").all();
@@ -471,6 +514,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     let error = "";
     const get = url => api(url).then(j => j.items || []).catch(e => { error = e.message; return []; });
     const [recent, tracks, artists] = await Promise.all([get("/me/player/recently-played?limit=30"), get("/me/top/tracks?limit=20&time_range=" + range), get("/me/top/artists?limit=12&time_range=" + range)]);
+    for (const t of [...tracks, ...recent.map(x => x && x.track)]) if (t && validId(t.id) && t.album && !song(t.id)) remember(t, t.album);
     const once = new Map(); for (const x of recent) if (x && x.track && validId(x.track.id) && !once.has(x.track.id)) once.set(x.track.id, x.track);
     return { range, error, recent: [...once.values()].map(asSong), tracks: tracks.filter(t => t && validId(t.id)).map(asSong), artists: artists.filter(a => a && validId(a.id)).map(asArtist) };
   }
@@ -480,8 +524,8 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     if (!["track", "album", "artist"].includes(type) || !validId(id)) throw fail(400, "Nothing to save to your library.");
     const r = await fetchImpl(API + "/me/library?uris=" + encodeURIComponent(`spotify:${type}:${id}`), { method: on ? "PUT" : "DELETE", headers: { authorization: "Bearer " + await freshToken() }, signal: AbortSignal.timeout(20000) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Connect Spotify again (Settings) to allow this." : "Spotify: " + ((j.error && j.error.message) || r.status)); }
-    const put = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit) VALUES(?,?,?,?,?,?,?,?,?)");
-    const keep = (t, album) => put.run(t.id, t.name || "", (t.artists || []).map(a => a.name).join(", "), album.name || "", album.id || "", t.track_number || 0, t.duration_ms || 0, art(album.images), t.explicit ? 1 : 0);
+    const put = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit,released) VALUES(?,?,?,?,?,?,?,?,?,?)");
+    const keep = (t, album) => put.run(t.id, t.name || "", (t.artists || []).map(a => a.name).join(", "), album.name || "", album.id || "", t.track_number || 0, t.duration_ms || 0, art(album.images), t.explicit ? 1 : 0, album.release_date || "");
     if (type === "artist") {
       db.prepare("DELETE FROM followed WHERE id=?").run(id);
       if (on) { const a = await api("/artists/" + id); db.prepare("INSERT INTO followed VALUES(?,?,?,0)").run(id, a.name || "", art(a.images)); }
@@ -510,11 +554,22 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     return j.id;
   }
 
+  // Search all of Spotify. A year (1900 to 2099) narrows the songs and albums to that year: "black coffee 2021".
   async function search(q) {
     q = String(q || "").trim().slice(0, 100);
-    if (!q) return [];
-    const j = await api("/search?" + new URLSearchParams({ q, type: "track", limit: "10" }));
-    return ((j.tracks && j.tracks.items) || []).filter(t => t && validId(t.id)).map(asSong);
+    if (!q) return { songs: [], albums: [], artists: [] };
+    const year = (/(?:^|\s)((?:19|20)\d\d)(?=\s|$)/.exec(q) || [])[1];
+    const rest = year ? q.replace(year, " ").replace(/\s+/g, " ").trim() : q;
+    const dated = year ? `${rest} year:${year}`.trim() : q;
+    const find = (query, type) => api("/search?" + new URLSearchParams({ q: query, type, limit: "10" }));
+    const [main, who] = await Promise.all([find(dated, "track,album"), rest ? find(rest, "artist") : null]);
+    const tracks = ((main.tracks && main.tracks.items) || []).filter(t => t && validId(t.id));
+    for (const t of tracks) if (t.album && !song(t.id)) remember(t, t.album);
+    return {
+      songs: tracks.map(asSong),
+      albums: ((main.albums && main.albums.items) || []).filter(a => a && validId(a.id)).map(asAlbum),
+      artists: ((who && who.artists && who.artists.items) || []).filter(a => a && validId(a.id)).map(asArtist),
+    };
   }
   const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
   const have = (link, col) => `(SELECT COUNT(DISTINCT l.track_id) FROM ${link} l WHERE l.${col}=x.id AND l.track_id IN (SELECT track_id FROM saved)) n_saved, (SELECT COUNT(DISTINCT l.track_id) FROM ${link} l WHERE l.${col}=x.id) n_songs`;
@@ -522,9 +577,9 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     clientId: conf.clientId || "", connected: !!conf.refresh, needsReconnect: !!conf.refresh && !SCOPES.split(" ").every(allowed), spotifyName: conf.name || "", job: { ...job },
     dl: { ...dl }, saveRoot: saveRoot(),
     savedScanAt,
-    stats: { playlists: count("playlists") - (db.prepare("SELECT 1 FROM playlists WHERE id=?").get(LIKED) ? 1 : 0), albums: count("albums"), tracks: count("tracks") },
+    stats: { playlists: count("playlists") - (db.prepare("SELECT 1 FROM playlists WHERE id=?").get(LIKED) ? 1 : 0), albums: count("albums"), tracks: db.prepare("SELECT COUNT(*) n FROM (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks)").get().n },
     playlists: db.prepare(`SELECT x.*, ${have("playlist_tracks", "playlist_id")} FROM playlists x ORDER BY x.pos`).all(),
     albums: db.prepare(`SELECT x.*, ${have("album_tracks", "album_id")} FROM albums x ORDER BY x.pos`).all(),
   });
-  return { home, followedArtists, findArtists, setLiked, createPlaylist, manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
+  return { albumPage, artistPage, home, followedArtists, findArtists, setLiked, createPlaylist, manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
 };

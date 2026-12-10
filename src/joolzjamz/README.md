@@ -15,10 +15,10 @@ The Music folder is `Home/Music` until another is picked in Settings.
 Keeps a copy of your Spotify **playlists, saved albums, track details and artwork** on your Umbrel.
 
 ## Songs and saving
-Playing streams from Spotify inside the app. **Save** makes a copy of a song, a playlist or an album as music files
+**Play** uses the downloaded file when there is one (with cover and details on the lock screen) and otherwise streams from Spotify inside the app. Tapping an artist lists all their albums, in your library or not. The search box takes names and years. **Save** makes a copy of a song, a playlist or an album as music files
 (mp3 or m4a, with a choice of bitrate) — into the app's `Saved/` folder on the Umbrel, or straight to the device you
 are using (a single song arrives as its own file; bigger saves as a zip). Songs already saved are skipped, so a save
-resumes. Songs carry an explicit flag: lists show an E on the artwork, Settings can hide explicit songs or artwork. The player crossfades between songs (Settings, up to 12 s) and has a Lyrics button showing Spotify's lyrics for the playing song, line by line. Lyrics are also embedded in saved files' tags, with a synced `.lrc` side file next to them.
+resumes. Songs carry an explicit flag: lists show an E on the artwork, Settings can hide explicit songs or artwork. The player has a Lyrics button showing Spotify's lyrics for the playing song, line by line. Lyrics are also embedded in saved files' tags, with a synced `.lrc` side file next to them.
 Format, bitrate and destination are picked once in Settings and serve every Save button. The Music folder
 (where songs go on the Umbrel) is chosen in Settings with a folder picker — it offers Home, External
 and Network.
@@ -27,7 +27,7 @@ The folder is rescanned every minute, so files other apps add or remove there sh
 saved, each with its own progress and a Cancel button.
 
 ## The player
-The bottom player has previous/next, 15-second back and forward, a time display, and a download arrow that saves the
+The bottom player has previous/next, a progress bar you tap to jump, a time display, and a download arrow that saves the
 song now playing straight to the device.
 
 ## Playlists and the queue

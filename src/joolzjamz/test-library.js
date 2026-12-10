@@ -3,7 +3,7 @@ const assert = require("assert"), fs = require("fs"), os = require("os"), path =
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-"));
 const json = j => ({ ok: true, status: 200, headers: new Map(), json: async () => j, arrayBuffer: async () => new ArrayBuffer(3) });
 const img = [{ url: "https://i.scdn.co/image/a" }];
-const played = [], libraryCalls = [];
+const played = [], libraryCalls = [], searched = [];
 const edits = [];   // playlist changes made on Spotify: [method, body]
 const fake = async (url, o) => {
   if (url.includes("/me/player/play")) { played.push(JSON.parse(o.body)); return json({}); }
@@ -13,6 +13,10 @@ const fake = async (url, o) => {
   if (url.includes("/me/top/artists")) return json({ items: [{ id: "ar1", name: "AC/DC", images: img }] });
   if (url.includes("/me/library?uris=spotify%3Atrack") || url.includes("/me/library?uris=spotify%3Aartist")) { libraryCalls.push([o.method, decodeURIComponent(url.split("uris=")[1])]); return json({}); }
   if (url.endsWith("/me/playlists") && o && o.method === "POST") return json({ id: "new1" });
+  if (url.includes("/artists/ar1/albums")) return url.includes("offset=10") ? json({ items: [{ id: "al9", name: "Newer", album_type: "single", release_date: "2024-05-01", artists: [{ name: "AC/DC" }], images: img }], next: null })
+    : json({ items: [{ id: "al8", name: "Older", album_type: "album", release_date: "1980-07-25", total_tracks: 2, artists: [{ name: "AC/DC" }], images: img }], next: "https://api.spotify.com/v1/artists/ar1/albums?offset=10&limit=10" });
+  if (url.includes("/albums/al8") && !url.includes("/me/")) return json({ id: "al8", name: "Older", album_type: "album", release_date: "1980-07-25", artists: [{ name: "AC/DC" }], images: img, tracks: { items: [{ id: "n1", name: "Bells", artists: [{ name: "AC/DC" }], track_number: 1 }, { id: "n2", name: "Thrill", artists: [{ name: "AC/DC" }], track_number: 2 }], next: null } });
+  if (url.includes("/search?")) { const u = new URL(url); searched.push([u.searchParams.get("q"), u.searchParams.get("type")]); return json({ artists: { items: [{ id: "ar1", name: "AC/DC" }] }, albums: { items: [] }, tracks: { items: [{ id: "s1", name: "Found", artists: [{ name: "AC/DC" }], album: { id: "al8", name: "Older", release_date: "1980-07-25" } }] } }); }
   if (url.includes("/artists/ar1")) return json({ id: "ar1", name: "AC/DC", images: img });
   if (url.includes("/api/token")) return json({ access_token: "a", refresh_token: "r", expires_in: 3600, scope: "playlist-read-private user-follow-read" });
   if (url.includes("/image/")) return json({});
@@ -154,6 +158,23 @@ const fake = async (url, o) => {
   lib.deleteSaved(lib.savedList()[0].path);
   assert(lib.savedList().length === 0, "deletes follow the folder too");
   assert.throws(() => lib.setSaveRoot("not/absolute"), /folder picker/);
+  // An artist's releases (all pages, newest first) and one album's songs, without them joining the library.
+  const ap = await lib.artistPage("ar1");
+  assert.deepStrictEqual(ap.albums.map(a => [a.id, a.group]), [["al9", "single"], ["al8", "album"]]);
+  const before = lib.songs().length, tracksBefore = lib.state().stats.tracks;
+  const al = await lib.albumPage("al8");
+  assert.deepStrictEqual(al.tracks.map(t => [t.id, t.released]), [["n1", "1980-07-25"], ["n2", "1980-07-25"]]);
+  assert(al.album.name === "Older" && lib.songs().length === before && lib.state().stats.tracks === tracksBefore, "browsing adds nothing to the library");
+  assert.strictEqual((await lib.albumPage("al1")).tracks[0].id, "t2", "a saved album comes from the library");
+  lib.startSave("album", "al8", "mp3", 192, "umbrel");
+  await new Promise(ok => setTimeout(ok, 80));
+  assert.strictEqual(lib.savedList().filter(f => f.album === "Older").length, 2, "an album outside the library can be saved");
+  // Search by artist and year.
+  const found = await lib.search("ac/dc 1980");
+  assert.deepStrictEqual(searched, [["ac/dc year:1980", "track,album"], ["ac/dc", "artist"]]);
+  assert(found.songs[0].released === "1980-07-25" && found.artists[0].id === "ar1");
+  lib.startSave("track", "s1", "mp3", 192, "umbrel");   // a search result can be saved too
+  await new Promise(ok => setTimeout(ok, 50));
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("library tests passed");
 })().catch(e => { console.error(e); process.exit(1); });

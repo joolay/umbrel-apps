@@ -50,17 +50,17 @@
     var s = document.createElement("script"); s.id = "sdk"; s.src = "https://sdk.scdn.co/spotify-player.js"; s.onerror = function () { playErr = "Can't reach Spotify's player."; s.remove(); }; document.body.appendChild(s);
   }
   function nowPlaying(st) {
+    if (src === "file") return;   // a downloaded song is playing; Spotify's reports are not about it
     var t = st && st.track_window && st.track_window.current_track;
     el("player").hidden = !t; document.body.classList.toggle("playing", !!t);
     if (t && qi >= 0 && qi < queue.length) {
       var want = "spotify:track:" + queue[qi].id, got = (st.track_window.current_track.uri || "");
-      if (got !== want) { qi = queue.findIndex(function (s, i) { return i > qi && "spotify:track:" + s.id === got; }); drawQueue(); }   // someone skipped ahead
-      if (st.paused && st.position === 0 && pos && dur && pos >= dur - 2000) nextInQueue();
-    }
+      if (got !== want && !st.paused && st.position > 1500) { qi = queue.findIndex(function (s, i) { return i > qi && "spotify:track:" + s.id === got; }); drawQueue(); }   // someone skipped ahead
+      }
+    if (t && st.paused && st.position === 0 && pos && dur && pos >= dur - 2000 && (qi >= 0 || ai >= 0)) { pos = 0; next(1); return; }
     if (!t) return;
     paused = st.paused; pos = st.position; dur = st.duration;
-    if (paused) stopFade();
-    if ((t.uri || "") !== lastUri) { lastUri = t.uri || ""; nowId = t.id || ""; if (+listPrefs().crossfade) fade(1); if (lyOpen) drawLyrics(); }
+    if ((t.uri || "") !== lastUri) { lastUri = t.uri || ""; nowId = t.id || ""; if (lyOpen) drawLyrics(); }
     el("pArt").src = (t.album.images[0] || {}).url || ""; el("pTitle").textContent = t.name; el("pArtist").textContent = t.artists.map(function (a) { return a.name; }).join(", ");
     el("pPlay").innerHTML = paused ? ICON.play : ICON.pause; progress(); updLyrics();
   }
@@ -71,7 +71,7 @@
     if (sk) { sk.setAttribute("aria-valuemax", Math.round(dur / 1000)); sk.setAttribute("aria-valuenow", Math.round(at / 1000)); sk.setAttribute("aria-valuetext", clock(at) + " of " + clock(dur)); }
   }
   // Tap or drag the progress bar to jump to that point (arrow keys move 5 seconds).
-  function seekTo(ms) { if (!player || !dur) return; pos = Math.max(0, Math.min(dur - 500, Math.round(ms))); player.seek(pos); progress(); }
+  function seekTo(ms) { if (!dur || (src !== "file" && !player)) return; pos = Math.max(0, Math.min(dur - 500, Math.round(ms))); if (src === "file") audio.currentTime = pos / 1000; else player.seek(pos); progress(); }
   (function () {
     var sk = document.getElementById("pSeek");
     var point = function (e) { var r = sk.firstElementChild.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))) * dur; };
@@ -81,31 +81,62 @@
     sk.addEventListener("pointercancel", function () { seekAt = null; progress(); });
     sk.addEventListener("keydown", function (e) { var step = e.key === "ArrowRight" ? 5000 : e.key === "ArrowLeft" ? -5000 : 0; if (step) { e.preventDefault(); seekTo(pos + step); } });
   })();
-  // Crossfade (Settings, 0-12 s): the volume eases out over the song's last seconds and back in on the next one.
-  var BASE = 0.8, fading = null, lastUri = "";
-  function stopFade() { if (fading) { clearInterval(fading); fading = null; } if (player) try { player.setVolume(BASE); } catch (e) {} }
-  function fade(dir) {
-    if (!player) return; stopFade();
-    var cf = +listPrefs().crossfade || 0; if (!cf) return;
-    var total = cf * 1000, t0 = Date.now(), from = dir < 0 ? BASE : 0, to = dir < 0 ? 0 : BASE;
-    try { player.setVolume(from); } catch (e) { return; }
-    fading = setInterval(function () {
-      var k = Math.min(1, (Date.now() - t0) / total);
-      try { player.setVolume(from + (to - from) * k); } catch (e) {}
-      if (k >= 1) { clearInterval(fading); fading = null; }
-    }, 200);
-  }
+  var lastUri = "";   // the Spotify song last seen, to notice a change
   // The player's download arrow: save the song now playing, straight to the device, in the default format.
   (function () { var b = el("pLy"); if (b) b.addEventListener("click", function () { closePanes(); lyOpen = true; drawLyrics(); }); })();
-  (function () { var b = el("pDl"); if (b) b.addEventListener("click", function () { var now = el("pTitle").textContent, s = songs.filter(function (x) { return x.title === now; })[0]; if (!s) return toast("Nothing is playing."); var p = saveDefaults(); api("POST", "api/save", { kind: "track", id: s.id, format: p.format, rate: p.rate, dest: "device" }).then(function () { toast("Saving to this device"); load(); }).catch(oops); }); })();
-  setInterval(function () { if (!paused) { pos += 1000; progress(); updLyrics();
-    var cf = +listPrefs().crossfade || 0;
-    if (cf && dur && pos >= dur - cf * 1000 && !fading && qi >= 0 && queue.length) fade(-1);
-  } }, 1000);
+  (function () { var b = el("pDl"); if (b) b.addEventListener("click", function () { if (!nowId) return toast("Nothing is playing."); var p = saveDefaults(); api("POST", "api/save", { kind: "track", id: nowId, format: p.format, rate: p.rate, dest: "device" }).then(function () { toast("Saving to this device"); load(); }).catch(oops); }); })();
+  setInterval(function () { if (!paused) { pos = src === "file" ? audio.currentTime * 1000 : pos + 1000; progress(); updLyrics(); } }, 1000);
+  // Play uses the downloaded file when there is one (this page's own audio, so the phone can show the song), Spotify otherwise.
+  var audio = new Audio(), src = "sp", auto = [], ai = -1, unlocked = false, MS = navigator.mediaSession;
+  var SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+  // iPhones only let a page make sound from inside a tap, so the tap that starts a list claims both players at once.
+  function unlock() { if (player) player.activateElement(); if (unlocked || src === "file") return; unlocked = true; audio.src = SILENT; var r = audio.play(); if (r) r.catch(function () { unlocked = false; }); }
+  function localFor(id) { var f = byTrack[id] || []; return f.filter(function (x) { return /^(mp3|m4a)$/i.test(x.format); })[0] || f[0] || null; }
+  function findSong(id) {
+    var all = [shown, view && view.tracks || [], songs, queue, home && home.tracks || [], home && home.recent || []];
+    for (var i = 0; i < all.length; i++) for (var k = 0; k < all[i].length; k++) if (all[i][k].id === id) return all[i][k];
+    var f = localFor(id); return f ? { id: id, title: f.title, artist: f.artist, album: f.album, art: "" } : null;
+  }
+  function showPlayer(song) {
+    el("player").hidden = false; document.body.classList.add("playing");
+    el("pArt").src = song.art || ""; el("pTitle").textContent = song.title; el("pArtist").textContent = song.artist;
+  }
+  // What the lock screen shows and its buttons do. Only for downloaded songs: Spotify's player runs its own, and touching it can stop it on a locked phone.
+  var msOn = false;
+  function lockScreen(song, file) {
+    if (!MS || !window.MediaMetadata) return;
+    var pic = song.art || "api/library/cover?path=" + encodeURIComponent(file.path);
+    MS.metadata = new MediaMetadata({ title: song.title, artist: song.artist, album: song.album || file.album || "", artwork: [{ src: new URL(pic, location.href).href, sizes: "640x640", type: "image/jpeg" }] });
+    msOn = true;
+    var set = function (a, f) { try { MS.setActionHandler(a, f); } catch (e) {} };
+    set("play", function () { audio.play(); }); set("pause", function () { audio.pause(); });
+    set("nexttrack", function () { next(1); }); set("previoustrack", function () { next(-1); });
+    set("seekto", function (d) { seekTo(d.seekTime * 1000); });
+  }
+  function leaveLockScreen() {
+    if (!msOn) return; msOn = false; MS.metadata = null;
+    ["play", "pause", "nexttrack", "previoustrack", "seekto"].forEach(function (a) { try { MS.setActionHandler(a, null); } catch (e) {} });
+  }
+  function playFile(song, file) {
+    if (player) { player.activateElement(); if (src === "sp") player.pause(); }
+    src = "file"; unlocked = true; waiting = null;
+    pos = 0; dur = song.duration_ms || song.dur || 0; paused = false; nowId = song.id || "";
+    audio.src = fileUrl(file.path);
+    showPlayer(song); lockScreen(song, file); progress(); if (lyOpen) drawLyrics();
+    var r = audio.play(); if (r) r.catch(function (e) { if (e && e.name === "AbortError") return; paused = true; el("pPlay").innerHTML = ICON.play; toast(e && e.name === "NotAllowedError" ? "Press play to start." : "This downloaded file would not play here."); });
+  }
+  function stopFile() { if (src !== "file") return; src = "sp"; audio.pause(); audio.removeAttribute("src"); leaveLockScreen(); }
+  audio.addEventListener("play", function () { if (src !== "file") return; paused = false; el("pPlay").innerHTML = ICON.pause; });
+  audio.addEventListener("pause", function () { if (src !== "file") return; paused = true; el("pPlay").innerHTML = ICON.play; });
+  audio.addEventListener("loadedmetadata", function () { if (src === "file" && isFinite(audio.duration)) { dur = audio.duration * 1000; progress(); } });
+  audio.addEventListener("timeupdate", function () { if (src === "file") { pos = audio.currentTime * 1000; progress(); updLyrics(); } });
+  audio.addEventListener("ended", function () { if (src === "file") next(1); });
+
   var waiting = null, waitT = 0;
   function start_(w) { api("POST", "api/play", { device: device, type: w.type, id: w.id, track: w.track || "" }).catch(oops); }
   function reconnect_() { player.disconnect(); player.connect(); }   // connect alone does not announce the player again
-  function play(type, id, track) {
+  function playSpotify(type, id, track) {
+    stopFile(); pos = 0;
     if (playErr) return toast(playErr);
     if (player) player.activateElement();   // iPhone and iPad only allow sound from inside the tap
     if (device) return start_({ type: type, id: id, track: track });
@@ -121,7 +152,36 @@
       toast(window.Spotify ? "Spotify's player loaded but did not connect. Close this tab, open it again and retry." : "Spotify's player did not load. Check for a content blocker, or your connection.");
     }, 15000);
   }
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && player && !device) reconnect_(); });   // phones drop the player in the background
+  function playSong(song) { var f = localFor(song.id); if (f) playFile(song, f); else playSpotify("track", song.id); }
+  // A whole album or playlist with any downloaded song is played one song at a time here; one with none is left to Spotify.
+  function playAll(type, id, list) {
+    var any = list.some(function (x) { return localFor(x.id); });
+    if (!any) return playSpotify(type, id);
+    auto = vis(list); ai = -1; qi = -1; step(0);
+  }
+  function step(i) { if (i < 0 || i >= auto.length) return; ai = i; playSong(auto[i]); }
+  function play(type, id, track) {
+    if (type === "track") { var song = findSong(id); ai = -1; qi = -1; drawQueue(); if (song) return playSong(song); return playSpotify(type, id, track); }
+    var p = (type === "album" ? S.albums : S.playlists).filter(function (x) { return x.id === id; })[0];
+    if (view && view.id === id && view.type === type) return playAll(type, id, view.tracks);
+    if (p && !p.n_saved) { ai = -1; qi = -1; return playSpotify(type, id); }
+    if (savedFiles.length) unlock(); else if (player) player.activateElement();   // the songs are fetched first, and that loses the tap
+    tracksFor(type, id).then(function (list) { playAll(type, id, list); }).catch(oops);
+  }
+  function tracksFor(type, id) { return api("GET", type === "album" ? "api/album?id=" + encodeURIComponent(id) : "api/tracks?" + type + "=" + encodeURIComponent(id)).then(function (j) { return j.tracks; }); }
+  // Next and previous follow the queue or the list being played; otherwise Spotify's own order.
+  function next(by) {
+    if (by < 0 && pos > 3000) return seekTo(0);
+    if (qi >= 0) { if (qi + by >= 0 && qi + by < queue.length) playQueue(qi + by); else if (by > 0) { qi = -1; paused = true; el("pPlay").innerHTML = ICON.play; drawQueue(); } return; }
+    if (ai >= 0) { step(ai + by); return; }
+    if (src === "sp" && player) player[by > 0 ? "nextTrack" : "previousTrack"]();
+  }
+  function control(what) {
+    if (what === "nextTrack") return next(1);
+    if (what === "previousTrack") return next(-1);
+    if (src === "file") { if (audio.paused) audio.play(); else audio.pause(); return; }
+    if (player) player.togglePlay();
+  }
   // Icon buttons: compact, no wrapping or text overflow, a title for anyone who wonders what they do.
   var S_ = ' fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"', F_ = ' fill="currentColor"';
   var IC = {
@@ -162,7 +222,7 @@
   var followed = null, followedKey = "", artFound = null, artQ = "";
   function artistGrid(list, empty) {
     if (!list.length) return '<p class="muted">' + empty + "</p>";
-    return '<div class="ss-grid">' + list.map(function (a) { return '<article class="card ss-item ss-artist"><span class="ss-pic">' + img(a.art) + "</span><strong>" + esc(a.name) + '</strong><div class="ss-two">' + likeBtn("artist", a.id, a.followed, a.name) + "</div></article>"; }).join("") + "</div>";
+    return '<div class="ss-grid">' + list.map(function (a) { return '<article class="card ss-item ss-artist"><div class="ss-open" data-artist="' + esc(a.id) + '" role="button" tabindex="0" aria-label="Albums by ' + esc(a.name) + '"><span class="ss-pic">' + img(a.art) + "</span><strong>" + esc(a.name) + '</strong></div><div class="ss-two">' + likeBtn("artist", a.id, a.followed, a.name) + "</div></article>"; }).join("") + "</div>";
   }
   function artistsView() {
     var key = S.job.finishedAt || "-";
@@ -172,6 +232,24 @@
       (artFound ? "<h2>On Spotify</h2>" + artistGrid(artFound, "No artist found.") : "") +
       "<h2>You follow</h2>" + (followed === null ? '<p class="muted">Loading…</p>' : artistGrid(m ? followed.filter(m) : followed, S.needsReconnect ? "Connect Spotify again to see them." : "No artists yet. Sync, or find one above."));
   }
+  // One artist: everything they have released, whether or not it is in your library.
+  var page = null;   // { id, data, error }
+  function openArtist(id) {
+    closePanes(); settings = false; var asked = page = { id: id, data: null, error: "" };
+    render(); window.scrollTo(0, 0);
+    api("GET", "api/artist?id=" + encodeURIComponent(id)).then(function (j) { asked.data = j; }).catch(function (e) { asked.error = e.message; }).then(function () { if (page === asked) render(); });
+  }
+  function artistPage() {
+    var back = '<div class="ss-head" style="margin:0"><button class="btn small" data-artback>Back</button></div>';
+    if (!page.data) return back + '<p class="muted">' + (page.error ? esc(page.error) : "Loading…") + "</p>";
+    var a = page.data.artist, mine = {}; S.albums.forEach(function (x) { mine[x.id] = x; });
+    var list = page.data.albums.map(function (x) { return mine[x.id] ? Object.assign({}, x, { n_saved: mine[x.id].n_saved, n_songs: mine[x.id].n_songs }) : x; });
+    return back + '<section class="card ss-who"><span class="ss-pic">' + img(a.art) + "</span><h2>" + esc(a.name) + "</h2>" + likeBtn("artist", a.id, a.followed, a.name) + "</section>" +
+      [["album", "Albums"], ["single", "Singles and EPs"], ["compilation", "Compilations"]].map(function (g) {
+        var some = list.filter(function (x) { return x.group === g[0]; });
+        return some.length ? "<h2>" + g[1] + "</h2>" + albums(some) : "";
+      }).join("") + (list.length ? "" : '<p class="muted">Spotify lists no releases for this artist.</p>');
+  }
   function reconnect() {
     return S.needsReconnect ? '<section class="card ss-recon"><p>Connect Spotify again to use the heart button, Home and Artists.</p><button class="btn primary" data-connect>Connect again</button></section>' : "";
   }
@@ -179,7 +257,7 @@
     api("POST", "api/like", { type: type, id: id, on: on }).then(function () {
       var mark = function (list, key) { (list || []).forEach(function (x) { if (x.id === id) x[key] = on ? 1 : 0; }); };
       if (type === "track") { mark(shown, "liked"); mark(view && view.tracks, "liked"); if (home) { mark(home.tracks, "liked"); mark(home.recent, "liked"); } }
-      if (type === "artist") { if (home) mark(home.artists, "followed"); mark(artFound, "followed"); followedKey = ""; }
+      if (type === "artist") { if (home) mark(home.artists, "followed"); mark(artFound, "followed"); if (found) mark(found.artists, "followed"); if (page && page.data && page.data.artist.id === id) page.data.artist.followed = on ? 1 : 0; followedKey = ""; }
       songsKey = "";
       toast(type === "artist" ? (on ? "Following" : "Unfollowed") : type === "album" ? (on ? "Album saved" : "Album removed") : on ? "Added to Liked Songs" : "Removed from Liked Songs");
       load().then(function () { if (!dlg.open) return; if (songAt >= 0) showSong(songAt); else if (view) drawList(); });
@@ -268,9 +346,9 @@
     if (at >= 0 && kids[at]) box.scrollTop = kids[at].offsetTop - box.offsetHeight / 2 + kids[at].offsetHeight / 2;
   }
   function keepQueue() { try { localStorage.setItem("ssQueue", JSON.stringify(queue)); } catch (e) {} var n = el("tbQueueN"), b = el("tbQueue"); if (b) b.hidden = !S; if (n) { n.hidden = !queue.length; n.textContent = queue.length; } }
-  function nextInQueue() { if (qi + 1 < queue.length) playQueue(qi + 1); else { qi = -1; drawQueue(); } }
-  function playQueue(i) { qi = i; drawQueue(); play("track", queue[i].id); }
-  function addToQueue(t) { queue.push({ id: t.id, title: t.title, artist: t.artist, art: t.art || "", dur: t.duration_ms || 0, explicit: t.explicit || 0 }); keepQueue(); drawQueue(); toast("Added to queue"); }
+  function playQueue(i) { if (queue.some(function (x) { return localFor(x.id); })) unlock(); ai = -1; qi = i; drawQueue(); playSong(queue[i]); }
+  function addToQueue(t) { queue.push(queued(t)); keepQueue(); drawQueue(); toast("Added to queue"); }
+  function queued(t) { return { id: t.id, title: t.title, artist: t.artist, album: t.album || "", art: t.art || "", dur: t.duration_ms || 0, explicit: t.explicit || 0 }; }
   function drawQueue() {
     var d = el("dlg");
     if (qOpen) {
@@ -296,7 +374,7 @@
   function showArt() { return !listPrefs().hideArt; }
   function vis(list) { return listPrefs().hideEx ? list.filter(function (x) { return !x.explicit; }) : list; }
   var box = document.getElementById("q");
-  function match() { var words = q.toLowerCase().split(/\s+/); return function (x) { var s = [x.title, x.name, x.artist, x.album, x.owner].join(" ").toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); }; }
+  function match() { var words = q.toLowerCase().split(/\s+/); return function (x) { var s = [x.title, x.name, x.artist, x.album, x.owner, String(x.released || "").slice(0, 4)].join(" ").toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); }; }
   function clock(ms) { var s = Math.round(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
   function remember(list) { return list.map(function (t) { return shown.push(t) - 1; }); }
   function rows(list) {
@@ -314,21 +392,25 @@
     return "<h2>Songs in your library</h2>" + songList(vis(songs).filter(m), "No songs match.") +
       (extra.length ? '<h2>Other files in your music folder</h2><section class="card ss-list">' + fileRows(extra) + "</section>" : "") +
       (pl.length ? "<h2>Playlists</h2>" + playlists(pl) : "") + (al.length ? "<h2>Albums</h2>" + albums(al) : "") +
-      (S.connected ? "<h2>On Spotify</h2>" + (found === null ? '<button class="btn" data-find>Search all of Spotify</button>' : songList(found, "Nothing found on Spotify.")) : "");
+      (S.connected ? "<h2>On Spotify</h2>" + (found === null ? '<button class="btn" data-find>Search all of Spotify</button>' : spotifyResults()) : "");
+  }
+  function spotifyResults() {
+    if (!found.songs.length && !found.albums.length && !found.artists.length) return '<p class="muted">Nothing found on Spotify.</p>';
+    return (found.artists.length ? "<h2>Artists</h2>" + artistGrid(found.artists, "") : "") +
+      (found.albums.length ? "<h2>Albums</h2>" + albums(found.albums) : "") +
+      (found.songs.length ? "<h2>Songs</h2>" + songList(vis(found.songs), "No songs.") : "");
   }
   // One song: its cover, details, play and download.
   function showSong(i) {
     var t = shown[i]; if (!t) return;
     qOpen = false; fOpen = false; songAt = i;
-    var mine = songs.some(function (x) { return x.id === t.id; });
     var minePls = S.playlists.filter(function (p) { return p.readable && p.id !== "liked"; });
     dlg.innerHTML = '<div class="ss-head" style="margin:0 0 10px">' + (view ? '<button class="btn small" data-back>Back</button>' : "<span></span>") + '<button class="btn small" data-close>Close</button></div>' +
       '<div class="ss-song"><span class="ss-pic ss-big">' + img(t.art) + eMark(t) + '</span><h2>' + esc(t.title) + '</h2><p class="muted">' + esc(t.artist) + '</p><p class="muted">' + esc(t.album) + " · " + clock(t.duration_ms) + "</p>" +
       (byTrack[t.id] || []).map(function (f) { return '<div class="ss-track ss-file">' + badge("inline", "Downloaded") + "<div>Downloaded<small>" + esc(f.format) + " · " + mb(f.size || 0) + "</small></div>" + icBtn("edit", ' data-libedit="' + esc(f.path) + '"', "Edit or play the file") + icBtn("trash", ' data-savedel="' + esc(f.path) + '"', "Delete the file", "danger") + "</div>"; }).join("") +
-      '<div class="ss-acts">' + icBtn("play", ' data-play="track" data-id="' + esc(t.id) + '"', "Play " + t.title, "primary") + icBtn("queue", ' data-queue="' + i + '"', "Add " + t.title + " to queue") + likeBtn("track", t.id, t.liked, t.title) + (mine ? icBtn("save", ' data-save="track" data-id="' + esc(t.id) + '"', "Save " + t.title) : "") + "</div>" +
+      '<div class="ss-acts">' + icBtn("play", ' data-play="track" data-id="' + esc(t.id) + '"', "Play " + t.title, "primary") + icBtn("queue", ' data-queue="' + i + '"', "Add " + t.title + " to queue") + likeBtn("track", t.id, t.liked, t.title) + icBtn("save", ' data-save="track" data-id="' + esc(t.id) + '"', "Save " + t.title) + "</div>" +
       (S.connected && minePls.length ? '<div class="ss-dl"><label class="f">Add to playlist<select class="f" id="pladd">' + minePls.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") + '</select></label>' + icBtn("plus", ' data-pladd="' + esc(t.id) + '"', "Add to playlist") + "</div>" : "") +
-      (t.album_id && !S.albums.some(function (a) { return a.id === t.album_id; }) ? '<p><button class="btn small" data-like="album" data-id="' + esc(t.album_id) + '" data-on="1">Save album to your library</button></p>' : "") +
-      (mine ? "" : '<p class="muted">Not in your synced library, so there is nothing to save.</p>') + "</div>";
+      (t.album_id && !S.albums.some(function (a) { return a.id === t.album_id; }) ? '<p><button class="btn small" data-like="album" data-id="' + esc(t.album_id) + '" data-on="1">Save album to your library</button></p>' : "") + "</div>";
     if (!dlg.open) dlg.show();
   }
   // The song list is fetched again only after a sync changes the library.
@@ -482,10 +564,9 @@
       '<p class="muted">1. At developer.spotify.com create an app and add this Redirect URI:</p><code class="ss-code">' + esc(S.redirectUri) + "</code>" +
       (S.redirectUri.indexOf("https://") ? '<p class="muted">Spotify only accepts https. Open this app on its https (Tailscale) address to connect.</p>' : "") +
       '<label class="f">2. Client ID<input class="f" id="cid" autocomplete="off" spellcheck="false" value="' + esc(S.clientId) + '"></label><div class="ss-acts"><button class="btn primary" data-connect>Save and connect</button></div>') + "</section>" +
-      (function () { var lp = listPrefs(); return '<section class="card"><h2>Songs and saving</h2><p class="muted">Songs play here by streaming from Spotify (Premium, internet needed). Save makes a copy of each song as a music file (mp3 or m4a, with a bitrate of your choice) into the app\'s Saved folder on the Umbrel, or straight to the device you are using. Details, covers and lyrics are saved too.</p>' +
+      (function () { var lp = listPrefs(); return '<section class="card"><h2>Songs and saving</h2><p class="muted">Downloaded songs play from your Umbrel, with their details on the lock screen; the rest stream from Spotify (Premium, internet needed). Save makes a copy of each song as a music file (mp3 or m4a, with a bitrate of your choice) into the app\'s Saved folder on the Umbrel, or straight to the device you are using. Details, covers and lyrics are saved too.</p>' +
       '<label class="inline"><input type="checkbox" id="hideEx"' + (lp.hideEx ? " checked" : "") + '> Hide explicit songs (they otherwise show an E on the artwork)</label>' +
-      '<label class="inline"><input type="checkbox" id="hideArt"' + (lp.hideArt ? " checked" : "") + '> Hide album artwork in lists</label>' +
-      '<label class="f">Crossfade between songs<input type="range" id="setCf" min="0" max="12" step="1" value="' + (lp.crossfade || 0) + '"><small class="muted" id="cfVal">' + (lp.crossfade ? lp.crossfade + " s" : "Off") + '</small></label></section>'; })() +
+      '<label class="inline"><input type="checkbox" id="hideArt"' + (lp.hideArt ? " checked" : "") + '> Hide album artwork in lists</label></section>'; })() +
       (function () { var d = saveDefaults(); return '<section class="card"><h2>Saving</h2><p class="muted">Every Save button uses these.</p><div class="ss-dl">' +
         '<label class="f">Format<select class="f" id="setFmt">' + ["mp3", "m4a"].map(function (f) { return '<option' + (f === d.format ? " selected" : "") + ">" + f + "</option>"; }).join("") + '</select></label>' +
         '<label class="f">Bitrate<select class="f" id="setRate">' + [128, 192, 256, 320].map(function (r) { return '<option' + (r === d.rate ? " selected" : "") + ">" + r + "</option>"; }).join("") + '</select></label>' +
@@ -499,10 +580,10 @@
     if (!S) return;
     menubar.hidden = settings; box.parentNode.hidden = settings; gear.setAttribute("aria-pressed", settings);
     if (!settings && document.activeElement && document.activeElement.id === "artq") return;   // not while typing
-    if (settings && document.activeElement && /^(cid|setFmt|setRate|setDest|setCf|hideEx|hideArt)$/.test(document.activeElement.id)) return;
+    if (settings && document.activeElement && /^(cid|setFmt|setRate|setDest|hideEx|hideArt)$/.test(document.activeElement.id)) return;
     menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
     if (!dlg.open) shown = [];
-    main.innerHTML = settings ? settingsView() : q && tab !== "artists" ? results() : overview() + reconnect() + saving() + (tab === "home" ? homeView() : tab === "artists" ? artistsView() : tab === "albums" ? albums() : tab === "songs" ? songsView() : '<div class="ss-new">' + (S.connected ? '<button class="btn" data-newpl>' + IC.plus + " New playlist</button>" : "") + "</div>" + playlists());
+    main.innerHTML = settings ? settingsView() : page ? saving() + artistPage() : q ? results() : overview() + reconnect() + saving() + (tab === "home" ? homeView() : tab === "artists" ? artistsView() : tab === "albums" ? albums() : tab === "songs" ? songsView() : '<div class="ss-new">' + (S.connected ? '<button class="btn" data-newpl>' + IC.plus + " New playlist</button>" : "") + "</div>" + playlists());
   }
   function load() {
     clearTimeout(timer);
@@ -526,6 +607,7 @@
   function showList(type, id, retried) {
     qOpen = false; fOpen = false;
     var p = (type === "album" ? S.albums : S.playlists).filter(function (x) { return x.id === id; })[0];
+    if (type === "album") return void api("GET", "api/album?id=" + encodeURIComponent(id)).then(function (j) { view = { type: type, p: p || j.album, id: id, tracks: j.tracks }; drawList(); }).catch(oops);
     api("GET", "api/tracks?" + type + "=" + encodeURIComponent(id)).then(function (j) {
       view = { type: type, p: p, id: id, tracks: j.tracks, fetching: S.connected && !retried && !j.tracks.length };
       drawList();
@@ -537,7 +619,7 @@
     var p = view.p, vt = vis(view.tracks);
     var at = vt.length ? remember(vt) : [];
     dlg.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>' + esc(p.name) + '</h2><div class="ss-two">' + (view.type === "playlist" && view.id !== "liked" ? (p.readable ? icBtn("edit", ' data-plrename', "Rename " + p.name) : "") + icBtn("trash", ' data-pldelete', "Delete " + p.name, "danger") : "") + (view.type === "album" ? likeBtn("album", view.id, S.albums.some(function (a) { return a.id === view.id; }), p.name) : "") + icBtn("close", ' data-close', "Close") + "</div></div>" +
-      (vt.length ? '<div class="ss-acts" style="margin-top:0">' + icBtn("save", ' data-save="' + esc(view.type) + '" data-id="' + esc(view.id) + '"', "Save all of " + p.name, "primary") + "</div>" : "") +
+      (vt.length ? '<div class="ss-acts" style="margin-top:0">' + playBtn(view.type, view.id, p.name) + icBtn("queue", ' data-queue-list="' + esc(view.type) + '" data-id="' + esc(view.id) + '"', "Queue " + p.name) + icBtn("save", ' data-save="' + esc(view.type) + '" data-id="' + esc(view.id) + '"', "Save all of " + p.name) + "</div>" : "") +
       (vt.length ? vt.map(function (t, i) {
         return '<div class="ss-track" role="button" tabindex="0" data-song="' + at[i] + '">' + thumb(t, byTrack[t.id]) + "<div>" + esc(t.title) + "<small>" + esc(t.artist) + " · " + esc(t.album) + "</small></div><small>" + clock(t.duration_ms) + "</small>" +
           (view.type === "playlist" && view.id !== "liked" ? '<button class="btn small danger" data-plremove="' + esc(t.id) + '" data-pl="' + esc(view.id) + '" aria-label="Remove ' + esc(t.title) + ' from this playlist">✕</button>' : "") + "</div>";
@@ -550,17 +632,16 @@
     var t = e.target, mine = (S && S.user && S.user.prefs && (S.user.prefs["joolzjamz"] = S.user.prefs["joolzjamz"] || {})) || {};
     if (t.dataset.pick !== undefined) { if (t.checked) picked[t.dataset.pick] = 1; else delete picked[t.dataset.pick]; render(); }
     else if (t.id === "hideEx" || t.id === "hideArt") { mine[t.id] = t.checked; savePref(t.id === "hideEx" ? { hideEx: t.checked } : { hideArt: t.checked }); render(); }
-    else if (t.id === "setCf") { var v = Math.max(0, Math.min(12, Math.round(+t.value || 0))); mine.crossfade = v; savePref({ crossfade: v }); var l = el("cfVal"); if (l) l.textContent = v ? v + " s" : "Off"; if (!v) stopFade(); }
   });
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("[data-tab],[data-like],[data-newpl],[data-range],[data-settings],[data-open-settings],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout],[data-save],[data-queue],[data-pladd],[data-plremove],[data-savedel],[data-plrename],[data-pldelete],[data-qplay],[data-qup],[data-qdown],[data-qdel],[data-qclear],[data-saveset],[data-queue-list],[data-dlcancel],[data-fsbrowse],[data-fsup],[data-fsdir],[data-fsuse],[data-libedit],[data-libpick],[data-libpickall],[data-libbulk],[data-libbulkdel],[data-libsave]");
+    var t = e.target.closest("[data-tab],[data-artist],[data-artback],[data-like],[data-newpl],[data-range],[data-settings],[data-open-settings],[data-list],[data-album],[data-song],[data-back],[data-find],[data-close],[data-play],[data-ctl],[data-connect],[data-disconnect],[data-quick],[data-signout],[data-logout],[data-save],[data-queue],[data-pladd],[data-plremove],[data-savedel],[data-plrename],[data-pldelete],[data-qplay],[data-qup],[data-qdown],[data-qdel],[data-qclear],[data-saveset],[data-queue-list],[data-dlcancel],[data-fsbrowse],[data-fsup],[data-fsdir],[data-fsuse],[data-libedit],[data-libpick],[data-libpickall],[data-libbulk],[data-libbulkdel],[data-libsave]");
     if (!t) return;
     var d = t.dataset;
     if (d.play) play(d.play, d.id, d.track);
-    else if (d.ctl) { if (player) player[d.ctl](); }
+    else if (d.ctl) control(d.ctl);
     else if (d.save) startSave(d.save, d.id);
     else if (t.hasAttribute("data-saveset")) { var sv = { saveFormat: el("setFmt").value, saveRate: +el("setRate").value, saveDest: el("setDest").value }; savePref(sv); S.user.prefs["joolzjamz"] = Object.assign(pref("joolzjamz") || {}, sv); toast("Saved. New saves use these."); }
-    else if (d.queueList) api("GET", "api/tracks?" + d.queueList + "=" + encodeURIComponent(d.id)).then(function (j) { j.tracks.forEach(function (x) { queue.push({ id: x.id, title: x.title, artist: x.artist, art: x.art || "", dur: x.duration_ms || 0, explicit: x.explicit || 0 }); }); keepQueue(); drawQueue(); toast("Added " + j.tracks.length + " songs to the queue"); }).catch(oops);
+    else if (d.queueList) tracksFor(d.queueList, d.id).then(function (list) { list.forEach(function (x) { queue.push(queued(x)); }); keepQueue(); drawQueue(); toast("Added " + list.length + " songs to the queue"); }).catch(oops);
     else if (t.hasAttribute("data-dlcancel")) { if (confirm("Cancel the running save?")) api("POST", "api/save/cancel", {}).then(function () { load(); toast("Cancelled"); }).catch(oops); }
     else if (t.hasAttribute("data-fsbrowse")) { closePanes(); fOpen = true; showFs(S.saveRoot); }
     else if (t.hasAttribute("data-fsup")) showFs(fsParent);
@@ -584,22 +665,24 @@
     else if (d.qdel !== undefined) { var w = +d.qdel; queue.splice(w, 1); if (qi === w) qi = -1; else if (qi > w) qi--; drawQueue(); }
     else if (t.hasAttribute("data-qclear")) { queue = []; qi = -1; drawQueue(); }
     else if (d.like) setLike(d.like, d.id, !!d.on);
+    else if (d.artist) openArtist(d.artist);
+    else if (t.hasAttribute("data-artback")) { closePanes(); page = null; render(); }
     else if (d.range) { range = d.range; render(); }
     else if (t.hasAttribute("data-newpl")) { var pn = prompt("Name for the new playlist:"); if (pn && pn.trim()) api("POST", "api/playlist/create", { name: pn }).then(function (j) { return load().then(function () { closePanes(); showList("playlist", j.id); toast("Playlist created"); }); }).catch(oops); }
-    else if (d.tab) { closePanes(); home = null; artFound = null; artQ = ""; q = box.value = ""; tab = d.tab; settings = false; savePref({ tab: tab }); picking = false; picked = {}; render(); }
+    else if (d.tab) { closePanes(); page = null; home = null; artFound = null; artQ = ""; q = box.value = ""; tab = d.tab; settings = false; savePref({ tab: tab }); picking = false; picked = {}; render(); }
     else if (t.hasAttribute("data-settings") || t.hasAttribute("data-open-settings")) { closePanes(); settings = t.hasAttribute("data-open-settings") || !settings; render(); if (settings && !ver) api("GET", "api/version").then(function (v) { ver = v; render(); }).catch(function () {}); }
     else if (d.list) { closePanes(); showList("playlist", d.list); }
     else if (d.album) { closePanes(); showList("album", d.album); }
     else if (d.song) showSong(+d.song);
     else if (t.hasAttribute("data-back")) drawList();
-    else if (t.hasAttribute("data-find")) { var asked = q; api("GET", "api/search?q=" + encodeURIComponent(q)).then(function (j) { if (asked === q) { found = j.songs; render(); } }).catch(oops); }
+    else if (t.hasAttribute("data-find")) { var asked = q; api("GET", "api/search?q=" + encodeURIComponent(q)).then(function (j) { if (asked === q) { found = j; render(); } }).catch(oops); }
     else if (t.hasAttribute("data-close")) { (qOpen || dlOpen || fOpen) ? (qOpen = dlOpen = fOpen = false, dlg.close()) : closePanes(); }
     else if (t.hasAttribute("data-connect")) api("POST", "api/spotify/client", { clientId: el("cid") ? el("cid").value : S.clientId }).then(function () { return api("POST", "api/spotify/connect"); }).then(function (j) { location.href = j.url; }).catch(oops);
     else if (t.hasAttribute("data-disconnect")) { if (confirm("Disconnect Spotify? What is already saved stays.")) { if (player) { player.disconnect(); nowPlaying(null); } api("POST", "api/spotify/disconnect").then(function () { location.reload(); }).catch(oops); } }
     else if (t.hasAttribute("data-quick")) QA.manage();
     else api("POST", "api/account/logout").catch(function () {}).then(function () { try { localStorage.removeItem("gd.token"); sessionStorage.removeItem("gd.token"); } catch (x) {} location.reload(); });
   });
-  box.addEventListener("input", function () { if (dlg.open && !qOpen && !dlOpen) dlg.close(); view = null; qOpen = false; dlOpen = false; q = box.value.trim(); found = null; render(); });   // no blur here: the box must keep the keyboard
+  box.addEventListener("input", function () { if (dlg.open && !qOpen && !dlOpen) dlg.close(); view = null; qOpen = false; dlOpen = false; q = box.value.trim(); found = null; page = null; render(); });   // no blur here: the box must keep the keyboard
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "artForm") return;
     e.preventDefault(); var asked = artQ = el("artq").value.trim(); el("artq").blur();

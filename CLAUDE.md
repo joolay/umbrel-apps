@@ -211,6 +211,8 @@ JoolzApp-account app (admin only), source `src/joolzjamz`, store entry `joolay-j
 - Tests: `test-library.js` fakes the audio fetch and the zip, so the paths and job rules are checked without the network.
 - The Saved folder is a watched library: a `saved` table follows it, rescanned every minute (other apps may add or remove files); `api/saved` lists it, `api/saved/delete` removes one file. Playlist editing (add/remove a song) goes through Spotify itself with the playlist-modify scopes and needs one reconnect after they were added. The play queue is per-device (localStorage) with top-bar play/pause and queue buttons; the app's player advances it itself.
 - Spotify removed or renamed requests in February 2026: playlist songs are under `/playlists/{id}/items`, library saves and follows go through `PUT/DELETE /me/library?uris=`, and the several-artists lookup is gone (genres were removed). Check the migration guide before adding a call.
+- Play uses the downloaded file when there is one (the page's own `audio`, with Media Session for the lock screen); otherwise Spotify's player. Never set `navigator.mediaSession` while Spotify is playing: its audio is in a cross-origin frame the lock screen belongs to, and touching it can stop playback on a locked iPhone.
+- Songs seen outside the library (artist albums, search, Home) are kept in `tracks`/`browsed*` so they can be saved; the library lists and counts only use `playlist_tracks` and `album_tracks`.
 - Liked Songs is kept as a pseudo playlist with id `liked`. Adding a permission to `SCOPES` makes the app ask the owner to connect again.
 
 ## Newsroom (src/newsroom)

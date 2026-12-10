@@ -24,7 +24,7 @@ folderAccess:
         readOnly: false
 category: media
 name: JoolzJamz
-version: "1.0.3"
+version: "1.1.0"
 tagline: Your music, saved and managed on your Umbrel
 description: >-
   JoolzJamz keeps a copy of your Spotify playlists, saved albums, song details and cover art on your Umbrel.
@@ -40,7 +40,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Fixed: on the Tailscale address the tabs stayed blank until you tapped the search box, and the page was slow to load. If the player is not ready when you tap play, it now connects again and starts your song, or says what went wrong."
+releaseNotes: "New: Play uses your downloaded file when there is one, and the lock screen shows its cover and details. Tap an artist to see all their albums, even ones not in your library, then play, queue or save from them. Search by artist and year. Crossfade has been removed."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-joolzjamz/icon.svg

@@ -123,3 +123,5 @@ dialog#dlg label.f{margin-top:8px}
 .ss-player .btn{order:3}
 body.playing .wrap#main{padding-bottom:190px}
 }
+.ss-open{cursor:pointer;min-width:0}.ss-artist .ss-open strong{display:block;margin-top:6px}
+.wrap>.card.ss-who{display:flex;align-items:center;gap:14px}.ss-who .ss-pic{width:84px;flex:none}.ss-who .ss-art{border-radius:50%}.ss-who h2{flex:1;margin:0;min-width:0}
