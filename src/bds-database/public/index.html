@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="BDS">
 <script src="jz.js" data-version="api/version"></script>
+<script src="calcolors.js"></script>
 <style>
 /* Brand tokens (see templates/glass/README.md) */
 :root{--accent:#0e7490;--accent-2:#22d3ee;--accent-t:#fff}
@@ -201,6 +202,22 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
 }
 /* phone held upright: the calendar starts clear of the docks and uses the rest of the width */
 @media (max-width:600px) and (orientation:portrait){body.cal-emb.dp-left .wrap{padding-left:calc(60px + env(safe-area-inset-left,0px));padding-right:4px}}
+
+/* calendar Legend and appointment colours (owner, 10/12/2026) */
+.lgd h3{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 8px}.lgd ul{list-style:none;margin:0;padding:0;display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.lgd li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r-sm,12px);background:color-mix(in srgb,var(--glass-strong) 70%,transparent);border:1px solid var(--glass-line)}.lgd li small{display:block;color:var(--muted);font-size:.72rem;line-height:1.25}
+.lgd .sw,.ccst .sw{flex:0 0 auto;width:34px;height:26px;border-radius:9px;border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 2px 6px rgba(31,42,68,.15);background-image:linear-gradient(160deg,rgba(255,255,255,.45),rgba(255,255,255,.04) 60%)}
+.lgd .bdg{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(31,42,68,.3)}.lgd .bdg svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.lgd .bub{flex:0 0 auto;display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:12px;background:#fff;box-shadow:0 2px 8px rgba(31,42,68,.3);font-size:11px;font-weight:800}
+.ccpre{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin:6px 0 10px}
+.ccpre button{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:var(--r-sm,12px);border:2px solid transparent;background:color-mix(in srgb,var(--glass-strong) 80%,transparent);text-align:left;font:inherit;color:inherit;cursor:pointer}
+.ccpre button[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}.ccpre .row{display:flex;gap:3px}.ccpre .row i{flex:1;height:16px;border-radius:5px;border:1px solid rgba(255,255,255,.8)}.ccpre small{color:var(--muted);font-size:.72rem}
+.ccst{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center;padding:6px 8px;margin-bottom:6px;border-radius:var(--r-sm,12px);background:color-mix(in srgb,var(--glass-strong) 60%,transparent)}.ccst>span:first-child{display:flex;align-items:center;gap:8px;font-weight:600}.ccst .sw{width:24px;height:20px}
+@media(max-width:600px){.ccst{grid-template-columns:1fr}}
+.ccpal{display:flex;flex-wrap:wrap;gap:6px}.ccpal button{position:relative;width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(31,42,68,.25);cursor:pointer;padding:0}
+.ccpal button[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:1px}.ccpal button:disabled{cursor:not-allowed;opacity:.35}.ccpal button:disabled::after{content:"";position:absolute;left:3px;right:3px;top:50%;height:2px;background:#1b2233;transform:rotate(-45deg)}
+/* eMD's create forms opened from an appointment window: over the calendar, with a Done button */
+body.lp-over .lpwrap{z-index:40}.lpdone{position:absolute;top:14px;right:20px;z-index:2}
 </style>
 </head>
 <body>
@@ -520,7 +537,9 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   }
   /* the embedded calendar hides its Online Bookings panel unless some are waiting, and hides Sundays unless the person turned them on */
   function calShowList() { var v = ((S.me && S.me.prefs) || {}).calShow; return v ? v.split(",") : []; }
-  function pushBk(n) { window.BDS_SHOW = calShowList(); if (n != null) PEND.n = n; var f = document.getElementById("ecal"); window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; try { if (f && f.contentWindow && f.contentWindow.BDSCal) { f.contentWindow.BDSCal.bookings(PEND.n || 0, PEND.items, can("calendar.book")); f.contentWindow.BDSCal.fix(); } } catch (e) {} }
+  function calColPref() { return ((S.me && S.me.prefs) || {}).calColors || ""; }
+  function calGlobals() { try { window.BDS_COLORS = BDS_CC.colours(calColPref()); } catch (e) { window.BDS_COLORS = null; } window.BDS_CANNEW = createOn(); }
+  function pushBk(n) { calGlobals(); window.BDS_SHOW = calShowList(); if (n != null) PEND.n = n; var f = document.getElementById("ecal"); window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; try { if (f && f.contentWindow && f.contentWindow.BDSCal) { f.contentWindow.BDSCal.bookings(PEND.n || 0, PEND.items, can("calendar.book")); f.contentWindow.BDSCal.fix(); } } catch (e) {} }
   /* Accept / Decline from BDS's own list in the embedded calendar's Online Bookings window (used when eMD draws its panel empty) */
   window.BDS_ANSWER = function (id, action) {
     return api("api/calendar/booking", "POST", { id: id, action: action }).then(function (r) {
@@ -579,7 +598,9 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (d.cmd === "bookingCancelled" || d.cmd === "bookingDeleted" || d.cmd === "appointmentNotKept") return api("api/calendar/action", "POST", { cmd: d.cmd, patrefunid: p.patrefunid, doctorrefunid: p.doctorrefunid }).then(function () { pollPending(); }).catch(function () { toast("Saved in eMD's calendar, but eMD's visit queue was not told. Open it in eMD to refresh.", true); });
     if (d.cmd === "openEMR" || d.cmd === "PatientLaunchPad") return p.patrefunid && can("search") ? openPatient(String(p.patrefunid).toUpperCase()) : toast("You may not open patients.", true);
     if (d.cmd === "calendarBooking") return pollPending();
-    if (/^(createPatient|createPatientAutoMember|CreateClaim|PatMemberValidation)$/.test(d.cmd)) toast("That part of eMD's calendar is not available inside BDS yet. Please do it in eMD itself.", true);
+    if (d.cmd === "createPatient") return window.BDS_CALNEW("new");      /* the appointment window's own buttons are caught in bds-cal.js; these are in case eMD sends them another way */
+    if (d.cmd === "createPatientAutoMember") return window.BDS_CALNEW("auto");
+    if (/^(CreateClaim|PatMemberValidation)$/.test(d.cmd)) toast("That part of eMD's calendar is not available inside BDS yet. Please do it in eMD itself.", true);
   });
   /* ---------- calendar (eMD, read-only) ---------- */
   var iso = function (d) { return d.getFullYear() + "-" + z2(d.getMonth() + 1) + "-" + z2(d.getDate()); };
@@ -747,6 +768,38 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     S.view = "newpt"; S.newMode = mode; S.pt = null; S.lp = { info: null }; f.setAttribute("data-u", "new-" + mode); f.src = EMDDB + "/cloud?OpenForm&bdsnew=" + mode;
     w.hidden = false; document.body.classList.add("lp-on"); $("#main").innerHTML = ""; markDock(); $("#back").hidden = false; applySDock();
   }
+  /* the appointment window's Create new patient / Auto Member / Self registration (owner, 10/12/2026): eMD's own form opens over the calendar, in the BDS look;
+     the calendar and its appointment window stay as they were underneath, so the new patient can be picked as soon as the form is done */
+  window.BDS_CALNEW = function (mode) {
+    if (!NEWL[mode]) return false; if (!createOn()) { toast("You may not create patients in eMD.", true); return true; }
+    var w = document.getElementById("lpwrap"); if (!w) { w = document.createElement("div"); w.id = "lpwrap"; w.className = "lpwrap"; document.body.appendChild(w); }
+    var f = lpFrame(); if (!f) { w.innerHTML = '<iframe id="lpf" title="eMD"></iframe>'; f = lpFrame(); }
+    var dn = w.querySelector(".lpdone"); if (!dn) { dn = document.createElement("button"); dn.type = "button"; dn.className = "btn primary lpdone"; dn.setAttribute("data-act", "lpdone"); w.appendChild(dn); }
+    dn.textContent = "Done, back to the appointment"; dn.hidden = false;
+    S.lp = { info: null }; f.setAttribute("data-u", "new-" + mode); f.src = EMDDB + "/cloud?OpenForm&bdsnew=" + mode;
+    w.hidden = false; document.body.classList.add("lp-on", "lp-over"); return true;
+  };
+  function closeOver() { var w = document.getElementById("lpwrap"), dn = w && w.querySelector(".lpdone"); if (dn) dn.hidden = true; document.body.classList.remove("lp-over"); hideLp(); var f = lpFrame(); if (f) { f.removeAttribute("data-u"); f.src = "about:blank"; } S.lp = { info: null }; try { document.getElementById("ecal").contentWindow.BDSCal.look(); } catch (e) { /* calendar not open */ } }
+  /* Settings > Calendar > Appointment colours: S.ccol is the choice being edited ("" = Glass, a set name, or "custom:#..,#.." in BDS_CC.STATUS order) */
+  function ccHtml() {
+    var C = window.BDS_CC; if (!C) return "";
+    var v = S.ccol || "", cus = /^custom:/.test(v), cur = cus ? v.slice(7).split(",") : (C.SETS[v] || C.SETS.glass).c, key = cus ? "custom" : (C.SETS[v] ? v : "glass");
+    var h = '<div class="ccpre">' + Object.keys(C.SETS).concat(["custom"]).map(function (k) { var x = C.SETS[k] || { name: "Custom", desc: "Choose each colour yourself", c: cus ? cur : C.SETS.glass.c }; return '<button type="button" data-act="ccset" data-k="' + k + '" aria-pressed="' + (key === k) + '"><b>' + x.name + '</b><span class="row">' + x.c.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join("") + "</span><small>" + x.desc + "</small></button>"; }).join("") + "</div>";
+    if (cus) h += C.STATUS.map(function (st, i) { return '<div class="ccst"><span><span class="sw" style="background-color:' + cur[i] + '"></span>' + st[1] + '</span><span class="ccpal">' + C.PALETTE.map(function (p) { var u = cur.indexOf(p), dis = u >= 0 && u !== i; return '<button type="button" data-act="ccpick" data-s="' + i + '" data-c="' + p + '" style="background:' + p + '" aria-pressed="' + (cur[i] === p) + '" aria-label="' + st[1] + " " + p + '"' + (dis ? ' disabled title="Already used for ' + C.STATUS[u][1] + '"' : "") + "></button>"; }).join("") + "</span></div>"; }).join("");
+    return h;
+  }
+  /* the Legend from the calendar dock: BDS's own, with the colours chosen in Settings > Calendar (replaces eMD's list) */
+  function calLegend() {
+    var C = window.BDS_CC; if (!C) return false;
+    var col = C.colours(calColPref()), ic = function (k) { return '<span class="bdg" style="color:' + C.TINT[k] + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + C.ICONS[k] + "</svg></span>"; };
+    var h = '<form method="dialog" class="lgd"><h2>Legend</h2><h3>Appointment colours</h3><ul>' + C.STATUS.map(function (st) { return '<li><span class="sw" style="background-color:' + col[st[0]] + '"></span><span><b>' + st[1] + "</b><small>" + st[2] + "</small></span></li>"; }).join("") +
+      '<li><span class="sw" style="background-color:color-mix(in srgb,#6b7488 26%,#fff)"></span><span><b>Event</b><small>Lunch, Jumuah… (no patient)</small></span></li></ul>' +
+      '<h3>Status icons on the appointment</h3><ul>' + C.STATUS.map(function (st) { return "<li>" + ic(st[0]) + "<b>" + st[1] + "</b></li>"; }).join("") + C.FLAGS.map(function (f) { return "<li>" + ic(f[0]) + "<b>" + f[1] + "</b></li>"; }).join("") + "</ul>" +
+      '<h3>Patient markers</h3><ul>' + [["New", "#d62f2f", "New patient", "No earlier visits in eMD"], ["3d", "#1f7a45", "Recent", "Last visit days or weeks ago (under 2 months)"], ["+2m", "#1d5fb4", "2 to 6 months", "Last visit +2m to +5m before"], ["+6m", "#a35a00", "Due for a check-up", "Last visit over 6 months ago"], ["+1y", "#b3261e", "Overdue", "A year or more since the last visit"]].map(function (m) { return '<li><span class="bub" style="color:' + m[1] + '">' + m[0] + "</span><span><b>" + m[2] + "</b><small>" + m[3] + "</small></span></li>"; }).join("") +
+      '<li><span class="bdg" style="background:#d62f2f;color:#fff;font-weight:900">!</span><span><b>POPIA consent missing</b><small>Tap it to open the consent form</small></span></li><li>' + ic("present") + '<span><b>Quick Present button</b><small>On the bottom edge of the appointment</small></span></li></ul>' +
+      '<div class="dl-actions"><button class="btn" type="button" data-act="cemdlegend">eMD\'s own legend</button><button class="btn primary" value="cancel">Close</button></div></form>';
+    open(h); return true;
+  }
   function loadRecent() {
     var top = can("search") && S.emd && S.emd.configured ? api("api/emd/top").then(function (j) { S.top = j.rows || []; }).catch(function () { S.top = []; }) : Promise.resolve();
     return Promise.all([api("api/patients").then(function (j) { S.recent = j.patients; S.hist = j.recent || []; }), top]);
@@ -775,7 +828,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (f.getAttribute("data-u") !== u) { S.lp = { info: null }; f.setAttribute("data-u", u); f.src = EMDDB + "/cloud?OpenForm&bdsunid=" + u; }
     w.hidden = false; document.body.classList.add("lp-on"); $("#main").innerHTML = ""; applySDock();
   }
-  function hideLp() { var w = document.getElementById("lpwrap"); if (w) w.hidden = true; document.body.classList.remove("lp-on"); }
+  function hideLp() { var w = document.getElementById("lpwrap"); if (w) { w.hidden = true; var dn = w.querySelector(".lpdone"); if (dn) dn.hidden = true; } document.body.classList.remove("lp-on", "lp-over"); }
   var LPICON = [[/^general/i, "person"], [/clinical notes/i, "notes"], [/contact/i, "address"], [/prescr/i, "rx"], [/corresp/i, "mail"], [/associated/i, "people"], [/visit/i, "visits"], [/popia/i, "shield"]];
   var LPSKIP = /^(pathology|growth chart)$/i;      /* eMD tabs left out of the patient dock (owner, 08/12/2026); they still exist in eMD itself */
   function lpIcon(l) { for (var i = 0; i < LPICON.length; i++) if (LPICON[i][0].test(l)) return LPICON[i][1]; return "list"; }
@@ -1156,7 +1209,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Access</h2><p class="hint">Tick what each role may do. Admin always has everything. Changes apply the next time that person opens the app.</p><div id="accbox"><button class="btn" data-act="access">Show access settings</button></div></div>' +
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Bin</h2><p class="hint">Deleted notes, chart entries and images wait here until an admin restores them.</p><div id="binbox"><button class="btn" data-act="bin">Show the bin</button></div></div>';
     }
-    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Calendar</h2><p class="hint">Your own calendar settings. The calendar itself comes from eMD.</p><form id="calprefs"><label class="chk"><input type="checkbox" name="showSun"' + (pf.showSun === "1" ? " checked" : "") + '> Show Sundays in the week and month view</label><label class="chk"><input type="checkbox" name="calExtra"'+(pf.calExtra === "1" ? " checked" : "")+'> Show Walk-in list, Theatre list and Bulk reschedule in a dock beside the calendar (hidden normally)</label><p class="hint" style="margin:10px 0 2px">Appointment window: show these (hidden normally)</p><label class="chk"><input type="checkbox" name="cs_nkb"' + (calShowList().indexOf("nkb") >= 0 ? " checked" : "") + '> Not kept (Billed) button</label><label class="chk"><input type="checkbox" name="cs_complaint"' + (calShowList().indexOf("complaint") >= 0 ? " checked" : "") + '> Primary complaint</label><label class="chk"><input type="checkbox" name="cs_proc"' + (calShowList().indexOf("proc") >= 0 ? " checked" : "") + '> Procedure</label><label class="chk"><input type="checkbox" name="cs_auth"' + (calShowList().indexOf("auth") >= 0 ? " checked" : "") + '> Auth number</label><label class="chk"><input type="checkbox" name="cs_loc"' + (calShowList().indexOf("loc") >= 0 ? " checked" : "") + '> Location</label><label class="chk"><input type="checkbox" name="cs_emr"' + (calShowList().indexOf("emr") >= 0 ? " checked" : "") + '> eMR button</label><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="calprefsreset">Back to normal</button></div></form></div>';
+    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Calendar</h2><p class="hint">Your own calendar settings. The calendar itself comes from eMD.</p><form id="calprefs"><label class="chk"><input type="checkbox" name="showSun"' + (pf.showSun === "1" ? " checked" : "") + '> Show Sundays in the week and month view</label><label class="chk"><input type="checkbox" name="calExtra"'+(pf.calExtra === "1" ? " checked" : "")+'> Show Walk-in list, Theatre list and Bulk reschedule in a dock beside the calendar (hidden normally)</label><p class="hint" style="margin:10px 0 2px">Appointment window: show these (hidden normally)</p><label class="chk"><input type="checkbox" name="cs_nkb"' + (calShowList().indexOf("nkb") >= 0 ? " checked" : "") + '> Not kept (Billed) button</label><label class="chk"><input type="checkbox" name="cs_complaint"' + (calShowList().indexOf("complaint") >= 0 ? " checked" : "") + '> Primary complaint</label><label class="chk"><input type="checkbox" name="cs_proc"' + (calShowList().indexOf("proc") >= 0 ? " checked" : "") + '> Procedure</label><label class="chk"><input type="checkbox" name="cs_auth"' + (calShowList().indexOf("auth") >= 0 ? " checked" : "") + '> Auth number</label><label class="chk"><input type="checkbox" name="cs_loc"' + (calShowList().indexOf("loc") >= 0 ? " checked" : "") + '> Location</label><label class="chk"><input type="checkbox" name="cs_emr"' + (calShowList().indexOf("emr") >= 0 ? " checked" : "") + '> eMR button</label><p class="hint" style="margin:14px 0 2px"><b>Appointment colours</b>. Pick a colour set, or choose your own. Every status has its own colour: a colour used by one status cannot be picked for another.</p><div id="ccbox">' + (S.ccol = calColPref(), ccHtml()) + '</div><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="calprefsreset">Back to normal</button></div></form></div>';
     var da = dentAges(); h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Odontogram</h2><p class="hint">The chart picks the type of teeth from the patient\'s age. You can still switch it by hand on a patient.</p><form id="dentprefs"><div class="row"><label>Primary teeth up to age<input type="number" name="pri" min="1" max="20" step="1" value="' + da.pri + '"></label><label>Mixed teeth up to age<input type="number" name="mix" min="1" max="30" step="1" value="' + da.mix + '"></label></div><p class="hint">Older than that: permanent (adult) teeth. At the moment: primary up to ' + da.pri + ', mixed ' + (da.pri + 1) + ' to ' + da.mix + ', permanent from ' + (da.mix + 1) + '.</p><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="dentprefsreset">Back to normal</button></div></form></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Visit queue</h2><p class="hint">Your own Visit queue settings.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-act="qmissed"' + (qHide() ? " checked" : "") + ' style="width:auto;flex:none"> Hide appointments marked Not Kept (or cancelled) in eMD</label></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Menu dock</h2><p class="hint">The Patients, Visit queue and Calendar icons sit on the left. To change their order, hold an icon until it wiggles, then drag; tap anywhere else to finish. The views of the open patient or calendar (clinical notes, odontogram, Day, Week...) sit in a second dock under it. On a computer the quick marking buttons of the odontogram sit in a dock on the right.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockScroll"' + (dkScroll() ? " checked" : "") + ' style="width:auto;flex:none"> Do not shrink the docks when the screen is short or narrow: keep the icons their size and scroll the dock instead</label><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockLocal"' + (dkLocal() ? " checked" : "") + ' style="width:auto;flex:none"> Keep the dock scrolling choice on this device only (otherwise it follows your account on every device)</label><div class="row">' + '<button class="btn" data-act="dockreset">Reset order</button></div></div>';
@@ -1448,11 +1501,15 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (a === "waopenpt") return openPatient(t.dataset.u);
     if (a === "wasave") { return api("api/whatsapp/link", "PUT", { unid: S.pt.patient.unid, phone: $("#waphone").value.trim() }).then(function () { toast("Number saved."); WA.pt = null; loadWaPt(); }).catch(fail); }
     if (a === "wasend") { var tx = $("#watext"), ph = $("#waphone") ? ($("#waphone").value.trim() || (S.view === "patient" ? waCell() : "")) : t.dataset.phone, usedCell = S.view === "patient" && !($("#waphone") && $("#waphone").value.trim()) && !!ph; if (!tx.value.trim()) return toast("Write a message first.", true); if (t.disabled) return; t.disabled = true; return api("api/whatsapp/send", "POST", { phone: ph, text: tx.value, cell: usedCell, unid: t.dataset.unid || (S.view === "patient" && S.pt ? S.pt.patient.unid : "") }).then(function () { tx.value = ""; toast("Sent."); if (S.view === "patient") { WA.pt = null; loadWaPt(); } else waRefresh(); }).catch(fail).then(function () { t.disabled = false; }); }
+    if (a === "lpdone") return closeOver();
+    if (a === "cemdlegend") { try { dlg.close(); } catch (x) {} try { document.getElementById("ecal").contentWindow.BDSCal.act("legend"); } catch (x) {} return; }
+    if (a === "ccset") { var C0 = window.BDS_CC, k0 = t.dataset.k; if (k0 === "custom") { if (!/^custom:/.test(S.ccol || "")) S.ccol = "custom:" + C0.SETS.glass.c.join(","); } else S.ccol = k0 === "glass" ? "" : k0; $("#ccbox").innerHTML = ccHtml(); return; }
+    if (a === "ccpick") { if (t.disabled) return; var cc = (S.ccol || "").slice(7).split(","), ci = +t.dataset.s; if (cc.indexOf(t.dataset.c) >= 0 && cc.indexOf(t.dataset.c) !== ci) return toast("That colour is already used for another status.", true); cc[ci] = t.dataset.c; S.ccol = "custom:" + cc.join(","); $("#ccbox").innerHTML = ccHtml(); return; }
     if (a === "stab") { S.stab = t.dataset.t; renderSettings(); applySDock(); window.scrollTo(0, 0); return; }
     if (a === "lptab") { var lf = lpFrame(); S.tab = "lp"; if (S.view === "patient") { renderPatient(); try { lf = lpFrame(); lf.contentWindow.BDSLP.tab(+t.dataset.i); } catch (e) {} applySDock(); } return; }
     if (a === "lptool") { try { lpFrame().contentWindow.BDSLP.tool(t.dataset.n); } catch (e) {} return; }
     if (a === "calretry") { S.ecal = undefined; S.ecalP = null; return loadCal(); }
-    if (a === "cact") { var cw = document.getElementById("ecal"); try { if (t.dataset.n === "doctor") return docMenu(t, cw); cw.contentWindow.BDSCal.act(t.dataset.n); } catch (e) {} return; }
+    if (a === "cact") { var cw = document.getElementById("ecal"); try { if (t.dataset.n === "doctor") return docMenu(t, cw); if (t.dataset.n === "legend" && calLegend()) return; cw.contentWindow.BDSCal.act(t.dataset.n); } catch (e) {} return; }
     if (a === "cdoc") { try { document.getElementById("ecal").contentWindow.BDSCal.doctor(+t.dataset.n); } catch (e) {} var pp = $("#docpop"); if (pp) pp.remove(); return; }
     if (a === "cx") { try { document.getElementById("ecal").contentWindow.BDSCal.extra(t.dataset.n); } catch (e) {} return; }
     if (a === "cnav") { try { document.getElementById("ecal").contentWindow.BDSCal.nav(t.dataset.n); } catch (e) {} return; }
@@ -1513,7 +1570,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
     if (a === "rotlock") { S.me.prefs = S.me.prefs || {}; var lk = S.me.prefs.dockLock === "1" ? "0" : "1"; S.me.prefs.dockLock = lk; api("api/prefs", "PUT", { dockLock: lk }).catch(function () {}); toast(lk === "1" ? "Docks locked: they stay on the left when the phone turns." : "Docks follow the phone when it turns."); return render(); }
     if (a === "dockpos") { S.me.prefs = S.me.prefs || {}; S.me.prefs.dockPos = t.dataset.p; api("api/prefs", "PUT", { dockPos: t.dataset.p }).catch(function () {}); return render(); }
     if (a === "dentprefsreset") return api("api/prefs", "PUT", { dentPri: "5", dentMix: "12" }).then(function (j) { S.me.prefs = j.prefs; toast("Odontogram ages reset."); renderSettings(); }).catch(fail);
-    if (a === "calprefsreset") { var bd = { showSun: "0", calExtra: "0", calShow: "" }; return api("api/prefs", "PUT", bd).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings reset."); renderSettings(); }).catch(fail); }
+    if (a === "calprefsreset") { var bd = { showSun: "0", calExtra: "0", calShow: "", calColors: "" }; return api("api/prefs", "PUT", bd).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings reset."); renderSettings(); }).catch(fail); }
     if (a === "dockreset") { S.me.prefs = S.me.prefs || {}; S.me.prefs.dock = "home,queue,calendar"; api("api/prefs", "PUT", { dock: "home,queue,calendar" }).catch(function () {}); return render(); }
     if (a === "pwchange") return pwDialog();
     if (a === "qa") return QA && QA.manage();
@@ -1529,7 +1586,7 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
   document.addEventListener("submit", function (e) {
     if (e.target.id === "sform") { e.preventDefault(); doSearch($("#q").value); }
     if (e.target.id === "dentprefs") { e.preventDefault(); var f3 = e.target, pri = +f3.pri.value, mix = +f3.mix.value; if (!(pri >= 1 && pri <= 20) || !(mix >= 1 && mix <= 30)) return toast("Enter ages as whole numbers.", true); if (mix < pri) return toast("Mixed teeth must run to the same age or older than primary.", true); return api("api/prefs", "PUT", { dentPri: String(pri), dentMix: String(mix) }).then(function (j) { S.me.prefs = j.prefs; toast("Odontogram ages saved."); renderSettings(); }).catch(fail); }
-    if (e.target.id === "calprefs") { e.preventDefault(); var f2 = e.target, body = { showSun: f2.showSun.checked ? "1" : "0", calExtra: f2.calExtra.checked ? "1" : "0", calShow: ["nkb", "complaint", "proc", "auth", "loc", "emr"].filter(function (k) { return f2["cs_" + k].checked; }).join(",") }; return api("api/prefs", "PUT", body).then(function (j) { S.me.prefs = j.prefs; pushBk(); applySDock(); toast("Calendar settings saved."); }).catch(fail); }
+    if (e.target.id === "calprefs") { e.preventDefault(); var f2 = e.target, body = { showSun: f2.showSun.checked ? "1" : "0", calExtra: f2.calExtra.checked ? "1" : "0", calShow: ["nkb", "complaint", "proc", "auth", "loc", "emr"].filter(function (k) { return f2["cs_" + k].checked; }).join(","), calColors: S.ccol || "" }; return api("api/prefs", "PUT", body).then(function (j) { S.me.prefs = j.prefs; pushBk(); applySDock(); toast("Calendar settings saved."); }).catch(fail); }
     if (e.target.id === "emdf") { e.preventDefault(); var f = e.target; api("api/settings/emd", "PUT", { base: f.base.value, username: f.username.value, password: f.password.value, calShift: f.calShift.value }).then(function (j) { S.emd = j; render(); toast("Saved."); }).catch(fail); }
   });
   document.addEventListener("change", function (e) {

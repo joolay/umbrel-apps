@@ -498,3 +498,23 @@ html.bds-minitab .bds-mini .sr b{font-size:16px}
 /* POPIA consent not on file: a red "!" on the top-left corner of the cell (owner, 08/12/2026) */
 .cal-event .bds-popia{position:absolute;top:-9px;left:6px;z-index:6;width:18px;height:18px;border-radius:50%;background:#d64545;color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgba(31,42,68,.35);display:flex;align-items:center;justify-content:center;font:800 11px/1 system-ui,-apple-system,sans-serif;pointer-events:auto;cursor:help}
 @media (hover:none) and (pointer:coarse) and (min-width:701px) and (min-height:521px){html body .cal-week-view .cal-event .bds-popia{top:calc(-11px / var(--bdsz,1));left:calc(6px / var(--bdsz,1));width:calc(22px / var(--bdsz,1));height:calc(22px / var(--bdsz,1));font-size:calc(13px / var(--bdsz,1));border-width:calc(2px / var(--bdsz,1))}}
+
+/* BDS status icons (owner, 10/12/2026): same place and size as eMD's icon row, which they replace (eMD's row is hidden only where BDS drew its own) */
+.cal-event.bds-myic mwl-calendar-event-actions{display:none!important}
+.cal-week-view .cal-event .bds-ic,.cal-day-view .cal-event .bds-ic{position:absolute;top:-11px;right:10px;z-index:4;display:block;pointer-events:auto}
+.cal-event .bds-ic svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+html .cal-week-view .cal-event .bds-ic{top:-10px;right:6px}
+html .cal-week-view .cal-event .bds-ic svg{width:12px;height:12px}
+html body .cal-week-view .cal-event .bds-ic{top:calc(-12px / var(--bdsz,1));right:calc(7px / var(--bdsz,1))}
+html body .cal-week-view .cal-event .bds-ic svg{width:calc(15px / var(--bdsz,1));height:calc(15px / var(--bdsz,1))}
+.cal-month-view .bds-ic{display:none}
+/* the appointment window's Create new patient / Auto Member / Self registration: one row of glass tiles */
+.bds-nprow{display:grid!important;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 12px!important}
+html .modal-content .btn.bds-npb,.bds-npb{display:flex!important;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;width:auto!important;height:auto!important;min-height:0;margin:0!important;padding:12px 6px 10px!important;border-radius:14px!important;border:1px solid var(--glass-line,rgba(255,255,255,.65))!important;background:rgba(255,255,255,.7)!important;box-shadow:0 2px 8px rgba(31,42,68,.12),inset 0 1px 0 rgba(255,255,255,.8)!important;color:var(--text,#1b2233)!important;font-size:12.5px!important;font-weight:700;text-transform:none!important;line-height:1.2;white-space:normal}
+.bds-npb:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(31,42,68,.18)!important}
+.bds-npb i{display:flex;width:38px;height:38px;border-radius:12px;align-items:center;justify-content:center;color:#fff;background:linear-gradient(135deg,var(--accent,#3b6df0),var(--accent-2,#8f6bff))}
+.bds-npb i svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bds-npb small{font-weight:500;color:var(--muted,#6b7488);font-size:11px;text-align:center}
+html .modal-content .btn.bds-npb.bds-off,html .bds-npb.bds-off{display:none!important}
+@media (max-width:600px){.bds-npb small{display:none}.bds-npb{font-size:11.5px!important}}
+[data-theme=dark] .bds-npb,html[style*="color-scheme: dark"] .bds-npb{background:rgba(255,255,255,.08)!important}
