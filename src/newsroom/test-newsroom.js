@@ -178,10 +178,11 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
   });
   await test("feeds: a subject is fetched when picked, in its tab's edition", async () => {
     const seen = [];
-    const f = require("./feeds")({ dataDir: tmp + "-topic", fetchImpl: async u => { seen.push(u); return { ok: true, text: async () => "<rss><item><title>The local team wins the final - Paper</title><link>https://news.google.com/rss/articles/abc</link><source url=\"https://p.example\">Paper</source></item></rss>" }; } });
+    const f = require("./feeds")({ dataDir: tmp + "-topic", fetchImpl: async u => { seen.push(u); return { ok: true, text: async () => "<rss><item><title>The local team wins the final - Paper</title><link>https://news.google.com/rss/articles/abc</link><source url=\"https://paper.co.za\">Paper</source></item><item><title>A foreign magazine story slips in - Vogue India</title><link>https://news.google.com/rss/articles/def</link><source url=\"https://www.vogue.in\">Vogue India</source></item></rss>" }; } });
     const list = await f.topic("za", "sport");
     assert(list.length === 1 && list[0].source === "t-za-sport" && list[0].sourceName === "Paper" && list[0].group === "za", JSON.stringify(list));
-    assert(seen.length === 1 && /topic\/SPORTS\?hl=en-ZA/.test(seen[0]), seen.join());
+    assert(seen.length === 1 && /q=when:7d\+sport\+\(site:za.*hl=en-ZA/.test(seen[0]), seen.join());
+    assert((await f.topic("global", "sport")).length === 2 && /topic\/SPORTS\?hl=en-GB/.test(seen[1]), "Global keeps every publisher");
     assert((await f.topic("za", "nope")) === null && (await f.topic("mars", "sport")) === null, "unknown subjects refused");
     assert(f.find("https://news.google.com/rss/articles/abc", {}).sourceName === "Paper", "found for reading and thumbnails");
     assert(!f.sourcesOf({}).some(x => x.id.startsWith("t-")), "subjects stay out of All sources");

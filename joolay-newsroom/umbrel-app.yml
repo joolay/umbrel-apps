@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-newsroom
 category: news
 name: Newsroom
-version: "1.0.4"
+version: "1.0.5"
 tagline: The day's news, clean and readable, from many publishers
 description: >-
   Newsroom gathers the news from many publishers and shows each article inside the app as clean text with its photos -
@@ -19,7 +19,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Every headline tile now has a picture, and the source selector has new subjects: Politics, Business, Sport, Technology, Entertainment, Health and Science."
+releaseNotes: "The Front tab now keeps to South African publishers, in Top stories and in every subject."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-newsroom/icon.svg
