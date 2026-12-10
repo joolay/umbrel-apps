@@ -18,6 +18,7 @@ const DEFAULTS = [
   { id: "timeslive", name: "TimesLIVE", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:timeslive.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.timeslive.co.za", group: "za", fixed: true },
   { id: "ewn", name: "EWN", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:ewn.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.ewn.co.za", group: "za", fixed: true },
   { id: "sabc", name: "SABC News", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:sabcnews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.sabcnews.com", group: "za", fixed: true },
+  { id: "world", name: "Top stories", kind: "gnews", url: "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-GB&gl=GB&ceid=GB:en", group: "global", fixed: true },
   { id: "zeteo", name: "Zeteo", kind: "rss", url: "https://zeteo.substack.com/feed", site: "https://www.zeteo.com", group: "global", fixed: true },
   { id: "aljazeera", name: "Al Jazeera", kind: "rss", url: "https://www.aljazeera.com/xml/rss/all.xml", site: "https://www.aljazeera.com", group: "global", fixed: true }
 ];
@@ -36,6 +37,13 @@ const TOPICS = [
 // its subjects search South African sites only, and anything else it slips in is dropped.
 const SA_SITES = ["za", "news24.com", "sabcnews.com", "enca.com"];
 const SA_QUERY = "(" + SA_SITES.map(s => "site:" + s).join("+OR+") + ")";
+// Built-in sources added after people had already ticked their list: each starts ticked, until they untick it.
+const ADDED = ["world"];
+function withNewSources(prefs) {
+  const have = prefs && Array.isArray(prefs.sources) ? prefs.sources : [];
+  const missing = ADDED.filter(id => !have.includes(id) && !((prefs && prefs.known) || []).includes(id));
+  return have.length && missing.length ? { ...prefs, sources: have.concat(missing) } : prefs;
+}
 function isSouthAfrican(address) {
   let host = "";
   try { host = new URL(address).hostname.toLowerCase(); } catch { return false; }
@@ -275,5 +283,5 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     if (t.unref) t.unref();
   };
 
-  return { DEFAULTS, TOPICS, topic, find, sourcesOf, state, refresh, start, resolveUrl, decodeGnews, parseFeed, _entities: entities };
+  return { DEFAULTS, ADDED, withNewSources, TOPICS, topic, find, sourcesOf, state, refresh, start, resolveUrl, decodeGnews, parseFeed, _entities: entities };
 };

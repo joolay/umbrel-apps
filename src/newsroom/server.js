@@ -51,7 +51,7 @@ function writePrefs(userId, next) {
 }
 function prefsOf(user) {
   const p = latest.get(user.id) || (user.portal && user.portal.prefs && user.portal.prefs[PREF]);
-  return (p && typeof p === "object") ? { ...emptyPrefs(), ...p } : emptyPrefs();
+  return (p && typeof p === "object") ? feeds.withNewSources({ ...emptyPrefs(), ...p }) : emptyPrefs();
 }
 function savedList(user) { const p = prefsOf(user); return Array.isArray(p.saved) ? p.saved : []; }
 
@@ -179,7 +179,7 @@ http.createServer(async (req, res) => {
     if (req.method === "POST") {
       const b = await body(req);
       if (p === "/api/prefs") {
-        const next = { sources: Array.isArray(b.sources) ? b.sources.filter(s => typeof s === "string").slice(0, 60) : prefs.sources, custom: Array.isArray(b.custom) ? b.custom.filter(c => c && typeof c.name === "string" && /^https?:\/\//.test(c.url || "")).slice(0, 20).map(c => ({ name: c.name.slice(0, 40), url: c.url.slice(0, 500) })) : prefs.custom, saved: prefs.saved, theme: b.theme !== undefined ? String(b.theme).slice(0, 10) : prefs.theme };
+        const next = { sources: Array.isArray(b.sources) ? b.sources.filter(s => typeof s === "string").slice(0, 60) : prefs.sources, custom: Array.isArray(b.custom) ? b.custom.filter(c => c && typeof c.name === "string" && /^https?:\/\//.test(c.url || "")).slice(0, 20).map(c => ({ name: c.name.slice(0, 40), url: c.url.slice(0, 500) })) : prefs.custom, saved: prefs.saved, theme: b.theme !== undefined ? String(b.theme).slice(0, 10) : prefs.theme, known: Array.isArray(b.sources) ? feeds.ADDED : prefs.known };
         await writePrefs(user.id, next);
         feeds.state(next);   // any new custom feed is fetched at once
         return send(res, 200, { ok: true, prefs: next });
