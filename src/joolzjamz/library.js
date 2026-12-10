@@ -72,14 +72,25 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     // Lyrics ride along: saved as .lrf/.lrc-style side file and written into the file's tags (ffmpeg uslt for mp3, ©lyr for m4a).
     const lyrics = await fetchLyrics(t).catch(() => "");
     const args = ["-f", "bestaudio/best", "-x", "--audio-format", format, "--audio-quality", (format === "flac" || format === "wav" ? "" : rate + "K"),
-      "--embed-thumbnail", "--add-metadata", "--no-playlist", "--quiet", "--no-warnings", "-o", outFile + ".%(ext)s",
+      "--embed-thumbnail", "--add-metadata", "--no-playlist", "--quiet", "--no-warnings",
+      // --quiet hides the percentage too: --progress brings it back, one marked line at a time.
+      "--progress", "--newline", "--progress-template", "download:JJ-DL %(progress._percent_str)s", "--progress-template", "postprocess:JJ-PP %(progress.status)s", "-o", outFile + ".%(ext)s",
       "ytsearch1:" + `${t.artist} ${t.title} audio`.slice(0, 120)];
     await new Promise((ok, err) => {
       const p = spawn("yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
       activeProc = p;
       let why = "";
       const kill = setTimeout(() => { p.kill("SIGKILL"); }, 180000);
-      const seen = d => { const m = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(String(d)); if (m && onPct) onPct(+m[1]); why = (why + d).slice(-400); };
+      // A song's bar: the download fills 5 to 85, converting holds at 90 until the file is ready.
+      let top = 0, converting = false;
+      const seen = d => {
+        for (const line of String(d).split(/[\r\n]+/)) {
+          const m = /^JJ-DL\s+(\d+(?:\.\d+)?)%/.exec(line);
+          if (m && onPct && !converting) { top = Math.max(top, 5 + +m[1] * 0.8); onPct(Math.round(top), "downloading"); }
+          else if (/^JJ-PP /.test(line)) { converting = true; if (onPct) onPct(90, "converting"); }
+          else if (line && !m) why = (why + line + "\n").slice(-400);
+        }
+      };
       p.stdout.on("data", seen); p.stderr.on("data", seen);
       p.on("error", e => { clearTimeout(kill); err(Object.assign(new Error(e.code === "ENOENT" ? "yt-dlp is missing from the app image." : e.message), { status: 500 })); });
       p.on("close", async c => {
@@ -319,7 +330,7 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
         for (let i = 0; i < list.length; i++) {
           if (dl.cancel) break;
           const it = dl.items[i]; it.state = "saving";
-          try { saved.push(await saveSong(list[i], format, rate, p => { it.pct = p; })); it.pct = 100; it.state = "done"; }
+          try { saved.push(await saveSong(list[i], format, rate, (p, stage) => { it.pct = p; if (stage) it.stage = stage; })); it.pct = 100; it.state = "done"; }
           catch (e) { dl.errors++; dl.message = e.message; console.error("save", list[i].id, e.message); it.state = dl.cancel ? "skipped" : "failed"; }
           dl.done++;
         }
@@ -581,5 +592,6 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     playlists: db.prepare(`SELECT x.*, ${have("playlist_tracks", "playlist_id")} FROM playlists x ORDER BY x.pos`).all(),
     albums: db.prepare(`SELECT x.*, ${have("album_tracks", "album_id")} FROM albums x ORDER BY x.pos`).all(),
   });
-  return { albumPage, artistPage, home, followedArtists, findArtists, setLiked, createPlaylist, manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
+  return {
+    defaultSaveAudio, albumPage, artistPage, home, followedArtists, findArtists, setLiked, createPlaylist, manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
 };

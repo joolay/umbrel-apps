@@ -318,8 +318,9 @@
   // A sync the Umbrel starts by itself shows too: look now and then, and only redraw when one is running.
   setInterval(function () { if (!document.hidden && S && S.connected && !S.job.running) api("GET", "api/state").then(function (j) { if (j.job.running || (j.job.finishedAt || "") !== (S.job.finishedAt || "")) load(); }).catch(function () {}); }, 20000);
   function keepDlBtn() { var b = el("tbDl"), ring = b ? b.querySelector(".tb-ring") : null, c = ring && ring.querySelector("circle"), d = S && S.dl; if (!b) return; b.hidden = !(d && (d.running || d.finishedAt)); if (!ring || !c) return;
-    var pct = d && d.running ? Math.max(0, Math.min(100, Math.round(d.done / Math.max(1, d.total) * 100))) : 0;
-    ring.hidden = !d || !d.running; c.style.strokeDashoffset = String(100 - pct); b.title = d && d.running ? "Downloads \u2014 " + pct + "%" : "Downloads"; }
+    var sum = ((d && d.items) || []).reduce(function (n, it) { return n + (it.state === "saving" ? it.pct || 0 : it.state === "waiting" ? 0 : 100); }, 0);
+    var pct = d && d.running ? Math.max(0, Math.min(100, Math.round(sum / Math.max(1, d.total)))) : 0;
+    if (d && d.running) ring.removeAttribute("hidden"); else ring.setAttribute("hidden", ""); /* an SVG has no .hidden of its own */ c.style.strokeDashoffset = String(100 - pct); b.title = d && d.running ? "Downloads \u2014 " + pct + "%" : "Downloads"; }
   function drawDl() {
     var d = S && S.dl, e = el("dlg");
     if (dlOpen && e) {
@@ -327,8 +328,8 @@
       e.innerHTML = '<div class="ss-head" style="margin:0 0 8px"><h2>Downloads</h2><div class="ss-two">' + (d && d.running ? '<button class="btn small danger" data-dlcancel>Cancel</button>' : "") + icBtn("close", ' data-close', "Close") + "</div></div>" +
         (d && d.running ? '<p class="muted">' + esc(d.label) + " · " + d.done + " of " + d.total + (d.errors ? " · " + d.errors + " failed" : "") + "</p>" : d && d.finishedAt ? '<p class="muted">' + (d.cancel ? "Cancelled" : "Finished") + " · " + when(d.finishedAt) + (d.ready ? ' · <a href="api/save/zip?key=' + encodeURIComponent(d.key) + '">Save to this device</a>' : "") + "</p>" : "") +
         (items.length ? items.map(function (it) {
-          return '<div class="ss-track"><div class="ss-grow"><div>' + esc(it.title) + "<small>" + esc(it.artist) + " · " + (it.state === "done" ? "saved" : it.state === "failed" ? "failed" : it.state === "saving" ? Math.round(it.pct) + "%" : "waiting") + "</small></div>" +
-            '<div class="ss-bar ss-mini"><i style="width:' + (it.state === "done" ? 100 : Math.round(it.pct || 0)) + '%"></i></div></div></div>';
+          return '<div class="ss-track"><div class="ss-grow"><div>' + esc(it.title) + "<small>" + esc(it.artist) + " · " + (it.state === "done" ? "saved" : it.state === "failed" ? "failed" : it.state === "saving" ? (it.stage === "downloading" ? "downloading " + Math.round(it.pct) + "%" : it.stage === "converting" ? "converting…" : "finding the song…") : it.state === "skipped" ? "skipped" : "waiting") + "</small></div>" +
+            '<div class="ss-bar ss-mini' + (it.state === "saving" && it.stage !== "downloading" ? " busy" : "") + '"><i style="width:' + (it.state === "done" ? 100 : Math.round(it.pct || 0)) + '%"></i></div></div></div>';
         }).join("") : '<p class="muted">Nothing has been saved yet.</p>');
       if (!e.open) e.show();
     }

@@ -24,7 +24,7 @@ folderAccess:
         readOnly: false
 category: media
 name: JoolzJamz
-version: "1.1.1"
+version: "1.1.2"
 tagline: Your music, saved and managed on your Umbrel
 description: >-
   JoolzJamz keeps a copy of your Spotify playlists, saved albums, song details and cover art on your Umbrel.
@@ -40,7 +40,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "The library totals and last sync time now show in the top bar for a few seconds after a sync, instead of taking up space on the page. The Artists tab now sits next to Playlists."
+releaseNotes: "Fixed: downloads now show live progress for each song and in the ring on the download button."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-joolzjamz/icon.svg
