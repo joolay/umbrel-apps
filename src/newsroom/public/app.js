@@ -178,7 +178,7 @@
   function toolbar() {
     var list = !reading, news = list && tab !== "saved";
     toolbarEl.hidden = settings;
-    el("tbSource").hidden = !news; el("tbRefresh").hidden = !news; box.hidden = !list;
+    el("tbSource").hidden = !news; el("tbRefresh").hidden = !news || settings; box.hidden = !list;
     var vb = el("tbView"), v = view();
     vb.hidden = !list; vb.innerHTML = VIEW_ICON[v];
     vb.title = "Change view"; vb.setAttribute("aria-label", "Change view, now " + VIEW_NAME[v]);
@@ -316,7 +316,39 @@
     render(); window.scrollTo(0, 0); toast(VIEW_NAME[v] + " view");
   });
   box.addEventListener("input", function () { q = box.value.trim(); if (!reading && !settings) render(); });
-  el("tbRefresh").addEventListener("click", function () { var b = el("tbRefresh"); b.disabled = true; toast("Refreshing…"); (src.indexOf("t:") === 0 ? loadTopic(true) : load(true)).then(function () { b.disabled = false; }); });
+  // ---- refresh: a button in the top bar with a mouse, pull the feed down on a touch screen ----
+  var busy = false, pull = document.createElement("div"), from = null, pulled = 0, PULL = 70;
+  pull.className = "nr-pull"; pull.hidden = true; pull.setAttribute("aria-hidden", "true");
+  pull.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 4v4h-4"/></svg>';
+  document.body.appendChild(pull);
+  function canRefresh() { return !!S && !reading && !settings && tab !== "saved"; }
+  function refresh() {
+    if (busy || !canRefresh()) return;
+    busy = true; el("tbRefresh").classList.add("spin"); pull.classList.add("spin");
+    (src.indexOf("t:") === 0 ? loadTopic(true) : load(true)).then(function () {
+      busy = false; pulled = 0; el("tbRefresh").classList.remove("spin"); pull.classList.remove("spin"); pull.hidden = true;
+    });
+  }
+  function drawPull(px) {
+    pull.hidden = px <= 0;
+    pull.style.transform = "translate(-50%," + Math.min(px, PULL + 20) / 2 + "px)";
+    pull.firstChild.style.transform = "rotate(" + px * 3 + "deg)";
+    pull.classList.toggle("ready", px >= PULL);
+  }
+  el("tbRefresh").addEventListener("click", refresh);
+  document.addEventListener("touchstart", function (e) {
+    from = !busy && canRefresh() && e.touches.length === 1 && window.scrollY <= 0 && !e.target.closest(".jz-dock,.mb-menu,dialog") ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    pulled = 0;
+  }, { passive: true });
+  document.addEventListener("touchmove", function (e) {
+    if (!from) return;
+    var dx = e.touches[0].clientX - from.x, dy = e.touches[0].clientY - from.y;
+    if (window.scrollY > 0 || Math.abs(dx) > Math.abs(dy)) { from = null; pulled = 0; return drawPull(0); }
+    pulled = Math.max(0, dy); drawPull(pulled);
+  }, { passive: true });
+  function release(go) { if (!from) return; from = null; if (go && pulled >= PULL) { drawPull(PULL); refresh(); } else drawPull(0); }
+  document.addEventListener("touchend", function () { release(true); });
+  document.addEventListener("touchcancel", function () { release(false); });
   window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
   load();
 })();
