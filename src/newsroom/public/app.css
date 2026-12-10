@@ -133,3 +133,4 @@ html{overscroll-behavior-y:contain}
 .nr-pull[hidden]{display:none}
 .nr-pull svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .nr-pull.ready,.nr-pull.spin{color:var(--accent)}
+.nr-offline{margin:0 0 10px;padding:8px 14px;border-radius:var(--r-sm);border:1px solid var(--glass-line);background:var(--glass-strong);color:var(--muted);font-size:13px;text-align:center}
