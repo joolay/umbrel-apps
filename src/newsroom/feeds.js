@@ -24,20 +24,30 @@ const DEFAULTS = [
 
 // Subjects under the source selector, fetched only when someone picks one. Each tab has its own edition.
 const TOPICS = [
-  { id: "politics", name: "Politics", query: { za: "%22South+Africa%22+politics", global: "world+politics" } },
+  { id: "politics", name: "Politics", query: "world+politics" },
   { id: "business", name: "Business", section: "BUSINESS" },
   { id: "sport", name: "Sport", section: "SPORTS" },
   { id: "technology", name: "Technology", section: "TECHNOLOGY" },
-  { id: "entertainment", name: "Entertainment", section: "ENTERTAINMENT" },
+  { id: "entertainment", name: "Entertainment", section: "ENTERTAINMENT", local: "(entertainment+OR+music+OR+film+OR+celebrity)" },
   { id: "health", name: "Health", section: "HEALTH" },
   { id: "science", name: "Science", section: "SCIENCE" }
 ];
+// Front is for South African news (owner, 1.0.5): Google News mixes in publishers from everywhere, so on that tab
+// its subjects search South African sites only, and anything else it slips in is dropped.
+const SA_SITES = ["za", "news24.com", "sabcnews.com", "enca.com"];
+const SA_QUERY = "(" + SA_SITES.map(s => "site:" + s).join("+OR+") + ")";
+function isSouthAfrican(address) {
+  let host = "";
+  try { host = new URL(address).hostname.toLowerCase(); } catch { return false; }
+  return SA_SITES.some(s => host === s || host.endsWith("." + s));
+}
 const EDITION = { za: "hl=en-ZA&gl=ZA&ceid=ZA:en", global: "hl=en-GB&gl=GB&ceid=GB:en" };
 function topicSource(group, id) {
   const t = TOPICS.find(x => x.id === id), ed = EDITION[group];
   if (!t || !ed) return null;
-  const url = t.section ? "https://news.google.com/rss/headlines/section/topic/" + t.section + "?" + ed
-    : "https://news.google.com/rss/search?q=when:2d+" + t.query[group] + "&" + ed;
+  const url = group === "za" ? "https://news.google.com/rss/search?q=when:7d+" + (t.local || id) + "+" + SA_QUERY + "&" + ed
+    : t.section ? "https://news.google.com/rss/headlines/section/topic/" + t.section + "?" + ed
+    : "https://news.google.com/rss/search?q=when:2d+" + t.query + "&" + ed;
   return { id: "t-" + group + "-" + id, name: t.name, kind: "gnews", url, group };
 }
 
@@ -134,9 +144,9 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
         if (!image) { const mi = /<media:content[^>]*url="([^"]+)"/i.exec(it) || /<enclosure[^>]*url="([^"]+)"/i.exec(it); image = mi ? entities(mi[1]) : ""; }
         const pub = text(it, "pubDate") || text(it, "dc:date") || "";
         const author = text(it, "dc:creator") || text(it, "author");
-        const sourceName = text(it, "source");
+        const sourceName = text(it, "source"), sourceUrl = attr(it, "source", "url");
         if (sourceName && isPage(stripPublisher(title, sourceName))) continue;
-        items.push(mkItem({ title, url: link, published: pub, author, summary, image, content, sourceName }));
+        items.push(mkItem({ title, url: link, published: pub, author, summary, image, content, sourceName, sourceUrl }));
       }
       return { items };
     }
@@ -167,7 +177,7 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     return t;
   };
   // Google News site searches also return topic and author pages ("diesel price", "Tamika van As"): not stories.
-  const isPage = t => t.split(/\s+/).length < 4 || t === t.toLowerCase() || /latest .*news|news headlines/i.test(t);
+  const isPage = t => t.split(/\s+/).length < 4 || t === t.toLowerCase() || /latest .*news|news headlines/i.test(t) || /(bedroom|property|apartment|house|flat)\b.*\b(for sale|to rent|for rent) in /i.test(t);   // property adverts
   const mkItem = o => ({
     id: sha1(o.url),
     title: stripPublisher(o.title, o.sourceName),
@@ -177,7 +187,8 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     summary: o.sourceName ? "" : o.summary.slice(0, 600),   // a gnews description is only the headline again
     image: o.image || "",
     content: o.content || "",
-    sourceName: o.sourceName || ""
+    sourceName: o.sourceName || "",
+    sourceUrl: o.sourceUrl || ""
   });
 
   // ---- sources and caching ----
@@ -237,7 +248,8 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     return { sources, bySource, items: items.slice(0, 200), enabled: [...enabled] };
   }
 
-  const decorate = (s, c) => ((c && c.items) || []).map(it => ({ ...it, source: s.id, sourceName: it.sourceName || s.name, kind: s.kind, site: s.site || "", group: s.group || "za" }));
+  const local = s => it => !(s.kind === "gnews" && s.group === "za" && it.sourceUrl && !isSouthAfrican(it.sourceUrl));
+  const decorate = (s, c) => ((c && c.items) || []).filter(local(s)).map(it => ({ ...it, source: s.id, sourceName: it.sourceName || s.name, kind: s.kind, site: s.site || "", group: s.group || "za" }));
   // One subject's headlines, newest first. Waits for the first fetch; afterwards the cache answers at once.
   async function topic(group, id, force) {
     const s = topicSource(group, id);
