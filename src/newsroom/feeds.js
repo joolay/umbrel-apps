@@ -19,6 +19,10 @@ const DEFAULTS = [
   { id: "ewn", name: "EWN", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:ewn.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.ewn.co.za", group: "za", fixed: true },
   { id: "sabc", name: "SABC News", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:sabcnews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.sabcnews.com", group: "za", fixed: true },
   { id: "world", name: "Top stories", kind: "gnews", url: "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-GB&gl=GB&ceid=GB:en", group: "global", fixed: true },
+  { id: "iol-world", name: "IOL World", kind: "rss", url: "https://iol.co.za/rss/iol/news/world/", site: "https://www.iol.co.za", group: "global", fixed: true },
+  { id: "news24-world", name: "News24 World", kind: "gnews", url: "https://news.google.com/rss/search?q=when:7d+site:news24.com/world&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.news24.com", group: "global", fixed: true },
+  { id: "timeslive-world", name: "TimesLIVE World", kind: "gnews", url: "https://news.google.com/rss/search?q=when:7d+site:timeslive.co.za/news/world&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.timeslive.co.za", group: "global", fixed: true },
+  { id: "ewn-world", name: "EWN World", kind: "page", url: "https://www.ewn.co.za/topics/World", site: "https://www.ewn.co.za", group: "global", fixed: true },
   { id: "zeteo", name: "Zeteo", kind: "rss", url: "https://zeteo.substack.com/feed", site: "https://www.zeteo.com", group: "global", fixed: true },
   { id: "aljazeera", name: "Al Jazeera", kind: "rss", url: "https://www.aljazeera.com/xml/rss/all.xml", site: "https://www.aljazeera.com", group: "global", fixed: true }
 ];
@@ -38,7 +42,7 @@ const TOPICS = [
 const SA_SITES = ["za", "news24.com", "sabcnews.com", "enca.com"];
 const SA_QUERY = "(" + SA_SITES.map(s => "site:" + s).join("+OR+") + ")";
 // Built-in sources added after people had already ticked their list: each starts ticked, until they untick it.
-const ADDED = ["world"];
+const ADDED = ["world", "iol-world", "news24-world", "timeslive-world", "ewn-world"];
 function withNewSources(prefs) {
   const have = prefs && Array.isArray(prefs.sources) ? prefs.sources : [];
   const missing = ADDED.filter(id => !have.includes(id) && !((prefs && prefs.known) || []).includes(id));
@@ -174,6 +178,21 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     }
     return { items };
   }
+  // A section page with no feed (EWN World): headings that link to a dated story, /2026/12/09/slug. The page gives
+  // no time of day, so a story counts as midday that day, and the page's own order breaks ties.
+  function parsePage(html, base) {
+    const items = [], seen = new Set();
+    const re = /<h[1-6][^>]*>\s*<a[^>]*href="((?:https?:\/\/[^"\/]+)?\/(20\d\d)\/(\d\d)\/(\d\d)\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    for (let m; (m = re.exec(html)); ) {
+      const title = entities2(m[5].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+      const url = new URL(m[1], base).href;
+      if (!title || seen.has(url)) continue;
+      seen.add(url);
+      const midday = Date.parse(m[2] + "-" + m[3] + "-" + m[4] + "T12:00:00+02:00") - items.length * 1000;
+      items.push(mkItem({ title, url, published: new Date(Math.min(midday, now())).toUTCString(), author: "", summary: "", image: "", content: "", sourceName: "" }));
+    }
+    return { items };
+  }
   // Google News items ("Top stories" and site: queries): the title is "Headline - Publisher" and the
   // description only repeats the headline with the publisher name - strip both so the tiles read cleanly.
   const stripPublisher = (title, publisher) => {
@@ -218,7 +237,8 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
       let j = null;
       try {
         const r = await get(s.url, 20000, "application/rss+xml, application/atom+xml, application/xml, text/xml, */*");
-        if (r.ok) j = parseFeed(await r.text());
+        if (r.ok) j = s.kind === "page" ? parsePage(await r.text(), s.url) : parseFeed(await r.text());
+        if (j && !j.items.length && s.kind === "page") j = null;   // a redesigned page: keep what we had
       } catch (e) { log("feed " + s.id + ": " + e.message); }
       const out = { fetchedAt: now(), items: j ? j.items.slice(0, 60) : (loadCache(s) || { items: [] }).items };
       try { fs.writeFileSync(cacheFile(s), JSON.stringify(out)); } catch { /* read-only */ }
@@ -283,5 +303,5 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
     if (t.unref) t.unref();
   };
 
-  return { DEFAULTS, ADDED, withNewSources, TOPICS, topic, find, sourcesOf, state, refresh, start, resolveUrl, decodeGnews, parseFeed, _entities: entities };
+  return { DEFAULTS, ADDED, withNewSources, TOPICS, topic, find, sourcesOf, state, refresh, start, resolveUrl, decodeGnews, parseFeed, parsePage, _entities: entities };
 };
