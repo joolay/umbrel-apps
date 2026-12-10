@@ -26,10 +26,31 @@
     var m = doc.querySelector("app-event-detail"); if (!m) return; var on = show();
     function mark(k, el) { if (el) el.classList.toggle("bds-off", on.indexOf(k) < 0); }
     [].forEach.call(m.querySelectorAll("button"), function (b) { if (/^not kept\s*\(billed\)/i.test(b.textContent.trim())) mark("nkb", b); });
+    newbtns(m);
     [].forEach.call(m.querySelectorAll("img"), function (i) { if (/emr/i.test((i.alt || "") + " " + (i.getAttribute("src") || ""))) mark("emr", i); });
     [].forEach.call(m.querySelectorAll("textarea"), function (t) { if (/primary complaint/i.test(t.getAttribute("placeholder") || "") || t.id === "complaint") mark("complaint", t.closest(".col-12") || t.parentElement); });
     [].forEach.call(m.querySelectorAll("label"), function (l) { var t = l.textContent.trim().toLowerCase(), k = t === "location" ? "loc" : t === "procedure" ? "proc" : t === "auth number" ? "auth" : ""; if (k && l.parentElement && l.parentElement.querySelectorAll("label").length === 1) mark(k, l.parentElement); });
   }
+  /* the appointment window's Create new patient / Auto Member / Self registration (owner, 10/12/2026): drawn as one row of BDS tiles, and pressing one opens
+     BDS's own version of that eMD form over the calendar (window.parent.BDS_CALNEW) instead of eMD's, which BDS cannot show. Hidden for people who may not create patients. */
+  var NEWB = [["new", /^(create\s+)?new patient$/i, "Create new patient", "Full details form"], ["auto", /^auto\s*member$/i, "Auto Member", "Ask the medical aid"], ["self", /self[\s-]*reg/i, "Self registration", "Patient fills it in"]];
+  function newbtns(m) {
+    var C = CC(), may = false; try { may = !!(P && P.BDS_CANNEW && P.BDS_CALNEW); } catch (e) { may = false; }
+    [].forEach.call(m.querySelectorAll("button, a.btn"), function (b) {
+      var t = String(b.getAttribute("data-bdslbl") || b.textContent || "").replace(/\s+/g, " ").trim(), hit = NEWB.filter(function (n) { return n[1].test(t); })[0]; if (!hit) return;
+      b.classList.toggle("bds-off", !may); if (b.getAttribute("data-bdsnew")) return;
+      b.setAttribute("data-bdsnew", hit[0]); b.setAttribute("data-bdslbl", t); b.classList.add("bds-npb"); b.title = hit[2];
+      if (C) b.innerHTML = '<i><svg viewBox="0 0 24 24" aria-hidden="true">' + C.ICONS["np_" + hit[0]] + "</svg></i><span>" + hit[2] + "</span><small>" + hit[3] + "</small>";
+    });
+    [].forEach.call(m.querySelectorAll("[data-bdsnew]"), function (b) { var pa = b.parentElement; if (pa && [].every.call(pa.children, function (c) { return c.hasAttribute("data-bdsnew"); })) pa.classList.add("bds-nprow"); });
+  }
+  ["click", "mousedown", "pointerdown", "touchstart"].forEach(function (k) {
+    doc.addEventListener(k, function (e) {
+      var b = e.target && e.target.closest && e.target.closest("[data-bdsnew]"); if (!b) return;
+      var ok = false; if (k === "click") { try { ok = !!(P && P.BDS_CALNEW && P.BDS_CALNEW(b.getAttribute("data-bdsnew"))); } catch (x) { ok = false; } if (!ok) return; }
+      e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    }, true);
+  });
   /* phone and tablet: the Online Bookings window can be put away into the top bar's bell; the style sheet shows the button only there */
   function setmin(on) { if (P) P.BDS_OBMIN = !!on; root.classList.toggle("bds-obmin", !!on); }
   function obmin(ob) {
@@ -153,7 +174,9 @@
     });
   }
   /* notes: eMD's own list drops them, but the data it receives has them; keep them by appointment id and show them in each appointment block */
-  var NOTES = {}, DEMO = {};
+  var NOTES = {}, DEMO = {}, STAT = {};   /* STAT: per appointment id, eMD's status word and the flags the status icons show (from the same answer eMD's calendar gets) */
+  function CC() { try { return P && P.BDS_CC; } catch (e) { return null; } }
+  function cols() { try { return P && P.BDS_COLORS; } catch (e) { return null; } }
   /* age and sex from a South African ID number (YYMMDD SSSS ...): only the result is kept, never the number */
   function demo(id) {
     id = String(id == null ? "" : id).replace(/\D+/g, ""); if (id.length === 12) id = "0" + id; /* a stored number loses its leading zero (births 2000-2009) */ if (!/^\d{13}$/.test(id) && !/^\d{6}$/.test(id)) return null;   /* only the first 6 digits (the birthday) are enough for an age */
@@ -209,15 +232,35 @@
     var n = m.replace(/\D*$/, "").replace("+", ""), u = m.slice(-1), w = { d: " day", w: " week", m: " month", y: " year" }[u] + (n === "1" ? "" : "s");
     return m.charAt(0) === "+" ? "Last visit more than " + n + w + " before this booking" : "Last visit " + n + w + " before this booking";
   }
+  /* appointment colour and status icons (owner, 10/12/2026): the colour comes from the set chosen in BDS Settings > Calendar (no two statuses share one),
+     and BDS's own icons replace eMD's status pictures. If eMD's icon row holds anything other than its status pictures, it is left as eMD draws it */
+  function paint(box, ev) {
+    var C = CC(), cl = cols(), st = ev && STAT[String(ev.id)];
+    if (!C || !ev || !ev.pat_refunid || !st) { box.classList.remove("bds-myic"); var o0 = box.querySelector(".bds-ic"); if (o0) o0.remove(); return; }
+    var k = C.statusKey(st.s), c = cl && cl[k];
+    if (c && box.getAttribute("data-bdsc") !== c) { box.setAttribute("data-bdsc", c); box.style.setProperty("background-color", c, "important"); box.style.setProperty("border-color", "rgba(255,255,255,.7)", "important"); }
+    var a = box.querySelector("mwl-calendar-event-actions"), acts = a ? [].slice.call(a.querySelectorAll(".cal-event-action")) : [];
+    if (acts.some(function (x) { return !x.querySelector("img.icons") || String(x.textContent || "").trim(); })) { box.classList.remove("bds-myic"); var o1 = box.querySelector(".bds-ic"); if (o1) o1.remove(); return; }
+    var list = [[k, (C.STATUS.filter(function (z) { return z[0] === k; })[0] || [])[1]]];
+    if (st.online) list.push(["online", "Booked online"]); if (st.sms) list.push(["sms", "Reminder SMS sent"]);
+    if (st.ver === true) list.push(["ver", "Medical aid verified"]); else if (st.ver === false) list.push(["unver", "Medical aid not verified"]);
+    if (st.virt) list.push(["virt", "Virtual consult"]);
+    var key = list.map(function (x) { return x[0]; }).join(","), w = box.querySelector(".bds-ic");
+    box.classList.add("bds-myic");
+    if (w && w.getAttribute("data-k") === key) return;
+    if (!w) { w = doc.createElement("div"); w.className = "bds-ic"; box.appendChild(w); }
+    w.setAttribute("data-k", key);
+    w.innerHTML = '<div class="cal-event-actions">' + list.map(function (x) { return '<span class="cal-event-action" title="' + x[1] + '" style="color:' + C.TINT[x[0]] + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + C.ICONS[x[0]] + "</svg></span>"; }).join("") + "</div>";
+  }
   /* the bubble sits on the top border, just left of eMD's status icons */
   function bubble(box, ev) {
     var old = box.querySelector(".bds-new"), m = mark(ev);
     if (!m) { if (old) old.remove(); return; }
     if (!old) { old = doc.createElement("span"); box.appendChild(old); }
     if (old.textContent !== m) { old.className = "bds-new" + markClass(m); old.textContent = m; old.title = markTitle(m); }
-    var wk = !!(box.closest && box.closest(".cal-week-view")), a = box.querySelector("mwl-calendar-event-actions"), r = (a && a.offsetWidth ? a.offsetWidth + (wk ? 8 : 13) : (wk ? 6 : 10)) + "px"; if (old.style.right !== r) old.style.right = r;
+    var wk = !!(box.closest && box.closest(".cal-week-view")), a = box.classList.contains("bds-myic") ? box.querySelector(".bds-ic") : box.querySelector("mwl-calendar-event-actions"), r = (a && a.offsetWidth ? a.offsetWidth + (wk ? 8 : 13) : (wk ? 6 : 10)) + "px"; if (old.style.right !== r) old.style.right = r;
   }
-  function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm; else if (x.pat_refunid) { var pu = String(x.pat_refunid).toUpperCase(); if (PAT[pu]) DEMO[String(x.id)] = PAT[pu]; else lookup(x); }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
+  function keep(txt) { try { var a = JSON.parse(txt); (Array.isArray(a) ? a : []).forEach(function (x) { if (x && x.id != null) { var nt = String(x.notes == null || typeof x.notes === "object" ? "" : x.notes).replace(/\s+/g, " ").trim().slice(0, 300); if (nt || !(String(x.id) in NOTES)) NOTES[String(x.id)] = nt; } STAT[String(x.id)] = { s: String(x.appointment_status == null ? "" : x.appointment_status), sms: !!x.sms_unid, ver: String(x.MVResponseValid) === "1" ? true : String(x.MVResponseValid) === "0" ? false : null, online: String(x.online_booking_ind) === "1", virt: String(x.type) === "3" }; var dm = demo(x.pat_idnumber); if (dm) DEMO[String(x.id)] = dm; else if (x.pat_refunid) { var pu = String(x.pat_refunid).toUpperCase(); if (PAT[pu]) DEMO[String(x.id)] = PAT[pu]; else lookup(x); }   /* a refetch without notes (after closing an appointment window) must not blank the ones already known */ }); } catch (e) { /* not a list */ } }
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
   try { var fo = window.fetch; window.fetch = function (u) { var r = fo.apply(this, arguments); if (/\/calevents\//.test(String(u && u.url || u))) r.then(function (x) { return x.clone().text(); }).then(function (tx) { keep(tx); soon(); }).catch(function () {}); return r; }; } catch (e) { /* leave as is */ }
   /* quick status buttons on every appointment cell (Present, Cancelled, Not kept): press the matching button inside eMD's own appointment window, which is kept invisible while it happens, so eMD saves it exactly as if it had been opened and clicked */
@@ -296,7 +339,7 @@
         if (!box) return; box.classList.toggle("bds-plain", !!ev && !ev.pat_refunid);   /* an event (Lunch, Jumuah...) has no patient; an appointment does */
         if (ev && ev.pat_refunid) qa(box, ev);   /* status buttons only on appointments, not on events like Lunch */
         meta(box, ev);
-        bubble(box, ev); popmark(box, ev);
+        paint(box, ev); bubble(box, ev); popmark(box, ev);
         var old = box.querySelector(".bds-note");
         if (!n) { if (old) old.remove(); return; }
         if (old) { if (old.textContent !== n) old.textContent = n; return; }
@@ -355,14 +398,15 @@
         var day = window.ng.probe(el).componentInstance.day, evs = (day && day.events || []).slice().sort(function (a, b) { return new Date(a.start) - new Date(b.start); }), cell = el.querySelector(".cal-day-cell") || el;
         var top = el.querySelector(".cal-cell-top"), old = el.querySelector(".bds-mlist"); if (!top) return;
         var rows = Math.max(1, Math.floor(((cell.offsetHeight || 100) - (top.offsetHeight || 24) - 6) / (window.matchMedia && window.matchMedia("(min-width:1024px)").matches ? 22 : 17))), show = evs.length > rows ? Math.max(1, rows - 1) : evs.length;
-        var key = rows + "|" + evs.map(function (e) { return e.id + e.title + e.start + (NOTES[String(e.id)] ? "n" : "") + mark(e); }).join(",");
+        var mcl = cols(), key = rows + "|" + (mcl ? JSON.stringify(mcl) : "") + "|" + evs.map(function (e) { return e.id + e.title + e.start + (NOTES[String(e.id)] ? "n" : "") + mark(e) + (STAT[String(e.id)] ? STAT[String(e.id)].s : ""); }).join(",");
         if (old && old.getAttribute("data-k") === key) return;
         if (!evs.length) { if (old) old.remove(); return; }
         if (!old) { old = doc.createElement("div"); old.className = "bds-mlist"; top.insertAdjacentElement("afterend", old); }
         old.setAttribute("data-k", key); old.textContent = "";
         evs.slice(0, show).forEach(function (e) {
           var d = new Date(e.start), t = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2), s = doc.createElement("span"), col = e.color || {};
-          s.className = "bds-mp" + (e.pat_refunid ? "" : " bds-plain"); if (e.pat_refunid && col.primary) { s.style.setProperty("--mp", col.primary); s.style.setProperty("--ms", col.secondary || col.primary); }
+          s.className = "bds-mp" + (e.pat_refunid ? "" : " bds-plain"); var mc = cols(), mk0 = CC() && STAT[String(e.id)] ? mc && mc[CC().statusKey(STAT[String(e.id)].s)] : null;
+          if (e.pat_refunid && mk0) { s.style.setProperty("--mp", mk0); s.style.setProperty("--ms", mk0); } else if (e.pat_refunid && col.primary) { s.style.setProperty("--mp", col.primary); s.style.setProperty("--ms", col.secondary || col.primary); }
           /* the booking's time and name, then its bubble at the right-hand end (owner, 07/12/2026: no pencil for notes on the month view) */
           var tx = doc.createElement("span"); tx.className = "bds-mt"; tx.textContent = t + " " + String(e.title || "").replace(/\s+/g, " ").trim(); s.appendChild(tx); s.title = tx.textContent + (NOTES[String(e.id)] ? " (has a note)" : "");
           var mk = mark(e); if (mk) { var nw = doc.createElement("b"); nw.className = "bds-new-m" + markClass(mk); nw.textContent = mk; nw.title = markTitle(mk); s.appendChild(nw); } old.appendChild(s);

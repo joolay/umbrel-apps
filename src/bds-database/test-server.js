@@ -116,6 +116,22 @@ const fake = http.createServer((req, res) => {
   await ok("prefs: odontogram ages are validated and kept per account", async () => {
     const a = await call("PUT", "/api/prefs", { dentPri: "6", dentMix: "14" }, T.assistant); assert.strictEqual(a.s, 200); assert.strictEqual(a.j.prefs.dentPri, "6"); assert.strictEqual(a.j.prefs.dentMix, "14");
     const b = await call("PUT", "/api/prefs", { dentPri: "99", dentMix: "abc" }, T.assistant); assert.strictEqual(b.j.prefs.dentPri, "6"); assert.strictEqual(b.j.prefs.dentMix, "14");
+    {      // appointment colours (10/12/2026): a set name or a Custom set from the palette, never two statuses with one colour
+      const CC = require("./public/calcolors.js"), G = CC.SETS.glass.c;
+      const v1 = await call("PUT", "/api/prefs", { calColors: "vivid" }, T.assistant); assert.strictEqual(v1.j.prefs.calColors, "vivid");
+      const okc = "custom:" + ["#9fdcf5", "#ffe98a", "#9ee6b8", "#ff9e9e", "#e2b8ff", "#d5dae3"].join(",");
+      const v2 = await call("PUT", "/api/prefs", { calColors: okc }, T.assistant); assert.strictEqual(v2.j.prefs.calColors, okc);
+      const dup = "custom:" + ["#9fdcf5", "#9fdcf5", "#9ee6b8", "#ff9e9e", "#e2b8ff", "#d5dae3"].join(",");
+      const v3 = await call("PUT", "/api/prefs", { calColors: dup }, T.assistant); assert.strictEqual(v3.j.prefs.calColors, okc, "two statuses sharing a colour is refused");
+      const off = "custom:" + ["#000000", "#ffe98a", "#9ee6b8", "#ff9e9e", "#e2b8ff", "#d5dae3"].join(",");
+      const v4 = await call("PUT", "/api/prefs", { calColors: off }, T.assistant); assert.strictEqual(v4.j.prefs.calColors, okc, "a colour outside the palette is refused");
+      const v5 = await call("PUT", "/api/prefs", { calColors: "" }, T.assistant); assert.strictEqual(v5.j.prefs.calColors, "");
+      for (const k of Object.keys(CC.SETS)) assert.strictEqual(new Set(CC.SETS[k].c).size, CC.STATUS.length, k + ": every status has its own colour");
+      assert.strictEqual(new Set(CC.PALETTE).size, CC.PALETTE.length); assert.ok(G.every(c => CC.PALETTE.includes(c)), "Glass can be edited as Custom");
+      const lum = h => { const f = x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; return 0.2126 * f(parseInt(h.slice(1, 3), 16)) + 0.7152 * f(parseInt(h.slice(3, 5), 16)) + 0.0722 * f(parseInt(h.slice(5, 7), 16)); };
+      for (const c of [...CC.PALETTE, ...Object.values(CC.SETS).flatMap(x => x.c)]) assert.ok((lum(c) + 0.05) / 0.05 >= 7, c + " is light enough for black text");
+      assert.deepStrictEqual(["Present", "Not Kept (Billed)", "Appointment Not Kept", "Cancelled", "Declined", "Pending", "Accepted", ""].map(CC.statusKey), ["present", "nkb", "notkept", "cancel", "cancel", "pending", "booked", "booked"]);
+    }
   });
   await ok("version: running version, since, newest in the store, public endpoint", async () => {
     const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "ver-")), mk = (v, yml, t) => require("./version")({ dataDir: dir, version: v, id: "joolay-x", now: () => t, fetchImpl: async () => ({ ok: true, text: async () => yml }) });
