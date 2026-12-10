@@ -1,6 +1,7 @@
 (function () {
   "use strict";
   var S = null, items = [], saved = [], settings = false, tab = "front", reading = null, art = null, ver = null;
+  var VIEWS = ["thumbs", "list", "tiles", "tall"], since = 0;   // since: stories newer than this are "New"
   var src = "", q = "", timer = 0, topics = {};   // topics: "za:sport" -> its headlines
   var main = document.getElementById("main"), box = document.getElementById("q"), toolbarEl = document.querySelector(".toolbar"), listY = 0;
   var gear = document.querySelector("[data-settings]"), menubar = document.querySelector(".menubar");
@@ -48,10 +49,28 @@
   function meta(source, ts, extra) {
     return '<div class="nr-meta"><span class="nr-src">' + esc(source) + "</span>" + (ts ? "<span>" + esc(ago(ts)) + "</span>" : "") + (extra ? "<span>" + esc(extra) + "</span>" : "") + "</div>";
   }
+  // ---- read, new, days and views (all kept on the account) ----
+  function key(url) { for (var h = 2166136261, i = 0; i < url.length; i++) h = Math.imul(h ^ url.charCodeAt(i), 16777619); return (h >>> 0).toString(36); }
+  function isRead(url) { return ((S.prefs && S.prefs.read) || []).indexOf(key(url)) >= 0; }
+  function markRead(url) {
+    if (isRead(url)) return;
+    var read = ((S.prefs && S.prefs.read) || []).concat([key(url)]).slice(-600);
+    S.prefs = S.prefs || {}; S.prefs.read = read;
+    savePref({ read: read });
+  }
+  function view() { var v = S && S.prefs && S.prefs.view; return VIEWS.indexOf(v) >= 0 ? v : "thumbs"; }
+  function dayName(ts) {
+    if (!ts) return "Earlier";
+    var d = new Date(ts), t = new Date(), y = new Date(); y.setDate(y.getDate() - 1);
+    if (d.toDateString() === t.toDateString()) return "Today";
+    if (d.toDateString() === y.toDateString()) return "Yesterday";
+    return d.toLocaleDateString("en-ZA", { weekday: "long" }) + " " + when(ts, true);
+  }
   function tile(o, lead) {
     var thumb = "api/thumb?u=" + encodeURIComponent(o.url);
-    return '<article class="nr-card' + (lead ? " nr-lead" : "") + '" role="button" tabindex="0" ' + o.open + '="' + esc(o.url) + '">' +
-      '<img class="nr-img" alt="" loading="lazy" src="' + esc(o.image || thumb) + '" data-thumb="' + esc(thumb) + '">' +
+    return '<article class="nr-card' + (lead ? " nr-lead" : "") + (o.flag === "Read" ? " is-read" : "") + '" role="button" tabindex="0" ' + o.open + '="' + esc(o.url) + '">' +
+      '<div class="nr-pic"><img class="nr-img" alt="" loading="lazy" src="' + esc(o.image || thumb) + '" data-thumb="' + esc(thumb) + '">' +
+      (o.flag ? '<span class="nr-flag ' + (o.flag === "New" ? "new" : "read") + '">' + o.flag + "</span>" : "") + "</div>" +
       '<div class="nr-body">' + meta(o.source, o.published, o.extra) + '<h2 class="nr-title">' + esc(o.title) + "</h2>" +
       (o.summary ? '<p class="nr-sum">' + esc(o.summary) + "</p>" : "") + "</div>" + o.button + "</article>";
   }
@@ -62,9 +81,9 @@
   }
   function empty(msg) { return '<p class="nr-empty glass">' + msg + "</p>"; }
   function card(it, i) {
-    var on = isSaved(it.url);
-    return tile({ open: "data-open", url: it.url, image: it.image, source: it.sourceName || it.source, published: it.published, title: it.title, summary: it.summary,
-      button: '<button type="button" class="nr-save' + (on ? " on" : "") + '" ' + (on ? "data-unsave" : "data-save") + '="' + esc(it.url) + '" aria-label="' + esc((on ? "Remove from saved: " : "Save: ") + it.title) + '" title="' + (on ? "Remove from saved" : "Save") + '">' + IC.save + "</button>" }, i === 0);
+    var on = isSaved(it.url), flag = isRead(it.url) ? "Read" : it.published > since ? "New" : "";
+    return tile({ flag: flag, extra: view() === "tall" ? dayName(it.published) : "", open: "data-open", url: it.url, image: it.image, source: it.sourceName || it.source, published: it.published, title: it.title, summary: it.summary,
+      button: '<button type="button" class="nr-save' + (on ? " on" : "") + '" ' + (on ? "data-unsave" : "data-save") + '="' + esc(it.url) + '" aria-label="' + esc((on ? "Remove from saved: " : "Save: ") + it.title) + '" title="' + (on ? "Remove from saved" : "Save") + '">' + IC.save + "</button>" }, i === 0 && view() === "thumbs");
   }
   function feed() {
     var list;
@@ -77,7 +96,13 @@
     }
     if (q) list = list.filter(function (i) { return matches(i.title + " " + i.sourceName + " " + i.summary); });
     if (!list.length) return empty(q ? "Nothing matches your search." : "No news yet. Give it a moment, then press refresh.");
-    return '<div class="nr-feed">' + list.map(card).join("") + "</div>";
+    var day = "";
+    return '<div class="nr-feed v-' + view() + '">' + list.map(function (it, i) {
+      var d = dayName(it.published), head = "";
+      if (d !== day && view() !== "tall") head = '<h2 class="nr-day">' + esc(d) + "</h2>";   // tall view carries the day on each story
+      day = d;
+      return head + card(it, i);
+    }).join("") + "</div>";
   }
 
   // ---- the article view ----
@@ -110,7 +135,7 @@
     if (!saved.length) return empty("Nothing saved yet. Use the bookmark on a story; it then stays readable even if the publisher removes it.");
     var list = q ? saved.filter(function (s) { return matches(s.title + " " + s.source); }) : saved;
     if (!list.length) return empty("Nothing matches your search.");
-    return '<div class="nr-feed">' + list.map(function (s) {
+    return '<div class="nr-feed v-' + view() + '">' + list.map(function (s) {
       return tile({ open: "data-saved", url: s.url, image: s.hero, source: s.source, published: s.published, title: s.title,
         extra: Math.max(1, Math.round((s.words || 0) / 1000)) + " min read",   // words = characters of text
         button: '<button type="button" class="nr-save danger" data-unsave="' + esc(s.url) + '" aria-label="' + esc("Remove " + s.title) + '" title="Remove">' + IC.trash + "</button>" });
@@ -142,10 +167,22 @@
       '<section class="card"><h2>Version history</h2>' + ((ver && ver.history) || []).slice().reverse().map(function (h) { return '<p class="muted"><b>v' + esc(h.version) + "</b> " + when(h.since) + (h.notes ? "<br>" + esc(h.notes) : "") + "</p>"; }).join("") + "</section></div>";
   }
 
+  var VIEW_NAME = { thumbs: "Thumbnails", list: "List", tiles: "Filled tiles", tall: "Full screen" };
+  var ic = function (d) { return '<svg viewBox="0 0 24 24">' + d + "</svg>"; };
+  var VIEW_ICON = {
+    thumbs: ic('<path d="M4 6h9M4 10h7M4 15h9M4 19h7"/><rect x="16" y="4.5" width="4.5" height="6" rx="1"/><rect x="16" y="13.5" width="4.5" height="6" rx="1"/>'),
+    list: ic('<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>'),
+    tiles: ic('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
+    tall: ic('<rect x="6" y="3.5" width="12" height="17" rx="2"/><path d="M9 15h6M9 17.5h4"/>')
+  };
   function toolbar() {
     var list = !reading, news = list && tab !== "saved";
     toolbarEl.hidden = settings;
     el("tbSource").hidden = !news; el("tbRefresh").hidden = !news; box.hidden = !list;
+    var vb = el("tbView"), v = view();
+    vb.hidden = !list; vb.innerHTML = VIEW_ICON[v];
+    vb.title = "Change view"; vb.setAttribute("aria-label", "Change view, now " + VIEW_NAME[v]);
+    document.documentElement.classList.toggle("nr-snap", list && !settings && v === "tall");
     el("tbBack").hidden = list; el("tbGap").hidden = list;
     var save = el("tbSave"), open = el("tbOpen");
     save.hidden = open.hidden = list || !art;
@@ -166,7 +203,7 @@
     gear.setAttribute("aria-pressed", settings);
     menubar.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab); });
     if (settings && document.activeElement && /^feed/.test(document.activeElement.id)) return;   // don't pull the form away while typing
-    if (settings) { main.innerHTML = settingsView(); return; }
+    if (settings) { document.documentElement.classList.remove("nr-snap"); main.innerHTML = settingsView(); return; }
     if (reading) { main.innerHTML = art ? articleView() : empty("Reading…"); return; }
     main.innerHTML = tab === "saved" ? savedView() : feed();
     // the toolbar's source dropdown
@@ -198,12 +235,16 @@
   function start() {
     var mine = pref("newsroom") || {};
     if (mine.theme !== undefined && window.JZTheme) JZTheme.set(mine.theme, true);   // the theme choice follows the account
+    var pr = S.prefs || (S.prefs = {}), t = Date.now();
+    if (!pr.visit || t - pr.visit > 30 * 60000) { since = pr.visit || t - 86400000; savePref({ visit: t, since: since }); }   // a new visit
+    else since = pr.since || pr.visit;
     if (QA) QA.offer();
   }
 
   // ---- reading an article ----
   function openArticle(url) {
     if (!reading) listY = window.scrollY;
+    markRead(url);
     reading = { url: url }; art = null; render();
     window.scrollTo(0, 0);
     return api("GET", "api/article?url=" + encodeURIComponent(url)).then(function (a) {
@@ -230,7 +271,7 @@
   function unsave(url) {
     return api("POST", "api/unsave", { url: url }).then(function (j) { saved = j.saved || []; toast("Removed"); if (reading && reading.url === url) render(); else render(); }).catch(oops);
   }
-  function savePref(next) { return api("POST", "api/prefs", next).then(function (j) { S.prefs = j.prefs || S.prefs; }).catch(function () {}); }
+  function savePref(next) { return api("POST", "api/prefs", next).then(function (j) { if (j.prefs) { var mine = S.prefs || {}; S.prefs = j.prefs; ["view", "read", "visit", "since"].forEach(function (k) { if (next[k] === undefined && mine[k] !== undefined) S.prefs[k] = mine[k]; }); } }).catch(function () {}); }
 
   document.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button]")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("click", function (e) {
@@ -269,6 +310,11 @@
     if (t && i.getAttribute("src") !== t) { i.src = t; return; }   // the feed's picture failed: ask the app for another
     (i.closest("figure") || i).remove();
   }, true);
+  el("tbView").addEventListener("click", function () {
+    var v = VIEWS[(VIEWS.indexOf(view()) + 1) % VIEWS.length];
+    S.prefs = S.prefs || {}; S.prefs.view = v; savePref({ view: v });
+    render(); window.scrollTo(0, 0); toast(VIEW_NAME[v] + " view");
+  });
   box.addEventListener("input", function () { q = box.value.trim(); if (!reading && !settings) render(); });
   el("tbRefresh").addEventListener("click", function () { var b = el("tbRefresh"); b.disabled = true; toast("Refreshing…"); (src.indexOf("t:") === 0 ? loadTopic(true) : load(true)).then(function () { b.disabled = false; }); });
   window.addEventListener("jz-theme", function (e) { savePref({ theme: e.detail }); });
