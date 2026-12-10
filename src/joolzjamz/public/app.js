@@ -37,7 +37,7 @@
     if (window.isSecureContext === false) { playErr = "Playing needs the app's https address."; return; }
     window.onSpotifyWebPlaybackSDKReady = function () {
       player = new Spotify.Player({ name: "JoolzJamz", volume: 0.8, getOAuthToken: function (cb) { api("GET", "api/spotify/token").then(function (j) { cb(j.token); }).catch(oops); } });
-      player.addListener("ready", function (d) { device = d.device_id; playErr = ""; });
+      player.addListener("ready", function (d) { device = d.device_id; playErr = ""; var w = waiting; waiting = null; if (w) start_(w); });   // the song tapped while it was starting
       player.addListener("not_ready", function () { device = ""; });
       player.addListener("account_error", function () { playErr = "Playing needs Spotify Premium."; toast(playErr); });
       player.addListener("initialization_error", function () { playErr = "This browser can't play Spotify."; toast(playErr); });
@@ -102,11 +102,26 @@
     var cf = +listPrefs().crossfade || 0;
     if (cf && dur && pos >= dur - cf * 1000 && !fading && qi >= 0 && queue.length) fade(-1);
   } }, 1000);
+  var waiting = null, waitT = 0;
+  function start_(w) { api("POST", "api/play", { device: device, type: w.type, id: w.id, track: w.track || "" }).catch(oops); }
+  function reconnect_() { player.disconnect(); player.connect(); }   // connect alone does not announce the player again
   function play(type, id, track) {
-    if (playErr || !device) return toast(playErr || "The player is still starting. Try again in a moment.");
-    player.activateElement();   // iPhone and iPad only allow sound from inside the tap
-    api("POST", "api/play", { device: device, type: type, id: id, track: track || "" }).catch(oops);
+    if (playErr) return toast(playErr);
+    if (player) player.activateElement();   // iPhone and iPad only allow sound from inside the tap
+    if (device) return start_({ type: type, id: id, track: track });
+    // Not ready, or the phone dropped it: connect again and play this song as soon as it is.
+    waiting = { type: type, id: id, track: track };
+    if (player) reconnect_(); else setupPlayer();
+    if (playErr) return toast(playErr);
+    toast("Starting the player…");
+    clearTimeout(waitT);
+    waitT = setTimeout(function () {
+      if (device || !waiting) return;
+      waiting = null;
+      toast(window.Spotify ? "Spotify's player loaded but did not connect. Close this tab, open it again and retry." : "Spotify's player did not load. Check for a content blocker, or your connection.");
+    }, 15000);
   }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && player && !device) reconnect_(); });   // phones drop the player in the background
   // Icon buttons: compact, no wrapping or text overflow, a title for anyone who wonders what they do.
   var S_ = ' fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"', F_ = ' fill="currentColor"';
   var IC = {

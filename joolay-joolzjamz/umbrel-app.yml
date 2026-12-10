@@ -24,7 +24,7 @@ folderAccess:
         readOnly: false
 category: media
 name: JoolzJamz
-version: "1.0.2"
+version: "1.0.3"
 tagline: Your music, saved and managed on your Umbrel
 description: >-
   JoolzJamz keeps a copy of your Spotify playlists, saved albums, song details and cover art on your Umbrel.
@@ -40,7 +40,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "New: a heart button for songs, albums and artists, a Home tab with recently played and your top songs and artists, an Artists tab, and New playlist. Connect Spotify again once to use them. The Details and Cover buttons are gone from the song view. In the player, tap or drag the progress bar to jump; the 15-second buttons are gone."
+releaseNotes: "Fixed: on the Tailscale address the tabs stayed blank until you tapped the search box, and the page was slow to load. If the player is not ready when you tap play, it now connects again and starts your song, or says what went wrong."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-joolzjamz/icon.svg

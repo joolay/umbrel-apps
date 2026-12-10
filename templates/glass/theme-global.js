@@ -12,7 +12,10 @@
     if (!de.getAttribute('data-view') && (/[?&]view=tv\b/.test(location.search) || /Web0S|webOS|SMART-TV|SmartTV|Tizen|HbbTV|BRAVIA|AFTM|Android TV|GoogleTV/i.test(navigator.userAgent))) de.setAttribute('data-view', 'tv');
     var s = (window.JZ_SCRIPT || document.currentScript), p = (s && s.getAttribute('data-portal')) || window.JZ_PORTAL || '';
     var base = p === '.' ? '' : (p || (location.protocol + '//' + location.hostname + ':3886')).replace(/\/+$/, '');
-    function add() { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = base + '/theme.css'; l.setAttribute('data-jz-theme', ''); document.head.appendChild(l); }
+    // A Tailscale app name (https, no port) serves only that one app, so nothing there answers on :3886 and the request would just hang.
+    if (!p && location.protocol === 'https:' && !location.port && /\.ts\.net$/i.test(location.hostname)) return;
+    // Loaded as 'print' first so a slow or unreachable portal never holds back drawing the page (Safari waits for pending stylesheets).
+    function add() { var l = document.createElement('link'); l.rel = 'stylesheet'; l.media = 'print'; l.onload = function () { l.media = 'all'; }; l.href = base + '/theme.css'; l.setAttribute('data-jz-theme', ''); document.head.appendChild(l); }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
   } catch (e) {}
 })();
