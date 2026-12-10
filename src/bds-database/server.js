@@ -190,6 +190,7 @@ function sawSave(user, rest, body) {
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
   if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
+  if (p === "/api/caldebug" && m === "GET") { need(user, "settings"); return send(res, 200, { note: "Appointment lists eMD sent to the calendar, newest last. count -1 = eMD gave an error. shared = answered from another screen's request a moment earlier.", log: CALLOG }); }
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
   if (p === "/api/access" && m === "PUT") { need(user, "settings"); const r = saveAccess(await J()); audit(user, "access.change"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: r }); }
   if (p.startsWith("/api/waiting")) {      // patients marked Present and not yet dismissed (shared by everyone who can see the calendar)
@@ -472,6 +473,17 @@ function emdLpAsset(req, res, url) {
 }
 // Open calendars look for changes once a minute and when they are opened. Screens asking for the same appointments within 5 seconds share one answer, so eMD is not asked once per screen.
 const LOOK = new Map();
+// Calendar log (0.13.2): the last 300 appointment lists eMD sent to the calendar, so a missing appointment can be traced to eMD's answer or to BDS. No names or notes: only counts and a short fingerprint of the ids.
+const CALLOG = [];
+function calLog(api, url, r, extra) {
+  try {
+    let n = -1, del = 0, ids = "";
+    if (r.status >= 200 && r.status < 300) { const j = JSON.parse(r.buf.toString("utf8")), arr = Array.isArray(j) ? j : []; n = arr.length; del = arr.filter(x => x && (x.deleted === true || x.deleted === "1" || x.deleted === 1)).length; ids = require("crypto").createHash("sha1").update(arr.map(x => String(x && x.id)).sort().join(",")).digest("hex").slice(0, 8); }
+    const q = new URLSearchParams(url.search);
+    CALLOG.push({ at: new Date().toISOString(), port: api[1], doctor: (/calevents\/([^/?]+)/.exec(api[2]) || [])[1] || "", start: q.get("start") || "", end: q.get("end") || "", status: r.status, count: n, deleted: del, ids, ...extra });
+    if (CALLOG.length > 300) CALLOG.splice(0, CALLOG.length - 300);
+  } catch { /* the log must never break the calendar */ }
+}
 async function emdCal(req, res, url) {
   const user = currentUser(req);
   if (!user || user.disabled || !can(user, "calendar")) { res.writeHead(user ? 403 : 401, { "content-type": "text/plain" }); return res.end(user ? "Your role cannot see the calendar." : "Sign in first."); }
@@ -490,8 +502,8 @@ async function emdCal(req, res, url) {
     if (method === "GET" && req.headers["x-bds-poll"] && /\/calevents\//.test("/" + api[2])) {
       const key = api[1] + "/" + api[2] + url.search.replace(/([?&])ts=\d+/, "$1") + "|" + (req.headers.authorization || ""); let hit = LOOK.get(key);
       if (!hit || Date.now() - hit.t > 5000) { hit = { t: Date.now(), p: ask() }; if (LOOK.size > 200) LOOK.clear(); LOOK.set(key, hit); hit.p.catch(() => LOOK.delete(key)); }
-      r = await hit.p;
-    } else { if (method !== "GET") LOOK.clear(); r = await ask(); if (method !== "GET") { LOOK.clear(); if (r.status >= 200 && r.status < 300) sawSave(user, "p" + api[1] + "/" + api[2], body); } }
+      const reused = hit.used = (hit.used || 0) + 1; r = await hit.p; calLog(api, url, r, { poll: true, shared: reused > 1 });
+    } else { if (method !== "GET") LOOK.clear(); r = await ask(); if (method === "GET" && /\/calevents\//.test("/" + api[2])) calLog(api, url, r, { poll: false }); if (method !== "GET") { LOOK.clear(); if (r.status >= 200 && r.status < 300) sawSave(user, "p" + api[1] + "/" + api[2], body); } }
     res.writeHead(r.status, { "content-type": r.type, "cache-control": "no-store" }); return res.end(r.buf);
   }
   if (req.method !== "GET") { res.writeHead(405); return res.end(); }
