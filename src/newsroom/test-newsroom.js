@@ -138,7 +138,11 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
     const st = f.state({});
     const za = st.sources.filter(s => (s.group || "za") === "za"), gl = st.sources.filter(s => s.group === "global");
     assert(za.length >= 6, "za sources: " + za.length);
-    assert(["zeteo", "aljazeera"].every(id => gl.some(s => s.id === id)), "global sources present");
+    const old = f.withNewSources({ sources: ["iol"] });
+    assert(old.sources.join() === "iol,world", "an older ticked list gets the new source");
+    assert(f.withNewSources({ sources: ["iol"], known: ["world"] }).sources.join() === "iol", "unticking it sticks");
+    assert(f.withNewSources({ sources: [] }).sources.length === 0, "nothing ticked still means everything");
+    assert(["world", "zeteo", "aljazeera"].every(id => gl.some(s => s.id === id)), "global sources present");
     assert(gl.every(s => /^https?:\/\//.test(s.url)), "global feeds have urls");
   });
   await test("reader: feed summary fallback (NYT-like, page refuses to be read)", async () => {
