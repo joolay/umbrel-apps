@@ -5,9 +5,11 @@
   var doc = document, root = doc.documentElement, q = new URLSearchParams(location.search), UNID = (q.get("bdsunid") || "").toUpperCase(), NEW = q.get("bdsnew") || "";
   /* bdsnew=new|auto|self opens eMD's own Create menu entries (Create new patient, Auto Member, Patient Self Registration) instead of a patient */
   var NEWFN = { "new": ["LoadInclusivePatientMain", ["loadform", "", "initialize", ""]], auto: ["patientAutoCreate", []], self: ["patientSelfRegistrationGetDr", []] };
-  if (!/^[0-9A-F]{32}$/.test(UNID) && !NEWFN[NEW]) return;        // a normal eMD page: leave it alone
+  var WARM = NEW === "warm", ready = false;      /* bdsnew=warm: load eMD and wait; BDSLP.create(mode) opens the form later */
+  if (!/^[0-9A-F]{32}$/.test(UNID) && !NEWFN[NEW] && !WARM) return;        // a normal eMD page: leave it alone
   if (!/^[0-9A-F]{32}$/.test(UNID)) UNID = "";
   root.classList.add("bds-lp");
+  if (NEW) root.classList.add("bds-new");
   var REMOVED = /^(pathology|growth chart|clinical sketchpad)$/i, WRITE = { edit: 1, update: 1, claim: 1, dependant: 1, tools: 1, credit: 1 };
   var $ = function (s, r) { return (r || doc).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || doc).querySelectorAll(s)); };
   var txt = function (e) { return (e.textContent || "").replace(/\s+/g, " ").trim(); };
@@ -57,15 +59,35 @@
   var last = "", t0 = 0;
   function push() { var i = info(), s = JSON.stringify(i); if (s !== last) { last = s; post({ type: "info", info: i }); } }
   function soon() { clearTimeout(t0); t0 = setTimeout(push, 120); }
+  /* tells BDS the form is on screen, so its "Opening the form" cover can go */
+  function formUp() {
+    var n = 0, iv = setInterval(function () {
+      var up = $$("#InclusivePatient input, #InclusivePatient select, .modal.in input, .modal.in select, .modal.show input, .modal.show select, .modal.in button, .modal.show button, .swal2-container button").some(function (e) { return e.type !== "hidden" && e.offsetParent !== null; });
+      if (up || ++n > 100) { clearInterval(iv); post({ type: "formup" }); lastH = -1; size(); setTimeout(size, 600); setTimeout(size, 2000); }
+    }, 100);
+  }
+  function create(mode) { var nf = NEWFN[mode]; if (!ready || !nf || typeof window[nf[0]] !== "function") return false; try { window[nf[0]].apply(window, nf[1]); } catch (e) { return false; } NEW = mode; formUp(); soon(); setTimeout(push, 1500); return true; }
+  /* the sheet in BDS is only as tall as the form: send where the last field or button ends (0 = an eMD pop-up is open, use the full height) */
+  var lastH = -1;
+  function size() {
+    if (!NEW || NEW === "warm") return;
+    var pop = $$(".modal.in, .modal.show, .swal2-container, .ui-dialog").some(function (e) { return e.getClientRects().length > 0; }), h = 0;
+    if (!pop) $$("#InclusivePatient input, #InclusivePatient select, #InclusivePatient textarea, #InclusivePatient button, #InclusivePatient a.btn, #InclusivePatient label, #InclusivePatient img, #InclusivePatient canvas, #InclusivePatient table").forEach(function (e) {
+      if (e.type === "hidden" || !e.getClientRects().length) return; var r = e.getBoundingClientRect(); if (r.width > 1 && r.right > 0) h = Math.max(h, r.bottom + (window.pageYOffset || 0));
+    });
+    h = h ? Math.ceil(h) + 16 : 0; if (h !== lastH) { lastH = h; post({ type: "height", h: h }); }
+  }
   function open() {
     var n = 0, iv = setInterval(function () {
       n++;
       if (window.jQuery && typeof window.LoadInclusivePatientMain === "function" && $("#InclusivePatient")) {
-        clearInterval(iv);
+        clearInterval(iv); ready = true;
+        if (WARM) return;
+        if (NEW) formUp();
         try { if (UNID) window.LoadInclusivePatientMain("read", UNID, "initialize"); else { var nf = NEWFN[NEW]; window[nf[0]].apply(window, nf[1]); } } catch (e) { post({ type: "error", message: UNID ? "eMD would not open this patient." : "eMD would not open that." }); }
         post({ type: "opened" }); soon(); setTimeout(push, 1500); setTimeout(push, 4000);
-      } else if (n > 120) { clearInterval(iv); post({ type: "error", message: "eMD's page did not load." }); }
-    }, 250);
+      } else if (n > 400) { clearInterval(iv); if (!WARM) post({ type: "error", message: "eMD's page did not load." }); }
+    }, 75);
   }
   // tidy-up (agreed with the owner 02/12/2026): hide the blue banner, the avatar, the mandatory-marker key, the "Personal Details" title, and the rarely used fields. Only hidden, never removed, so eMD still saves everything.
   var HIDE_FIELDS = /^(Nickname|Maiden Name|Passport Number|Title|Home language|Marital Status|Chronic Med[a-z.]*|Referring Dr[a-z. ]*|Referring Doctor[a-z. ]*|File (N[a-z.]*|#)|Dr\.? Email|Doctor.s Email)\s*\*?$/i;
@@ -79,7 +101,9 @@
       nodes.forEach(function (n) { if (n === cc) key = false; else if (key === null && n !== h && (n.nodeType === 3 || n.nodeName === "I")) { var s = doc.createElement("span"); s.className = "bds-hide"; card.insertBefore(s, n); s.appendChild(n); } });
     }
     var pc = body && body.querySelector("p.category"); if (pc && /^Personal Details$/i.test(pc.textContent.trim())) pc.classList.add("bds-hide");
-    $$("#PatBodyPatient label.control-label, #PatBodyPatient .stats > label").forEach(function (l) { if (HIDE_FIELDS.test(l.textContent.trim().replace(/\s+/g, " "))) { var w = l.closest(".stats"), fg = w && w.parentElement; if (fg && fg.classList.contains("form-group") && fg.children.length <= 3) w = fg;   /* a field is a form-group holding the label column and the input column */ if (w && !w.classList.contains("bds-hide")) w.classList.add("bds-hide"); } });
+    $$("#PatBodyPatient label.control-label, #PatBodyPatient .stats > label").forEach(function (l) { if (HIDE_FIELDS.test(l.textContent.trim().replace(/\s+/g, " "))) { var w = l.closest(".stats"), fg = w && w.parentElement; if (fg && fg.classList.contains("form-group") && fg.children.length <= 3) w = fg;   /* a field is a form-group holding the label column and the input column */ if (w && !w.classList.contains("bds-hide")) w.classList.add("bds-hide");
+      /* a label in a column of its own leaves its drop-down behind: hide that next column too */
+      var nx = w && !w.querySelector("input,select,textarea") && w.nextElementSibling; if (nx && !nx.querySelector("label") && (nx.matches("select,input,textarea") || nx.querySelector("select,input,textarea")) && !nx.classList.contains("bds-hide")) nx.classList.add("bds-hide"); } });
   }
   function chrome() {   // mark eMD's own menu column and the column next to it so the style sheet can hide the one and widen the other
     $$("a[onclick^='PatNavAction']").forEach(function (a) { var u = a.closest("ul"); if (u && !u.classList.contains("bds-hide")) u.classList.add("bds-hide"); });
@@ -104,9 +128,10 @@
   doc.addEventListener("DOMContentLoaded", function () {
     open(); chrome();
     var mt = 0;      /* eMD's page animates (loading spinners change style every frame): do the tidy-up at most 4 times a second, not on every single change, which froze phones */
-    try { new MutationObserver(function () { if (mt) return; mt = setTimeout(function () { mt = 0; chrome(); tidy(); soon(); }, 250); }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); } catch (e) { /* no observer */ }
+    try { new MutationObserver(function () { if (mt) return; mt = setTimeout(function () { mt = 0; chrome(); tidy(); soon(); size(); }, 250); }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); } catch (e) { /* no observer */ }
   });
   window.BDSLP = {
+    create: create,
     info: info,
     tab: function (i) { var t = tabs()[i]; if (t) { t.el.click(); soon(); return true; } return false; },
     close: function () {   // close whatever a tool button opened on top of the launchpad (eMD dialogs) before another button is used

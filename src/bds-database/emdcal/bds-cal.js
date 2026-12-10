@@ -42,6 +42,7 @@
       b.setAttribute("data-bdsnew", hit[0]); b.setAttribute("data-bdslbl", t); b.classList.add("bds-npb"); b.title = hit[2];
       if (C) b.innerHTML = '<i><svg viewBox="0 0 24 24" aria-hidden="true">' + C.ICONS["np_" + hit[0]] + "</svg></i><span>" + hit[2] + "</span><small>" + hit[3] + "</small>";
     });
+    if (may && m.querySelector("[data-bdsnew]")) { try { if (P.BDS_WARMNEW) P.BDS_WARMNEW(); } catch (e) { /* loads when pressed instead */ } }
     [].forEach.call(m.querySelectorAll("[data-bdsnew]"), function (b) { var pa = b.parentElement; if (pa && [].every.call(pa.children, function (c) { return c.hasAttribute("data-bdsnew"); })) pa.classList.add("bds-nprow"); });
   }
   ["click", "mousedown", "pointerdown", "touchstart"].forEach(function (k) {

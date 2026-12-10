@@ -216,8 +216,14 @@ body.dp-bottom .lpwrap{bottom:var(--dkh)}
 @media(max-width:600px){.ccst{grid-template-columns:1fr}}
 .ccpal{display:flex;flex-wrap:wrap;gap:6px}.ccpal button{position:relative;width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(31,42,68,.25);cursor:pointer;padding:0}
 .ccpal button[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:1px}.ccpal button:disabled{cursor:not-allowed;opacity:.35}.ccpal button:disabled::after{content:"";position:absolute;left:3px;right:3px;top:50%;height:2px;background:#1b2233;transform:rotate(-45deg)}
-/* eMD's create forms opened from an appointment window: over the calendar, with a Done button */
-body.lp-over .lpwrap{z-index:40}.lpdone{position:absolute;top:14px;right:20px;z-index:2}
+/* eMD's create forms opened from an appointment window: a solid sheet over a dimmed calendar, its title and Done in a bar that never covers the fields */
+.lphead,.lpload{display:none}
+body.lp-over #lpwrap{z-index:40;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(15,23,42,.55)}
+body.lp-over #lpwrap[hidden]{display:none}
+body.lp-over .lphead{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;max-width:760px;box-sizing:border-box;padding:10px 10px 10px 18px;border-radius:18px 18px 0 0;background:var(--solid,#fbfcfe);color:var(--text,#1b2233);border-bottom:1px solid var(--line,#e1e5ee);font-size:1.05rem}
+body.lp-over #lpwrap iframe{flex:1;min-height:0;width:100%;max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;box-shadow:0 18px 50px rgba(15,23,42,.35)}
+body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;position:absolute;top:72px;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:calc(100% - 16px);max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;color:#4a5468}
+.lpload i{width:34px;height:34px;border-radius:50%;border:3px solid #e1e5ee;border-top-color:var(--accent,#3b6df0);animation:lpspin .8s linear infinite}@keyframes lpspin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -588,6 +594,9 @@ body.lp-over .lpwrap{z-index:40}.lpdone{position:absolute;top:14px;right:20px;z-
   window.addEventListener("message", function (e) {   // the launchpad page tells BDS which tabs and buttons it has, or that it could not open
     var lf = lpFrame(), m = e.data; if (!lf || e.source !== lf.contentWindow || e.origin !== location.origin || !m || m.bdslp !== true) return;
     if (m.type === "saved") { toast(m.ok ? "Saved in eMD" + (m.text && !/^(success|saved|ok)\.?$/i.test(m.text) ? ": " + m.text : ".") : "eMD did not save: " + (m.text || "it gave no reason."), !m.ok); return; }      /* eMD's own green banner is hidden in BDS */
+    if (m.type === "formup") { overLoading(false); return; }
+    if (m.type === "height") { if (document.body.classList.contains("lp-over")) overSize(+m.h); return; }
+    if (m.type === "error") overLoading(false);
     if (m.type === "info") { S.lp = { info: m.info }; applySDock(); runAct(); } else if (m.type === "error") { S.lpFail = true; toast(String(m.message || "eMD's launchpad did not open.") + " Showing the BDS patient screen instead.", true); if (S.view === "patient") { S.tab = S.pt && S.pt.notes === null ? "imaging" : "notes"; render(); } }
   });
   window.addEventListener("message", function (e) {   // the calendar talks to its parent page by messages: answer its handshake and pass its changes on to eMD
@@ -770,16 +779,35 @@ body.lp-over .lpwrap{z-index:40}.lpdone{position:absolute;top:14px;right:20px;z-
   }
   /* the appointment window's Create new patient / Auto Member / Self registration (owner, 10/12/2026): eMD's own form opens over the calendar, in the BDS look;
      the calendar and its appointment window stay as they were underneath, so the new patient can be picked as soon as the form is done */
+  function overWrap() {
+    var w = document.getElementById("lpwrap"); if (!w) { w = document.createElement("div"); w.id = "lpwrap"; w.className = "lpwrap"; w.hidden = true; document.body.appendChild(w); }
+    if (!lpFrame()) { w.innerHTML = '<iframe id="lpf" title="eMD"></iframe>'; }
+    if (!w.querySelector(".lphead")) {
+      var hd = document.createElement("div"); hd.className = "lphead"; hd.innerHTML = '<b></b><button type="button" class="btn primary" data-act="lpdone">Done</button>'; w.insertBefore(hd, w.firstChild);
+      var ld = document.createElement("div"); ld.className = "lpload"; ld.hidden = true; ld.innerHTML = "<i></i><span>Opening the form\u2026</span>"; w.appendChild(ld);
+    }
+    return w;
+  }
+  var loadT = 0;
+  function overSize(h) { var f = lpFrame(); if (!f) return; f.style.flex = h > 0 ? "0 1 auto" : ""; f.style.height = h > 0 ? Math.max(h, 240) + "px" : ""; }
+  function overLoading(on) { var l = document.querySelector("#lpwrap .lpload"); clearTimeout(loadT); if (!l) return; l.hidden = !on; if (on) loadT = setTimeout(function () { l.hidden = true; }, 15000); }
+  /* eMD's page is the slow part, so it is loaded out of sight as soon as an appointment window offers these buttons; pressing one then only opens the form */
+  window.BDS_WARMNEW = function () {
+    if (!createOn() || S.view !== "calendar" || document.body.classList.contains("lp-on")) return;
+    overWrap(); var f = lpFrame(); if (f.getAttribute("data-u") === "warm") return;
+    S.lp = { info: null }; f.setAttribute("data-u", "warm"); f.src = EMDDB + "/cloud?OpenForm&bdsnew=warm";
+  };
   window.BDS_CALNEW = function (mode) {
     if (!NEWL[mode]) return false; if (!createOn()) { toast("You may not create patients in eMD.", true); return true; }
-    var w = document.getElementById("lpwrap"); if (!w) { w = document.createElement("div"); w.id = "lpwrap"; w.className = "lpwrap"; document.body.appendChild(w); }
-    var f = lpFrame(); if (!f) { w.innerHTML = '<iframe id="lpf" title="eMD"></iframe>'; f = lpFrame(); }
-    var dn = w.querySelector(".lpdone"); if (!dn) { dn = document.createElement("button"); dn.type = "button"; dn.className = "btn primary lpdone"; dn.setAttribute("data-act", "lpdone"); w.appendChild(dn); }
-    dn.textContent = "Done, back to the appointment"; dn.hidden = false;
-    S.lp = { info: null }; f.setAttribute("data-u", "new-" + mode); f.src = EMDDB + "/cloud?OpenForm&bdsnew=" + mode;
-    w.hidden = false; document.body.classList.add("lp-on", "lp-over"); return true;
+    var w = overWrap(), f = lpFrame(), warm = f.getAttribute("data-u") === "warm"; overSize(0);
+    w.querySelector(".lphead b").textContent = NEWL[mode];
+    S.lp = { info: null }; f.setAttribute("data-u", "new-" + mode);
+    w.hidden = false; document.body.classList.add("lp-on", "lp-over"); overLoading(true);
+    var done = false; if (warm) { try { done = !!f.contentWindow.BDSLP.create(mode); } catch (e) { done = false; } }
+    if (!done) f.src = EMDDB + "/cloud?OpenForm&bdsnew=" + mode;
+    return true;
   };
-  function closeOver() { var w = document.getElementById("lpwrap"), dn = w && w.querySelector(".lpdone"); if (dn) dn.hidden = true; document.body.classList.remove("lp-over"); hideLp(); var f = lpFrame(); if (f) { f.removeAttribute("data-u"); f.src = "about:blank"; } S.lp = { info: null }; try { document.getElementById("ecal").contentWindow.BDSCal.look(); } catch (e) { /* calendar not open */ } }
+  function closeOver() { overLoading(false); overSize(0); document.body.classList.remove("lp-over"); hideLp(); var f = lpFrame(); if (f) { f.removeAttribute("data-u"); f.src = "about:blank"; } S.lp = { info: null }; try { document.getElementById("ecal").contentWindow.BDSCal.look(); } catch (e) { /* calendar not open */ } }
   /* Settings > Calendar > Appointment colours: S.ccol is the choice being edited ("" = Glass, a set name, or "custom:#..,#.." in BDS_CC.STATUS order) */
   function ccHtml() {
     var C = window.BDS_CC; if (!C) return "";
@@ -828,7 +856,7 @@ body.lp-over .lpwrap{z-index:40}.lpdone{position:absolute;top:14px;right:20px;z-
     if (f.getAttribute("data-u") !== u) { S.lp = { info: null }; f.setAttribute("data-u", u); f.src = EMDDB + "/cloud?OpenForm&bdsunid=" + u; }
     w.hidden = false; document.body.classList.add("lp-on"); $("#main").innerHTML = ""; applySDock();
   }
-  function hideLp() { var w = document.getElementById("lpwrap"); if (w) { w.hidden = true; var dn = w.querySelector(".lpdone"); if (dn) dn.hidden = true; } document.body.classList.remove("lp-on", "lp-over"); }
+  function hideLp() { overSize(0); var w = document.getElementById("lpwrap"); if (w) { w.hidden = true; } document.body.classList.remove("lp-on", "lp-over"); }
   var LPICON = [[/^general/i, "person"], [/clinical notes/i, "notes"], [/contact/i, "address"], [/prescr/i, "rx"], [/corresp/i, "mail"], [/associated/i, "people"], [/visit/i, "visits"], [/popia/i, "shield"]];
   var LPSKIP = /^(pathology|growth chart)$/i;      /* eMD tabs left out of the patient dock (owner, 08/12/2026); they still exist in eMD itself */
   function lpIcon(l) { for (var i = 0; i < LPICON.length; i++) if (LPICON[i][0].test(l)) return LPICON[i][1]; return "list"; }
