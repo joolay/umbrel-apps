@@ -266,11 +266,12 @@
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
   try { var fo = window.fetch; window.fetch = function (u) { var r = fo.apply(this, arguments); if (/\/calevents\//.test(String(u && u.url || u))) r.then(function (x) { return x.clone().text(); }).then(function (tx) { keep(tx); soon(); }).catch(function () {}); return r; }; } catch (e) { /* leave as is */ }
   /* quick status buttons on every appointment cell (Present, Cancelled, Not kept): press the matching button inside eMD's own appointment window, which is kept invisible while it happens, so eMD saves it exactly as if it had been opened and clicked */
-  var QA = [["present", "Present", /^present/i, '<path d="M5 12.500l4.500 4.500L19 7.500"/>'], ["cancelled", "Cancelled", /^cancelled/i, '<path d="M6 6l12 12M18 6L6 18"/>'], ["notkept", "Not kept", /^not kept$/i, '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>']];
+  /* text pills, the same height as the status icons and sitting on the lower border as they sit on the upper one (owner, 11/12/2026) */
+  var QA = [["present", "Present", /^present/i], ["notkept", "Missed", /^not kept$/i], ["cancelled", "Cancelled", /^cancelled/i]];
   function qa(box, ev) {
-    if (box.querySelector(".bds-qa")) return;
+    var o = box.querySelector(".bds-qa"); if (o && !o.querySelector("svg")) return; if (o) o.remove();      /* an older icon row is redrawn as text */
     var w = doc.createElement("div"); w.className = "bds-qa";
-    w.innerHTML = QA.map(function (q) { return '<button type="button" class="bds-q bds-q-' + q[0] + '" data-q="' + q[0] + '" title="' + q[1] + '" aria-label="' + q[1] + '"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + q[3] + "</svg></button>"; }).join("");
+    w.innerHTML = QA.map(function (q) { return '<button type="button" class="bds-q bds-q-' + q[0] + '" data-q="' + q[0] + '" data-s="' + q[1].charAt(0) + '" title="' + q[1] + '" aria-label="Mark ' + q[1].toLowerCase() + '">' + q[1] + "</button>"; }).join("");
     box.appendChild(w);
   }
   var busy = false;
@@ -354,6 +355,7 @@
   /* and where the quick Present button is showing (tablet), a line stops above it so the text never runs under the button (owner, 07/12/2026) */
   function trim() {
     [].forEach.call(doc.querySelectorAll(".cal-day-view .cal-event, .cal-week-view .cal-event"), function (box) {
+      var q0 = box.querySelector(".bds-qa"); if (q0) { q0.classList.remove("bds-qshort"); if (q0.offsetWidth > box.clientWidth - 14) q0.classList.add("bds-qshort"); }      /* too narrow for the words: P / M / C */
       var end = box.getBoundingClientRect().bottom + 1, q = box.querySelector(".bds-qa"), qs = q && window.getComputedStyle(q);
       if (q && qs.display !== "none" && qs.opacity !== "0") { var qt = q.getBoundingClientRect().top; if (qt > box.getBoundingClientRect().top) end = Math.min(end, qt - 2); }
       [].forEach.call(box.querySelectorAll(".bds-phone,.bds-note,.bds-ma"), function (l) { l.style.visibility = l.getBoundingClientRect().bottom > end ? "hidden" : ""; });

@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "WhatsApp library update check: twice a day BDS asks whether a newer Baileys (the WhatsApp link) is out. When one is, admins see a notice in Settings > WhatsApp and get one push notification per new version (turn it off under Notifications if you like). WhatsApp names: when several people are linked to one number (a parent and a child, or a family on one medical aid, main member included even with no appointments), the chat shows a list to pick who it is; your pick is kept, and the automatic choice now prefers the main member with that number."
+releaseNotes: "WhatsApp library update check: twice a day BDS asks whether a newer Baileys (the WhatsApp link) is out. When one is, admins see a notice in Settings > WhatsApp and get one push notification per new version (turn it off under Notifications if you like). WhatsApp names: when several people are linked to one number (a parent and a child, or a family on one medical aid, main member included even with no appointments), the chat shows a list to pick who it is; your pick is kept, and the automatic choice now prefers the main member with that number. Calendar cells: Present, Missed and Cancelled are now small coloured words the size of the status icons, sitting on the bottom border as the icons sit on the top one, never growing on hover; all three show again on tablets (P / M / C where a cell is narrow)."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
