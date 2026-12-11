@@ -619,6 +619,28 @@
       e = e.parentElement;
     }
   }
+  /* phone: start and end as two labelled lines (date | time), with the length of the appointment beside End (owner, 11/12/2026).
+     Only rearranged when exactly two dates and two times share a container that holds nothing else to fill in */
+  function when(body) {
+    var ds = [].slice.call(body.querySelectorAll("input[type=date]")), ts = [].slice.call(body.querySelectorAll("input[type=time]"));
+    if (ds.length !== 2 || ts.length !== 2) return;
+    var all = ds.concat(ts), w = all[0].parentElement;
+    while (w && w !== body && !all.every(function (e) { return w.contains(e); })) w = w.parentElement;
+    if (!w || w === body || w.querySelectorAll("input:not([type=hidden]),select,textarea,button").length !== 4) return;
+    if (!w.classList.contains("bds-when")) {
+      w.classList.add("bds-when");
+      all.forEach(function (e) { for (var a = e.parentElement; a && a !== w; a = a.parentElement) a.classList.add("bds-wc"); });
+      [["Start", 1], ["End", 2]].forEach(function (l) { var d = doc.createElement("div"); d.className = "bds-wl"; d.style.gridRow = String(l[1]); d.textContent = l[0]; if (l[1] === 2) d.appendChild(doc.createElement("small")).className = "bds-dur"; w.insertBefore(d, w.firstChild); });
+      ["input", "change"].forEach(function (k) { w.addEventListener(k, function () { dur(w); }); });
+    }
+    [[ds[0], 1, 2], [ts[0], 1, 3], [ds[1], 2, 2], [ts[1], 2, 3]].forEach(function (x) { x[0].style.gridRow = String(x[1]); x[0].style.gridColumn = String(x[2]); });
+    dur(w);
+    function dur(w) {
+      var d = w.querySelectorAll("input[type=date]"), t = w.querySelectorAll("input[type=time]"), o = w.querySelector(".bds-dur"); if (!o || d.length < 2 || t.length < 2) return;
+      var a = Date.parse((d[0].value || "") + "T" + (t[0].value || "") + ":00"), b = Date.parse((d[1].value || d[0].value || "") + "T" + (t[1].value || "") + ":00"), m = Math.round((b - a) / 60000);
+      o.textContent = !isFinite(m) || m <= 0 ? "" : m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) : "");
+    }
+  }
   /* phone: the Event detail window must fit the screen without scrolling. Status buttons share one line, tick boxes two columns; if it is still too tall, the whole window is drawn a little smaller */
   function sheet() {
     var m = doc.querySelector("app-event-detail"), mod = m && (m.closest(".modal") || m.querySelector(".modal")), dlg = mod && mod.querySelector(".modal-dialog"), body = dlg && dlg.querySelector(".modal-body");
@@ -637,14 +659,17 @@
     }
     line([].filter.call(body.querySelectorAll("button"), function (b) { return QA.some(function (q) { return q[2].test(b.textContent.trim()); }); }), "bds-third");
     line([].slice.call(body.querySelectorAll("input[type=checkbox]")), "bds-half");
-    /* Delete, Save, Patient, Claim: one even row, however eMD has wrapped them */
+    /* Delete, Patient, Claim, Save: moved into a bar fixed to the bottom of the window (owner, 11/12/2026), so they are always in reach and never stack.
+       Moving keeps eMD's own buttons (and what they do); when eMD draws one again it is moved again */
     var sheetBox = dlg.querySelector(".modal-content") || dlg;
-    var fb = [].filter.call(sheetBox.querySelectorAll("button, a.btn"), function (b) { return /^(delete|save|patient|claim)$/i.test(b.textContent.trim()); });
-    if (fb.length > 1) {
-      var f = fb[0].parentElement; while (f !== sheetBox && !fb.every(function (b) { return f.contains(b); })) f = f.parentElement;
-      fb.forEach(function (b) { b.classList.add("bds-fb"); for (var e = b.parentElement; e !== f; e = e.parentElement) if (!e.querySelector("input,textarea,select")) e.classList.add("bds-flat"); });
-      if (!f.querySelector("input,textarea,select")) f.classList.add("bds-foot");
+    var ab = sheetBox.querySelector(":scope>.bds-actbar"), mv = [].filter.call(sheetBox.querySelectorAll("button, a.btn"), function (b) { return !b.closest(".bds-actbar") && /^(delete|save|patient|claim)$/i.test(b.textContent.trim()); });
+    if (mv.length) {
+      if (!ab) { ab = doc.createElement("div"); ab.className = "bds-actbar"; sheetBox.appendChild(ab); }
+      mv.forEach(function (b) { var k = b.textContent.trim().toLowerCase(); b.classList.add("bds-ab-" + k); ab.appendChild(b); });
     }
+    if (ab) { sheetBox.classList.add("bds-hasbar"); ab.classList.toggle("bds-empty", !ab.querySelector("button:not(.bds-off), a.btn:not(.bds-off)")); }
+    [].forEach.call(body.querySelectorAll("button"), function (b) { if (/^available slots$/i.test(b.textContent.trim())) b.classList.add("bds-slots"); });
+    when(body);
     /* one height for every field, set on the element itself so eMD's own sizes cannot win; wrappers that only hold the field follow it */
     [].forEach.call(body.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select"), function (i) {
       if (!i.offsetParent) return;
