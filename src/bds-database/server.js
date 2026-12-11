@@ -147,6 +147,8 @@ const push = require("./push")({ dataDir: DATA_DIR, subject: process.env.PUSH_SU
 const watching = new Map();      // userId -> number of open, visible BDS screens
 const look = (id, d) => { const n = (watching.get(id) || 0) + d; if (n > 0) watching.set(id, n); else watching.delete(id); };
 const waFor = id => { const u = accounts.get(id); return !!u && !u.disabled && wa.isAllowed(u) && can(u, "search"); };
+/* Baileys update check (owner, 11/12/2026): admins are told once per new version, in Settings > WhatsApp and by push */
+const bUpd = require("./baileys-update")({ dataDir: DATA_DIR, notify: i => push.notify("update", { title: "BDS Database", body: "WhatsApp library update: Baileys " + i.latest + " is out (BDS has " + i.installed + "). Ask Claude to update BDS.", tag: "bds-update", view: "" }, id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "settings"); }) });
 let pushT = null;
 const pushWa = () => { clearTimeout(pushT); pushT = setTimeout(() => {      // a burst of messages becomes one notification
   const n = wa.unreadTotal(); if (!n) return;
@@ -231,7 +233,7 @@ async function api(req, res, p, user, url) {
     }
     if (p === "/api/whatsapp" && m === "GET") { waMatch();
       const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
-      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
+      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, baileys: bUpd.info(), cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
       return send(res, 200, o);
     }
     if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "allowed", "keepDays"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed, keepDays: c.keepDays }); }
@@ -560,5 +562,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { code: "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
   }
 });
-if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
+if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); bUpd.start(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
 module.exports = { server, accounts, store, emd, wa };

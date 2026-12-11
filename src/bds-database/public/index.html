@@ -410,6 +410,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   function waAdminStatus(j) {
     var q = { off: j.enabled ? "Starting…" : "Switched off.", starting: "Starting…", closed: "Connection lost, trying again…", connected: "Connected as +" + esc(j.number) + (j.name ? " (" + esc(j.name) + ")" : "") + ".", qr: "Waiting for the QR code to be scanned." }[j.state] || "";
     var h = '<p><b>' + q + "</b></p>"; if (j.error) h += '<p class="hint bad">' + esc(j.error) + "</p>";
+    if (j.baileys && j.baileys.update) h += '<p class="hint" style="border-left:4px solid var(--warn,#e3a21a);padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn,#e3a21a) 12%,transparent)"><b>WhatsApp library update.</b> Baileys ' + esc(j.baileys.latest) + " is out; BDS has " + esc(j.baileys.installed) + ". Ask Claude to update BDS to it.</p>";
     if (j.state === "qr" && j.qrSvg) h += '<p class="hint">On the practice phone open WhatsApp, Settings, Linked devices, Link a device, then scan this code.</p><div class="waqr">' + j.qrSvg + "</div>";
     h += '<div class="row"><button class="btn primary" data-act="waenable" data-on="' + (j.enabled ? "0" : "1") + '">' + (j.enabled ? "Switch off" : j.linked ? "Switch on" : "Switch on and link a number") + "</button>" + (j.linked ? '<button class="btn" data-act="waunlink">Unlink this number</button>' : "") + "</div>";
     return h;
