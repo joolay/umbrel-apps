@@ -236,7 +236,7 @@
   /* appointment colour and status icons (owner, 10/12/2026): the colour comes from the set chosen in BDS Settings > Calendar (no two statuses share one),
      and BDS's own icons replace eMD's status pictures. If eMD's icon row holds anything other than its status pictures, it is left as eMD draws it */
   function paint(box, ev) {
-    var C = CC(), cl = cols(), st0 = ev && STAT[String(ev.id)], st = ev && (ev.appointment_status != null ? Object.assign({}, st0 || {}, { s: String(ev.appointment_status) }) : st0);   /* the status eMD's calendar holds now (11/12/2026: it can be newer than, or missing from, the answer BDS caught); the flags still come from that answer */
+    var C = CC(), cl = cols(), st0 = ev && STAT[String(ev.id)], st = st0 || (ev && ev.appointment_status != null ? { s: String(ev.appointment_status) } : null);   /* what eMD has SAVED (its last answer) first (owner, 11/12/2026: a change only on screen must not look saved); eMD's own event only when no answer was caught */   /* the status eMD's calendar holds now (11/12/2026: it can be newer than, or missing from, the answer BDS caught); the flags still come from that answer */
     if (!C || !ev || !ev.pat_refunid || !st) { box.classList.remove("bds-myic"); var o0 = box.querySelector(".bds-ic"); if (o0) o0.remove(); return; }
     var k = C.statusKey(st.s), c = cl && cl[k];
     if (!c && box.hasAttribute("data-bdsc")) { box.removeAttribute("data-bdsc"); box.style.removeProperty("background-color"); box.style.removeProperty("border-color"); }   /* eMD's own colours again */
@@ -282,7 +282,17 @@
     tgt.click();
     (function wait() {
       var m = doc.querySelector("app-event-detail"), b = m && [].slice.call(m.querySelectorAll("button")).filter(function (x) { return q[2].test(x.textContent.trim()); })[0];
-      if (b) { b.click(); var t = 0; (function gone() { if (!doc.querySelector("app-event-detail") || ++t > 15) { if (doc.querySelector("app-event-detail")) { var c = doc.querySelector(".modal .close"); if (c) c.click(); } return done(); } setTimeout(gone, 200); })(); return; }
+      /* 11/12/2026 (owner: a Present cell went green but was blue again after a refresh): if eMD's window is still open shortly after the status button,
+         it was only changed on screen, not saved, so press eMD's own Save (and OK / Yes on a question eMD asks); closing it without saving lost the change */
+      if (b) { b.click(); var t = 0, saved = false; (function gone() {
+        var open = doc.querySelector("app-event-detail");
+        if (!open) return done();
+        var ok = [].slice.call(doc.querySelectorAll(".modal button, .swal2-confirm, [role=dialog] button")).filter(function (x) { return !open.contains(x) && x.offsetParent && /^(ok|yes|confirm)$/i.test(x.textContent.trim()); })[0];
+        if (ok) ok.click();
+        else if (!saved && t >= 3) { var sv = [].slice.call(open.querySelectorAll("button")).concat([].slice.call(doc.querySelectorAll(".bds-actbar button"))).filter(function (x) { return /^save$/i.test(x.textContent.trim()); })[0]; if (sv) { saved = true; sv.click(); } }
+        if (++t > 25) { var c = doc.querySelector(".modal .close"); if (c) c.click(); return done(); }
+        setTimeout(gone, 200);
+      })(); return; }
       if (++n > 20) { var c2 = doc.querySelector(".modal .close"); if (c2) c2.click(); return done(); }
       setTimeout(wait, 150);
     })();
@@ -420,7 +430,7 @@
         old.setAttribute("data-k", key); old.textContent = "";
         evs.slice(0, show).forEach(function (e) {
           var d = new Date(e.start), t = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2), s = doc.createElement("span"), col = e.color || {};
-          var mc = cols(), sx = e.appointment_status != null ? String(e.appointment_status) : STAT[String(e.id)] ? STAT[String(e.id)].s : null, mk0 = CC() && sx != null ? mc && mc[CC().statusKey(sx)] : null; s.className = "bds-mp" + (e.pat_refunid || !mc ? "" : " bds-plain");
+          var mc = cols(), sx = STAT[String(e.id)] ? STAT[String(e.id)].s : e.appointment_status != null ? String(e.appointment_status) : null, mk0 = CC() && sx != null ? mc && mc[CC().statusKey(sx)] : null; s.className = "bds-mp" + (e.pat_refunid || !mc ? "" : " bds-plain");
           if (e.pat_refunid && mk0) { s.style.setProperty("--mp", mk0); s.style.setProperty("--ms", mk0); } else if ((e.pat_refunid || !mc) && col.primary) { s.style.setProperty("--mp", col.primary); s.style.setProperty("--ms", col.secondary || col.primary); if (dark(col.secondary || col.primary)) s.classList.add("bds-dk"); }
           /* the booking's time and name, then its bubble at the right-hand end (owner, 07/12/2026: no pencil for notes on the month view) */
           var tx = doc.createElement("span"); tx.className = "bds-mt"; tx.textContent = t + " " + String(e.title || "").replace(/\s+/g, " ").trim(); s.appendChild(tx); s.title = tx.textContent + (NOTES[String(e.id)] ? " (has a note)" : "");
