@@ -18,6 +18,8 @@ const DEFAULTS = [
   { id: "timeslive", name: "TimesLIVE", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:timeslive.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.timeslive.co.za", group: "za", fixed: true },
   { id: "ewn", name: "EWN", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:ewn.co.za&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.ewn.co.za", group: "za", fixed: true },
   { id: "sabc", name: "SABC News", kind: "gnews", url: "https://news.google.com/rss/search?q=when:2d+site:sabcnews.com&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.sabcnews.com", group: "za", fixed: true },
+  { id: "citizen", name: "The Citizen", kind: "rss", url: "https://www.citizen.co.za/feed/", site: "https://www.citizen.co.za", group: "za", fixed: true },
+  { id: "mg", name: "Mail & Guardian", kind: "rss", url: "https://mg.co.za/rss/", site: "https://mg.co.za", group: "za", fixed: true },
   { id: "world", name: "Top stories", kind: "gnews", url: "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-GB&gl=GB&ceid=GB:en", group: "global", fixed: true },
   { id: "iol-world", name: "IOL World", kind: "rss", url: "https://iol.co.za/rss/iol/news/world/", site: "https://www.iol.co.za", group: "global", fixed: true },
   { id: "news24-world", name: "News24 World", kind: "gnews", url: "https://news.google.com/rss/search?q=when:7d+site:news24.com/world&hl=en-ZA&gl=ZA&ceid=ZA:en", site: "https://www.news24.com", group: "global", fixed: true },
@@ -42,7 +44,7 @@ const TOPICS = [
 const SA_SITES = ["za", "news24.com", "sabcnews.com", "enca.com"];
 const SA_QUERY = "(" + SA_SITES.map(s => "site:" + s).join("+OR+") + ")";
 // Built-in sources added after people had already ticked their list: each starts ticked, until they untick it.
-const ADDED = ["world", "iol-world", "news24-world", "timeslive-world", "ewn-world"];
+const ADDED = ["world", "iol-world", "news24-world", "timeslive-world", "ewn-world", "citizen", "mg"];
 function withNewSources(prefs) {
   const have = prefs && Array.isArray(prefs.sources) ? prefs.sources : [];
   const missing = ADDED.filter(id => !have.includes(id) && !((prefs && prefs.known) || []).includes(id));
@@ -147,6 +149,7 @@ module.exports = function makeFeeds({ dataDir, fetchImpl, now = Date.now, everyM
         let link = text(it, "link");
         if (!/^https?:\/\//.test(link)) { const alt = /<guid[^>]*>(https?:\/\/[^<]+)<\/guid>/i.exec(it); if (alt) link = entities(alt[1]); }
         if (!title || !link) continue;
+        if (/^https?:\/\/(www\.)?mg\.co\.za\/partner-content\//i.test(link)) continue;   // paid placements, not news
         let content = "";
         const ce = /<content:encoded>([\s\S]*?)<\/content:encoded>/i.exec(it);
         if (ce) content = cdata(ce[1]);

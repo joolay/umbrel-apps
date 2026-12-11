@@ -137,15 +137,21 @@ const SABCFEEDITEM = { title: "SABC story", url: "https://sabc.example/one", sou
     const f = require("./feeds")({ dataDir: tmp + "-c" });
     const st = f.state({});
     const za = st.sources.filter(s => (s.group || "za") === "za"), gl = st.sources.filter(s => s.group === "global");
-    assert(za.length >= 6, "za sources: " + za.length);
+    assert(za.length >= 8, "za sources: " + za.length);
     const old = f.withNewSources({ sources: ["iol"] });
-    assert(old.sources.join() === "iol,world,iol-world,news24-world,timeslive-world,ewn-world", "an older ticked list gets the new sources");
+    assert(old.sources.join() === "iol,world,iol-world,news24-world,timeslive-world,ewn-world,citizen,mg", "an older ticked list gets the new sources");
     const page = f.parsePage('<h3 class="a"><a href="/2026/01/05/a-world-story" class=""><span></span> A world story &amp; more</a></h3><a href="/tag/Nigeria">Nigeria</a>', "https://www.ewn.co.za/topics/World").items;
     assert(page.length === 1 && page[0].title === "A world story & more" && page[0].url === "https://www.ewn.co.za/2026/01/05/a-world-story", "a section page gives its stories: " + JSON.stringify(page));
     assert(f.withNewSources({ sources: ["iol"], known: f.ADDED }).sources.join() === "iol", "unticking it sticks");
     assert(f.withNewSources({ sources: [] }).sources.length === 0, "nothing ticked still means everything");
     assert(["world", "zeteo", "aljazeera"].every(id => gl.some(s => s.id === id)), "global sources present");
     assert(gl.every(s => /^https?:\/\//.test(s.url)), "global feeds have urls");
+  });
+  await test("feeds: Mail & Guardian's paid partner content is left out", () => {
+    const f = require("./feeds")({ dataDir: tmp + "-mg" });
+    const item = p => "<item><title>A story about something</title><link>https://mg.co.za/" + p + "/x/</link></item>";
+    const got = f.parseFeed("<rss><channel>" + item("news") + item("partner-content") + "</channel></rss>").items;
+    assert(got.length === 1 && /\/news\//.test(got[0].url), "only the news item: " + got.length);
   });
   await test("reader: feed summary fallback (NYT-like, page refuses to be read)", async () => {
     const r = makeFakeReader("", "https://www.nytimes.com/x");   // empty page: the fetch failed
