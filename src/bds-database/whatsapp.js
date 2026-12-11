@@ -36,7 +36,7 @@ module.exports = function whatsapp(opts) {
 
   /* ---------- messages ---------- */
   let db = null, saveT = null;
-  const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {}, pats: j.pats && typeof j.pats === "object" ? j.pats : {}, pnames: j.pnames && typeof j.pnames === "object" ? j.pnames : {}, auto: j.auto && typeof j.auto === "object" ? j.auto : {}, cands: j.cands && typeof j.cands === "object" ? j.cands : {} }; })());
+  const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {}, pats: j.pats && typeof j.pats === "object" ? j.pats : {}, pnames: j.pnames && typeof j.pnames === "object" ? j.pnames : {}, auto: j.auto && typeof j.auto === "object" ? j.auto : {}, cands: j.cands && typeof j.cands === "object" ? j.cands : {}, rel: j.rel && typeof j.rel === "object" ? j.rel : {} }; })());
   /* live updates (owner, 07/12/2026: chats were only refreshed every 6 to 30 s): every change to the chats, and every change of the link's state, tells the open
      BDS screens straight away through /api/whatsapp/events; they then fetch what they show as before. Only a counter is sent, never message content. */
   const listeners = new Set(); let rev = 0, notT = null, lastSig = "";
@@ -249,10 +249,19 @@ module.exports = function whatsapp(opts) {
     if (ch) save(); return ch;
   }
   const candidates = num => { const a = data().cands[normalise(num)] || []; return a.slice().sort((x, y) => (y.own - x.own) || (y.main - x.main) || ((y.adult === true) - (x.adult === true)) || String(x.name).localeCompare(String(y.name))); };
-  function choose(phone, unid) {      // staff pick from the list: kept like any staff tie, never replaced by the automatic match
-    const num = normalise(phone); if (!(data().cands[num] || []).some(x => x.unid === unid)) throw fail(400, "That person is not linked to this number.");
-    data().pats[num] = unid; delete data().auto[num]; save(); return num;
+  /* staff pick (owner, 11/12/2026): from the list, or any patient found by search (found = { name, adult }, checked by the server); for a child the number can be
+     marked as the Mother's, Father's or Guardian's. Kept like any staff tie, never replaced by the automatic match */
+  const RELS = ["mother", "father", "guardian"];
+  function choose(phone, unid, rel, found) {
+    const num = normalise(phone), d = data();
+    if (!/^[0-9A-F]{32}$/.test(String(unid || ""))) throw fail(400, "Choose a patient.");
+    if (!(d.cands[num] || []).some(x => x.unid === unid)) { if (!found) throw fail(400, "That person is not linked to this number."); addCands(num, [{ unid, name: found.name, adult: found.adult, own: true }]); }
+    d.pats[num] = unid; delete d.auto[num];
+    if (RELS.includes(rel)) d.rel[num] = rel; else delete d.rel[num];
+    save(); return num;
   }
+  /* the name shown for a number: "Mother of …" etc. when staff said so, "Parent of …" when the automatic match is a child */
+  const shown = (num, fn) => !fn ? "" : data().rel[num] && data().pats[num] ? data().rel[num].charAt(0).toUpperCase() + data().rel[num].slice(1) + " of " + fn : minorChat(num) ? "Parent of " + fn : fn;
   function matchPatients(list) {      // list: [{ num, unid, name, adult: true|false|null, last: "YYYY-MM-DD...", main?: true, own?: false }]
     const d = data(), best = {}; let ch = false;
     const rank = x => (x.adult === false ? 0 : x.main ? 3 : x.adult === true ? 2 : 1);      // a main member first, then an adult, then unknown, a child last
@@ -274,14 +283,14 @@ module.exports = function whatsapp(opts) {
     const num = normalise(phone), c = data().chats[num];
     if (c && reader && typeof reader === "object") markRead(num, reader); else if (c && reader && c.unread) { c.unread = 0; save(); }
     if (c) fetchProfile(num).catch(() => {});
-    const u = patientOf(num), fn = (u && nameOf && nameOf(u)) || "", file = fn && minorChat(num) ? "Parent of " + fn : fn;
+    const u = patientOf(num), fn = (u && nameOf && nameOf(u)) || "", file = shown(num, fn);
     const cands = candidates(num).map(x => ({ unid: x.unid, name: (nameOf && nameOf(x.unid)) || x.name || pname(x.unid), main: x.main, own: x.own, adult: x.adult }));
-    return { phone: num, name: file || (c ? c.name : ""), waName: c ? c.name : "", unid: u, pp: !!profile(num), picked: !!u && !data().auto[num], cands: cands.length > 1 || (cands.length === 1 && cands[0].unid !== u) ? cands : [], messages: c ? c.msgs.slice(-200) : [] };
+    return { phone: num, name: file || (c ? c.name : ""), waName: c ? c.name : "", unid: u, pp: !!profile(num), picked: !!u && !data().auto[num], rel: data().rel[num] || "", cands, messages: c ? c.msgs.slice(-200) : [] };
   }
-  function linkPatient(unid, phone) { if (!phone) { delete data().links[unid]; save(); return null; } const n = normalise(phone); data().links[unid] = n; data().pats[n] = unid; save(); return n; }
+  function linkPatient(unid, phone) { if (!phone) { delete data().links[unid]; save(); return null; } const n = normalise(phone); data().links[unid] = n; if (data().pats[n] !== unid) delete data().rel[n]; data().pats[n] = unid; save(); return n; }
   const phoneOf = unid => data().links[unid] || "";
   function inbox(nameOf) {      // newest first; nameOf(unid) -> the patient's name (looked up from the practice's own saved patients)
-    return Object.entries(data().chats).filter(([, c]) => c.msgs.length).map(([num, c]) => { const l = c.msgs[c.msgs.length - 1], u = patientOf(num), fn = (u && nameOf && nameOf(u)) || ""; return { phone: num, name: fn ? (minorChat(num) ? "Parent of " + fn : fn) : c.name || "", waName: c.name || "", unid: u || "", pp: !!(c.pp && c.pp.ok), unread: c.unread || 0, last: c.last, preview: String(l.t).slice(0, 80), dir: l.d, st: l.d === "out" ? l.st : undefined }; }).sort((a, b) => b.last - a.last).slice(0, 200);
+    return Object.entries(data().chats).filter(([, c]) => c.msgs.length).map(([num, c]) => { const l = c.msgs[c.msgs.length - 1], u = patientOf(num), fn = (u && nameOf && nameOf(u)) || ""; return { phone: num, name: fn ? shown(num, fn) : c.name || "", waName: c.name || "", unid: u || "", pp: !!(c.pp && c.pp.ok), unread: c.unread || 0, last: c.last, preview: String(l.t).slice(0, 80), dir: l.d, st: l.d === "out" ? l.st : undefined }; }).sort((a, b) => b.last - a.last).slice(0, 200);
   }
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
