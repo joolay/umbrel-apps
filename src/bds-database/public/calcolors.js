@@ -1,12 +1,12 @@
 /* Calendar appointment colours and status icons (owner, 10/12/2026). One file for the page, the calendar inside it (via window.parent) and the server (require):
    - SETS: the ready-made colour sets; PALETTE: the colours a Custom set may use (12 clearly different hues, all light enough for black text)
-   - a setting is "" (default: eMD's own colours, owner 11/12/2026), a set name ("glass" ...), or "custom:" + one palette colour per status in STATUS order; no two statuses may share a colour
+   - colours() always gives Glass now (owner, 11/12/2026: light colours, no options); a saved setting is still checked ("" , a set name, or "custom:" + one palette colour per status in STATUS order; no two statuses may share a colour
    - ICONS: the status / flag icons drawn on the appointments and in the Legend (24px, stroked) */
 (function (root) {
   "use strict";
-  var STATUS = [["booked", "Booked", "Accepted appointment"], ["pending", "Online request", "Waiting for Accept or Decline"], ["present", "Present", "Patient arrived"], ["notkept", "Not kept", "Missed, not billed"], ["nkb", "Billed", "Claim submitted, or Not kept (billed)"], ["cancel", "Cancelled", "Shown when cancelled ones are asked for"]];
+  var STATUS = [["booked", "Booked", "Accepted appointment"], ["pending", "Online booking", "Waiting for Accept or Decline"], ["present", "Present", "Patient arrived"], ["notkept", "Missed", "Not kept, not billed"], ["nkb", "Billed", "Claim submitted, or Not kept (billed)"], ["cancel", "Cancelled", "Cancelled by the practice or the patient"]];
   var SETS = {
-    glass: { name: "Glass", desc: "Clear, gentle colours by status", c: ["#a9c8ff", "#ffc078", "#9ee6b8", "#ff9e9e", "#e2b8ff", "#d5dae3"] },
+    glass: { name: "Glass", desc: "Light colours by status (the only set used since 11/12/2026)", c: ["#a9c8ff", "#ffb8dc", "#9ee6b8", "#ffe98a", "#e2b8ff", "#ffc078"] },      /* booked light blue, online booking pink, present green, missed yellow, billed purple, cancelled orange (owner, 11/12/2026) */
     pastel: { name: "Pastel", desc: "Softest, most see-through", c: ["#d2e2ff", "#ffeab9", "#cff3da", "#ffd6d6", "#eddaff", "#e7eaf0"] },
     vivid: { name: "Vivid", desc: "Stronger, easy to tell apart", c: ["#79adff", "#ffc34f", "#62d690", "#ff8d8d", "#cc93ff", "#bcc4d0"] },
     earth: { name: "Earth", desc: "Warm, muted tones", c: ["#b9cfe0", "#efd39a", "#bfd8a8", "#e8afa0", "#d4b8d0", "#d9d2c5"] }
@@ -49,15 +49,13 @@
     var c = m[1].split(",");
     return c.every(function (x) { return PALETTE.indexOf(x) >= 0; }) && new Set(c).size === c.length;
   }
-  var EMD = { name: "eMD", desc: "eMD's own colours with the glass look (default)",      /* eMD's "Default Colours" legend (owner's screenshot, 11/12/2026); the calendar itself uses each appointment's colour as eMD sends it */
-    legend: [["#8e5bbf", "New appointment"], ["#3f6a24", "New patient present for appointment"], ["#c0651f", "Appointment cancelled"], ["#000000", "Appointment not kept"], ["#3b6aa8", "Event"], ["#e35ce8", "Online booking"]] };
   /* the colour per status for a setting (an invalid one falls back to Glass); null = keep eMD's own colours */
   function colours(v) {
-    if (!v || v === "emd") return null;
+    v = "glass";      /* one fixed set of light colours, no choice any more (owner, 11/12/2026); old saved choices are ignored */
     var c = valid(v) && /^custom:/.test(v) ? v.slice(7).split(",") : (SETS[v] || SETS.glass).c, o = {};
     STATUS.forEach(function (s, i) { o[s[0]] = c[i]; });
     return o;
   }
-  var api = { EMD: EMD, STATUS: STATUS, SETS: SETS, PALETTE: PALETTE, ICONS: ICONS, TINT: TINT, FLAGS: FLAGS, statusKey: statusKey, valid: valid, colours: colours };
+  var api = { STATUS: STATUS, SETS: SETS, PALETTE: PALETTE, ICONS: ICONS, TINT: TINT, FLAGS: FLAGS, statusKey: statusKey, valid: valid, colours: colours };
   if (typeof module === "object" && module.exports) module.exports = api; else root.BDS_CC = api;
 })(typeof window !== "undefined" ? window : this);

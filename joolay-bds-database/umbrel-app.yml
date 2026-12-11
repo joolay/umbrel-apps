@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Appointment window on phones tidied up: Delete, Patient, Claim and Save sit in one row fixed to the bottom, Start and End are two labelled lines with the appointment length shown, the patient buttons stay on one line beside the name, tick boxes are easy-to-tap chips, and the title no longer hides under the top bar. Calendar colours now follow eMD's own legend (new appointment purple, new patient present green, cancelled orange, not kept black, event blue, online booking pink) with the glass look on top, and dark ones get white text; the Legend lists them. Your own colour sets are still in Settings > Calendar, where the billed colour is now called Billed and also covers claims eMD shows as Submitted."
+releaseNotes: "Appointment window on phones tidied up: Delete, Patient, Claim and Save sit in one row fixed to the bottom, Start and End are two labelled lines with the appointment length shown, the patient buttons stay on one line beside the name, tick boxes are easy-to-tap chips, and the title no longer hides under the top bar. Calendar colours: one fixed set of light, glassy colours by status (booked light blue, online booking pink, present green, missed yellow, billed or submitted purple, cancelled orange) and events like Lunch and Jumuah grey, in every view. The colour choice in Settings is gone; the Legend shows the colours."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
