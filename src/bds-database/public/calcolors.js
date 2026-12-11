@@ -6,7 +6,7 @@
   "use strict";
   var STATUS = [["booked", "Booked", "Accepted appointment"], ["pending", "Online booking", "Waiting for Accept or Decline"], ["present", "Present", "Patient arrived"], ["notkept", "Missed", "Not kept, not billed"], ["nkb", "Billed", "Claim submitted, or Not kept (billed)"], ["cancel", "Cancelled", "Cancelled by the practice or the patient"]];
   var SETS = {
-    glass: { name: "Glass", desc: "Light colours by status (the only set used since 11/12/2026)", c: ["#a9c8ff", "#ffb8dc", "#9ee6b8", "#ffe98a", "#e2b8ff", "#ffc078"] },      /* booked light blue, online booking pink, present green, missed yellow, billed purple, cancelled orange (owner, 11/12/2026) */
+    glass: { name: "Glass", desc: "Light colours by status (the only set used since 11/12/2026)", c: ["#a9c8ff", "#ffb8dc", "#9ee6b8", "#ff9e9e", "#e2b8ff", "#ffc078"] },      /* booked light blue, online booking pink, present green, missed red, billed purple, cancelled orange (owner, 11/12/2026) */
     pastel: { name: "Pastel", desc: "Softest, most see-through", c: ["#d2e2ff", "#ffeab9", "#cff3da", "#ffd6d6", "#eddaff", "#e7eaf0"] },
     vivid: { name: "Vivid", desc: "Stronger, easy to tell apart", c: ["#79adff", "#ffc34f", "#62d690", "#ff8d8d", "#cc93ff", "#bcc4d0"] },
     earth: { name: "Earth", desc: "Warm, muted tones", c: ["#b9cfe0", "#efd39a", "#bfd8a8", "#e8afa0", "#d4b8d0", "#d9d2c5"] }
