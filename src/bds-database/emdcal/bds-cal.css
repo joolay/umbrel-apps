@@ -167,7 +167,7 @@ html[data-hk] .cal-week-view,html[data-hk] .cal-day-view,html[data-hk] .cal-week
 /* eMD puts each appointment in its own positioned box, and a later box is drawn over an earlier one, so the whole box of the cell under the pointer is lifted too
    (otherwise the next appointment covered the enlarged cell and its quick buttons; owner, 07/12/2026) */
 .cal-week-view .cal-event-container:hover,.cal-day-view .cal-event-container:hover,.cal-week-view .cal-event-container:has(.cal-event:hover),.cal-day-view .cal-event-container:has(.cal-event:hover){z-index:40!important}
-.cal-week-view .cal-event:hover,.cal-day-view .cal-event:hover{z-index:30!important;transform:scale(var(--hs,1.16));transform-origin:50% 50%;clip-path:none!important;box-shadow:0 12px 30px rgba(31,42,68,.34)!important}
+.cal-week-view .cal-event:hover,.cal-day-view .cal-event:hover{z-index:30!important;transform:scale(var(--hs,1.1));transform-origin:50% 50%;clip-path:none!important;box-shadow:0 12px 30px rgba(31,42,68,.34)!important}
 .cal-week-view .cal-event:hover .bds-qa,.cal-day-view .cal-event:hover .bds-qa{bottom:-23px;gap:8px}
 .cal-week-view .cal-event:hover .bds-q,.cal-day-view .cal-event:hover .bds-q{width:44px;height:44px}
 .cal-week-view .cal-event:hover .bds-q svg,.cal-day-view .cal-event:hover .bds-q svg{width:27px;height:27px}
@@ -612,3 +612,13 @@ html body .cal-week-view .cal-event .bds-qa,html body .cal-day-view .cal-event .
 html body .cal-week-view .cal-event .bds-ic{--ih:calc(23px / var(--bdsz,1))}
 html body .cal-week-view .cal-event .bds-new{top:calc(-15px / var(--bdsz,1))!important}
 html body .cal-week-view .cal-event .bds-popia{top:calc(-15px / var(--bdsz,1))!important}}
+/* 11/12/2026 (owner): every item on the top border has its middle exactly on the border line whatever its own height (status icons, bubble, POPIA "!",
+   age, gender), and the bottom buttons likewise on the bottom line; measured by the browser (translate 50%), not by fixed pixel offsets */
+html body .cal-week-view .cal-event .bds-ic,html body .cal-day-view .cal-event .bds-ic,html body .cal-week-view .cal-event .bds-new,html body .cal-day-view .cal-event .bds-new,
+html body .cal-week-view .cal-event .bds-popia,html body .cal-day-view .cal-event .bds-popia,html body .cal-week-view .cal-event .bds-agx,html body .cal-day-view .cal-event .bds-agx{top:0!important;transform:translateY(-50%)!important}
+html body .cal-week-view .cal-event .bds-ic,html body .cal-day-view .cal-event .bds-ic{display:flex;align-items:center;line-height:0}
+html body .cal-week-view .cal-event .bds-ic .cal-event-action,html body .cal-day-view .cal-event .bds-ic .cal-event-action{box-sizing:border-box}
+html body .cal-week-view .cal-event .bds-agx,html body .cal-day-view .cal-event .bds-agx{align-items:center}
+html body .cal-week-view .cal-event .bds-qa,html body .cal-day-view .cal-event .bds-qa,html body .cal-week-view .cal-event:hover .bds-qa,html body .cal-day-view .cal-event:hover .bds-qa{bottom:0!important;transform:translate(-50%,50%)!important}
+/* button words slightly bigger (owner, 11/12/2026) */
+html body .cal-week-view .cal-event .bds-q,html body .cal-day-view .cal-event .bds-q,html body .cal-week-view .cal-event:hover .bds-q,html body .cal-day-view .cal-event:hover .bds-q{font-size:calc(var(--qh) * .5)}
