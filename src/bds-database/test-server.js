@@ -130,7 +130,7 @@ const fake = http.createServer((req, res) => {
       assert.strictEqual(new Set(CC.PALETTE).size, CC.PALETTE.length); assert.ok(G.every(c => CC.PALETTE.includes(c)), "Glass can be edited as Custom");
       const lum = h => { const f = x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; return 0.2126 * f(parseInt(h.slice(1, 3), 16)) + 0.7152 * f(parseInt(h.slice(3, 5), 16)) + 0.0722 * f(parseInt(h.slice(5, 7), 16)); };
       for (const c of [...CC.PALETTE, ...Object.values(CC.SETS).flatMap(x => x.c)]) assert.ok((lum(c) + 0.05) / 0.05 >= 7, c + " is light enough for black text");
-      assert.deepStrictEqual(["Present", "Not Kept (Billed)", "Appointment Not Kept", "Cancelled", "Declined", "Pending", "Accepted", "", "Patient Present", "Arrived", "Submitted", "Not kept - charged"].map(CC.statusKey), ["present", "nkb", "notkept", "cancel", "cancel", "pending", "booked", "booked", "present", "present", "present", "nkb"]);
+      assert.deepStrictEqual(["Present", "Not Kept (Billed)", "Appointment Not Kept", "Cancelled", "Declined", "Pending", "Accepted", "", "Patient Present", "Arrived", "Submitted", "Not kept - charged"].map(CC.statusKey), ["present", "nkb", "notkept", "cancel", "cancel", "pending", "booked", "booked", "present", "present", "nkb", "nkb"]);
     }
   });
   await ok("version: running version, since, newest in the store, public endpoint", async () => {

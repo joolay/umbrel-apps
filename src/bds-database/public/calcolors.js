@@ -4,7 +4,7 @@
    - ICONS: the status / flag icons drawn on the appointments and in the Legend (24px, stroked) */
 (function (root) {
   "use strict";
-  var STATUS = [["booked", "Booked", "Accepted appointment"], ["pending", "Online request", "Waiting for Accept or Decline"], ["present", "Present", "Patient arrived"], ["notkept", "Not kept", "Missed, not billed"], ["nkb", "Not kept (billed)", "Missed and billed"], ["cancel", "Cancelled", "Shown when cancelled ones are asked for"]];
+  var STATUS = [["booked", "Booked", "Accepted appointment"], ["pending", "Online request", "Waiting for Accept or Decline"], ["present", "Present", "Patient arrived"], ["notkept", "Not kept", "Missed, not billed"], ["nkb", "Billed", "Claim submitted, or Not kept (billed)"], ["cancel", "Cancelled", "Shown when cancelled ones are asked for"]];
   var SETS = {
     glass: { name: "Glass", desc: "Clear, gentle colours (default)", c: ["#a9c8ff", "#ffc078", "#9ee6b8", "#ff9e9e", "#e2b8ff", "#d5dae3"] },
     pastel: { name: "Pastel", desc: "Softest, most see-through", c: ["#d2e2ff", "#ffeab9", "#cff3da", "#ffd6d6", "#eddaff", "#e7eaf0"] },
@@ -17,7 +17,7 @@
     pending: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     present: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     notkept: '<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>',
-    nkb: '<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/>',
+    nkb: '<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>',
     cancel: '<path d="M6 6l12 12M18 6L6 18"/>',
     sms: '<path d="M4 5.5h16v10H10l-4.5 4v-4H4z"/><path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01"/>',
     ver: '<path d="M12 3l7.5 3v5.5c0 4.5-3.2 7.8-7.5 9.5-4.3-1.7-7.5-5-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
@@ -34,12 +34,12 @@
   function statusKey(s) {
     s = String(s || "").trim();
     /* eMD's words vary ("Present", "Patient Present", "Appointment Not Kept", "Not Kept (Billed)", "Submitted" ...): matched loosely, the same way as the summary and the waiting list (11/12/2026) */
-    var nk = /not\s*kept|no.?show|\bdna\b/i.test(s), billed = /bill|charg|invoic/i.test(s);
-    if (nk && billed) return "nkb";
+    var nk = /not\s*kept|no.?show|\bdna\b/i.test(s), billed = /bill|charg|invoic|submitted|claim/i.test(s);
+    if (billed) return "nkb";      /* "Submitted" is billed (owner, 11/12/2026): purple, like Not kept (billed) */
     if (nk) return "notkept";
     if (/cancel|declin/i.test(s)) return "cancel";
     if (/^pending$/i.test(s)) return "pending";
-    if (/present|arrived|attend|submitted|claim|billed|invoiced/i.test(s)) return "present";      /* a claimed or billed visit means the patient came */
+    if (/present|arrived|attend/i.test(s)) return "present";
     return "booked";
   }
   /* is a setting allowed? (used by the server before saving) */
