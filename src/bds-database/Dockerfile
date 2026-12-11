@@ -10,7 +10,7 @@ LABEL org.opencontainers.image.source=https://github.com/joolay/umbrel-apps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY --from=deps /app/node_modules ./node_modules
-COPY server.js accounts.js emd.js store.js idinfo.js cal.js offline.js calproxy.js lpproxy.js visits.js version.js whatsapp.js push.js waiting.js ./
+COPY server.js accounts.js emd.js store.js idinfo.js cal.js offline.js calproxy.js lpproxy.js visits.js version.js whatsapp.js baileys-update.js push.js waiting.js ./
 COPY emdcal ./emdcal
 COPY emdlp ./emdlp
 COPY public ./public

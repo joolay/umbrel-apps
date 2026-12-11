@@ -266,11 +266,12 @@
   try { var xo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { var me = this; if (/\/calevents\//.test(String(u))) this.addEventListener("load", function () { keep(me.responseText); soon(); }); return xo.apply(this, arguments); }; } catch (e) { /* leave as is */ }
   try { var fo = window.fetch; window.fetch = function (u) { var r = fo.apply(this, arguments); if (/\/calevents\//.test(String(u && u.url || u))) r.then(function (x) { return x.clone().text(); }).then(function (tx) { keep(tx); soon(); }).catch(function () {}); return r; }; } catch (e) { /* leave as is */ }
   /* quick status buttons on every appointment cell (Present, Cancelled, Not kept): press the matching button inside eMD's own appointment window, which is kept invisible while it happens, so eMD saves it exactly as if it had been opened and clicked */
-  var QA = [["present", "Present", /^present/i, '<path d="M5 12.500l4.500 4.500L19 7.500"/>'], ["cancelled", "Cancelled", /^cancelled/i, '<path d="M6 6l12 12M18 6L6 18"/>'], ["notkept", "Not kept", /^not kept$/i, '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>']];
+  /* text pills, the same height as the status icons and sitting on the lower border as they sit on the upper one (owner, 11/12/2026) */
+  var QA = [["present", "Present", /^present/i, '<path d="M5 12.500l4.500 4.500L19 7.500"/>'], ["notkept", "Missed", /^not kept$/i, '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>'], ["cancelled", "Cancelled", /^cancelled/i, '<path d="M6 6l12 12M18 6L6 18"/>']];
   function qa(box, ev) {
-    if (box.querySelector(".bds-qa")) return;
+    var o = box.querySelector(".bds-qa"); if (o && o.querySelector(".t")) return; if (o) o.remove();      /* an older row is redrawn */
     var w = doc.createElement("div"); w.className = "bds-qa";
-    w.innerHTML = QA.map(function (q) { return '<button type="button" class="bds-q bds-q-' + q[0] + '" data-q="' + q[0] + '" title="' + q[1] + '" aria-label="' + q[1] + '"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">' + q[3] + "</svg></button>"; }).join("");
+    w.innerHTML = QA.map(function (q) { return '<button type="button" class="bds-q bds-q-' + q[0] + '" data-q="' + q[0] + '" title="' + q[1] + '" aria-label="Mark ' + q[1].toLowerCase() + '"><span class="t">' + q[1] + '</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + q[3] + "</svg></button>";      /* words; icons when the cell is too narrow */ }).join("");
     box.appendChild(w);
   }
   var busy = false;
@@ -294,6 +295,16 @@
     if (old) { if (old.getAttribute("data-k") !== key) fill(old, txt, dm, key); return; }
     var d = doc.createElement("div"); d.className = cls; fill(d, txt, dm, key); box.insertBefore(d, before ? box.querySelector(before) : null);
   }
+  /* age, then the gender symbol, in a pill on the top-left border, styled like the status icons (owner, 11/12/2026); after the POPIA "!" when that shows */
+  function agePill(box, dm) {
+    var o = box.querySelector(".bds-agx"), t = dm && typeof dm.age === "number" ? String(dm.age) : "";
+    box.classList.toggle("bds-haspop", !!box.querySelector(".bds-popia"));
+    if (!t) { if (o) o.remove(); return; }
+    if (!o || o.tagName !== "DIV") { if (o) o.remove(); o = doc.createElement("div"); o.className = "bds-agx"; box.appendChild(o); }
+    var k = dm.age + "|" + (dm.sex || ""); if (o.getAttribute("data-k") === k) return; o.setAttribute("data-k", k);
+    /* age and gender each in their own pill (owner, 11/12/2026) */
+    o.innerHTML = '<span class="bds-pill bds-age" title="' + dm.age + ' years">' + dm.age + "</span>" + (dm.sex === "m" || dm.sex === "f" ? '<span class="bds-pill bds-sx-' + dm.sex + '" title="' + (dm.sex === "m" ? "Male" : "Female") + '">' + (dm.sex === "m" ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="5.5"/><path d="M14 10l6-6M14.5 4H20v5.5"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5.5"/><path d="M12 14.5V22M8.5 18.5h7"/></svg>') + "</span>" : "");      /* drawn, not the \u2640 / \u2642 characters, which iPhones and iPads draw unevenly */
+  }
   function fill(el, txt, dm, key) {
     el.textContent = ""; el.setAttribute("data-k", key); el.title = (dm ? (dm.sex === "m" ? "Male, " : dm.sex === "f" ? "Female, " : "") + dm.age + " years  " : "") + txt;
     el.appendChild(doc.createElement("span")).textContent = txt;   /* phone number on the left, age and gender symbol on the right of the same line */
@@ -308,7 +319,8 @@
       else ma = ma.replace(/\s+/g, " ").replace(/^(.+?)\s+\1(?=\s|$)/i, "$1");   /* eMD gives scheme and plan one after the other: "Private Private", "DISCOVERY DISCOVERY KEYCARE..." show the repeated name once */
     }
     var dm = ev && ev.pat_refunid ? DEMO[String(ev.id)] : null;
-    put(box, "bds-phone", h >= 56 ? ph : "", ".bds-note,.bds-ma", h >= 56 ? dm : null);
+    put(box, "bds-phone", h >= 56 ? ph : "", ".bds-note,.bds-ma", null);
+    agePill(box, dm);
     put(box, "bds-ma", h >= 80 ? ma : "", null);
   }
   /* POPIA (owner, 08/12/2026): a red "!" on the top-left corner of an appointment whose patient has no POPIA consent on file in eMD. Asked from /api/popia in
@@ -354,6 +366,7 @@
   /* and where the quick Present button is showing (tablet), a line stops above it so the text never runs under the button (owner, 07/12/2026) */
   function trim() {
     [].forEach.call(doc.querySelectorAll(".cal-day-view .cal-event, .cal-week-view .cal-event"), function (box) {
+      var q0 = box.querySelector(".bds-qa"); if (q0) { q0.classList.remove("bds-qshort"); if (q0.offsetWidth > box.clientWidth - 14) q0.classList.add("bds-qshort"); }      /* too narrow for the words: icons */
       var end = box.getBoundingClientRect().bottom + 1, q = box.querySelector(".bds-qa"), qs = q && window.getComputedStyle(q);
       if (q && qs.display !== "none" && qs.opacity !== "0") { var qt = q.getBoundingClientRect().top; if (qt > box.getBoundingClientRect().top) end = Math.min(end, qt - 2); }
       [].forEach.call(box.querySelectorAll(".bds-phone,.bds-note,.bds-ma"), function (l) { l.style.visibility = l.getBoundingClientRect().bottom > end ? "hidden" : ""; });

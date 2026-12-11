@@ -1,10 +1,10 @@
 {
   "name": "bds-database",
-  "version": "0.14.3",
+  "version": "0.14.4",
   "private": true,
   "description": "BDS Database: live eMD patient look-up plus the clinical notes and imaging saved through the practice's own app.",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "test": "node test-server.js && node test-whatsapp-lid.js" },
+  "scripts": { "start": "node server.js", "test": "node test-server.js && node test-whatsapp-lid.js && node test-baileys-update.js" },
   "license": "MIT",
   "dependencies": { "@whiskeysockets/baileys": "7.2.0", "pino": "^9.6.0", "qrcode": "^1.5.4" }
 }

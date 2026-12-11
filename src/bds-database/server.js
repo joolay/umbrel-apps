@@ -147,6 +147,8 @@ const push = require("./push")({ dataDir: DATA_DIR, subject: process.env.PUSH_SU
 const watching = new Map();      // userId -> number of open, visible BDS screens
 const look = (id, d) => { const n = (watching.get(id) || 0) + d; if (n > 0) watching.set(id, n); else watching.delete(id); };
 const waFor = id => { const u = accounts.get(id); return !!u && !u.disabled && wa.isAllowed(u) && can(u, "search"); };
+/* Baileys update check (owner, 11/12/2026): admins are told once per new version, in Settings > WhatsApp and by push */
+const bUpd = require("./baileys-update")({ dataDir: DATA_DIR, notify: i => push.notify("update", { title: "BDS Database", body: "WhatsApp library update: Baileys " + i.latest + " is out (BDS has " + i.installed + "). Ask Claude to update BDS.", tag: "bds-update", view: "" }, id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "settings"); }) });
 let pushT = null;
 const pushWa = () => { clearTimeout(pushT); pushT = setTimeout(() => {      // a burst of messages becomes one notification
   const n = wa.unreadTotal(); if (!n) return;
@@ -231,7 +233,7 @@ async function api(req, res, p, user, url) {
     }
     if (p === "/api/whatsapp" && m === "GET") { waMatch();
       const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
-      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
+      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, baileys: bUpd.info(), cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
       return send(res, 200, o);
     }
     if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "allowed", "keepDays"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed, keepDays: c.keepDays }); }
@@ -266,6 +268,7 @@ async function api(req, res, p, user, url) {
       return send(res, 200, { phone: num, connected: s.state === "connected", thread: tn ? { ...wa.thread(tn, user, nameOf), name: pt.label.name || "" } : { phone: "", name: pt.label.name || "", messages: [] } });
     }
     if (p === "/api/whatsapp/thread" && m === "GET") { need(user, "search"); audit(user, "whatsapp.view"); return send(res, 200, { ...wa.thread(url.searchParams.get("phone") || "", user, nameOf), connected: s.state === "connected" }); }
+    if (p === "/api/whatsapp/patient" && m === "PUT") { need(user, "search"); const b = await J2(); const n = wa.choose(String(b.phone || ""), String(b.unid || "")); audit(user, "whatsapp.pick", String(b.unid)); return send(res, 200, wa.thread(n, null, nameOf)); }      // staff pick who a number belongs to, from the list of linked people
     if (p === "/api/whatsapp/link" && m === "PUT") { need(user, "search"); const b = await J2(); if (!store.patient(String(b.unid || ""))) return send(res, 404, { code: "not_found" }); const n = wa.linkPatient(String(b.unid), b.phone ? String(b.phone) : ""); audit(user, "whatsapp.link", String(b.unid)); return send(res, 200, { phone: n || "" }); }
     if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, unid, !!b.cell); /* sending to the saved cell number does not make it an alternative number, but does tie the number to the patient's name */ audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
     return send(res, 404, { code: "not_found" });
@@ -436,6 +439,23 @@ async function api(req, res, p, user, url) {
    Only patients whose own cell number is this number count; adults are preferred over children (age from the ID number), then the latest visit. */
 let waMatchAt = 0; const waSearched = new Map();
 const adultOf = id => { const i = idInfo(id); return i && typeof i.age === "number" ? i.age >= 18 : null; };
+/* the medical-aid family of the people whose record has this number (owner, 11/12/2026): each one's eMD row gives the membership number, and the membership
+   number gives everyone on it, main member included even with no appointments. They are offered in the chat's list only; the automatic choice still
+   comes from people whose own record has the number. Best effort: eMD not connected or not answering just leaves the list as it is. */
+async function waFamily(num, found) {
+  const fam = [], seen = new Set(found.map(x => x.unid)), members = new Set();
+  const main = r => /main|princip/i.test(String(r.role || ""));
+  for (const f of found.slice(0, 3)) {
+    if (!/^\d{6,20}$/.test(String(f.id || ""))) continue;
+    const rows = await emd.search(String(f.id)); const me = rows.find(r => r.unid === f.unid);
+    if (me) { if (main(me)) fam.push({ num, unid: me.unid, name: me.name, adult: adultOf(me.id), main: true }); const m = String(me.member || "").trim(); if (/^[0-9A-Za-z\-]{4,30}$/.test(m) && !/^0+$/.test(m)) members.add(m); }
+  }
+  for (const m of [...members].slice(0, 2)) for (const r of await emd.search(m)) {
+    if (String(r.member || "").trim() !== m) continue;
+    fam.push({ num, unid: r.unid, name: r.name, adult: adultOf(r.id), main: main(r), own: seen.has(r.unid) });
+  }
+  if (fam.length) wa.addCands(num, fam);
+}
 async function waMatch() {
   if (Date.now() - waMatchAt < 10 * 60e3) return; waMatchAt = Date.now();
   try {
@@ -448,8 +468,9 @@ async function waMatch() {
     for (const num of todo) {
       waSearched.set(num, Date.now()); if (waSearched.size > 2000) waSearched.clear();
       const rows = await cal.byNumber(num), found = [];
-      for (const r of rows) { let n = ""; try { n = wa.normalise(r.cell); } catch { n = ""; } if (n === num) found.push({ num, unid: r.unid, name: r.name, adult: adultOf(r.id), last: r.last }); }
+      for (const r of rows) { let n = ""; try { n = wa.normalise(r.cell); } catch { n = ""; } if (n === num) found.push({ num, unid: r.unid, name: r.name, adult: adultOf(r.id), last: r.last, id: r.id }); }
       if (found.length) wa.matchPatients(found);
+      if (found.length) await waFamily(num, found).catch(() => {});
     }
   } catch (e) { waMatchAt = Date.now() - 8 * 60e3; }
 }
@@ -560,5 +581,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { code: "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
   }
 });
-if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
+if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); bUpd.start(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
 module.exports = { server, accounts, store, emd, wa };

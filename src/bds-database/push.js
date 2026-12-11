@@ -7,7 +7,7 @@
    Content-free by design (POPIA): a notification says what happened and how many, never a patient's name or message text. */
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 
-const KINDS = { whatsapp: "New WhatsApp messages", present: "Patient marked present" };
+const KINDS = { whatsapp: "New WhatsApp messages", present: "Patient marked present", update: "WhatsApp library updates (admins only)" };
 const b64u = b => Buffer.from(b).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64u = s => Buffer.from(String(s || "").replace(/-/g, "+").replace(/_/g, "/"), "base64");
 

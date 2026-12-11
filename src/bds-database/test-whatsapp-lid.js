@@ -36,6 +36,21 @@ const assert = require("assert"), fs = require("fs"), os = require("os"), path =
   assert.deepStrictEqual(await cfg.getMessage({ id: r.message.id }), { conversation: "Your appointment is at 10:00" });
   assert.strictEqual(await cfg.getMessage({ id: "nope" }), undefined);
 
+  // one number shared by a family (owner, 11/12/2026): the list offers everyone, the automatic choice prefers a main member with that number, a staff pick stays
+  const U = c => c.repeat(32), NUM = "27821112222";
+  sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: NUM + "@s.whatsapp.net", id: "F1" }, message: { conversation: "Test" }, pushName: "Dad" }] });
+  wa.matchPatients([{ num: NUM, unid: U("A"), name: "Child Sample", adult: false, last: "2026-12-01" }]);
+  assert.strictEqual(wa.patientOf(NUM), U("A")); assert.ok(wa.minorChat(NUM));
+  wa.addCands(NUM, [{ unid: U("B"), name: "Main Sample", adult: true, main: true, own: false }, { unid: U("C"), name: "Sibling Sample", adult: false, own: false }]);
+  assert.strictEqual(wa.patientOf(NUM), U("A"), "family without this number on file is offered, not chosen");
+  let th = wa.thread(NUM); assert.deepStrictEqual(th.cands.map(x => x.unid), [U("A"), U("B"), U("C")]); assert.strictEqual(th.picked, false);
+  wa.addCands(NUM, [{ unid: U("B"), name: "Main Sample", adult: true, main: true, own: true }]);
+  assert.strictEqual(wa.patientOf(NUM), U("B"), "the main member with this number now wins the automatic choice"); assert.ok(!wa.minorChat(NUM));
+  wa.choose(NUM, U("C")); th = wa.thread(NUM); assert.strictEqual(th.unid, U("C")); assert.strictEqual(th.picked, true);
+  wa.matchPatients([{ num: NUM, unid: U("B"), name: "Main Sample", adult: true, main: true }]); assert.strictEqual(wa.patientOf(NUM), U("C"), "a staff pick is never replaced");
+  assert.throws(() => wa.choose(NUM, U("D")), /not linked/);
+  wa.matchPatients([{ num: "27829990000", unid: U("E"), name: "No chat" }]); assert.deepStrictEqual(wa.candidates("27829990000"), [], "lists only kept for numbers with a chat");
+
   wa.flush(); fs.rmSync(dir, { recursive: true, force: true });
   console.log("whatsapp lid tests passed");
 })().catch(e => { console.error(e); process.exit(1); });
