@@ -239,6 +239,7 @@
     var C = CC(), cl = cols(), st = ev && STAT[String(ev.id)];
     if (!C || !ev || !ev.pat_refunid || !st) { box.classList.remove("bds-myic"); var o0 = box.querySelector(".bds-ic"); if (o0) o0.remove(); return; }
     var k = C.statusKey(st.s), c = cl && cl[k];
+    if (!c && box.hasAttribute("data-bdsc")) { box.removeAttribute("data-bdsc"); box.style.removeProperty("background-color"); box.style.removeProperty("border-color"); }   /* eMD's own colours again */
     if (c && box.getAttribute("data-bdsc") !== c) { box.setAttribute("data-bdsc", c); box.style.setProperty("background-color", c, "important"); box.style.setProperty("border-color", "rgba(255,255,255,.7)", "important"); }
     var a = box.querySelector("mwl-calendar-event-actions"), acts = a ? [].slice.call(a.querySelectorAll(".cal-event-action")) : [];
     if (acts.some(function (x) { return !x.querySelector("img.icons") || String(x.textContent || "").trim(); })) { box.classList.remove("bds-myic"); var o1 = box.querySelector(".bds-ic"); if (o1) o1.remove(); return; }
@@ -406,8 +407,8 @@
         old.setAttribute("data-k", key); old.textContent = "";
         evs.slice(0, show).forEach(function (e) {
           var d = new Date(e.start), t = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2), s = doc.createElement("span"), col = e.color || {};
-          s.className = "bds-mp" + (e.pat_refunid ? "" : " bds-plain"); var mc = cols(), mk0 = CC() && STAT[String(e.id)] ? mc && mc[CC().statusKey(STAT[String(e.id)].s)] : null;
-          if (e.pat_refunid && mk0) { s.style.setProperty("--mp", mk0); s.style.setProperty("--ms", mk0); } else if (e.pat_refunid && col.primary) { s.style.setProperty("--mp", col.primary); s.style.setProperty("--ms", col.secondary || col.primary); }
+          var mc = cols(), mk0 = CC() && STAT[String(e.id)] ? mc && mc[CC().statusKey(STAT[String(e.id)].s)] : null; s.className = "bds-mp" + (e.pat_refunid || !mc ? "" : " bds-plain");
+          if (e.pat_refunid && mk0) { s.style.setProperty("--mp", mk0); s.style.setProperty("--ms", mk0); } else if ((e.pat_refunid || !mc) && col.primary) { s.style.setProperty("--mp", col.primary); s.style.setProperty("--ms", col.secondary || col.primary); if (dark(col.secondary || col.primary)) s.classList.add("bds-dk"); }
           /* the booking's time and name, then its bubble at the right-hand end (owner, 07/12/2026: no pencil for notes on the month view) */
           var tx = doc.createElement("span"); tx.className = "bds-mt"; tx.textContent = t + " " + String(e.title || "").replace(/\s+/g, " ").trim(); s.appendChild(tx); s.title = tx.textContent + (NOTES[String(e.id)] ? " (has a note)" : "");
           var mk = mark(e); if (mk) { var nw = doc.createElement("b"); nw.className = "bds-new-m" + markClass(mk); nw.textContent = mk; nw.title = markTitle(mk); s.appendChild(nw); } old.appendChild(s);
@@ -619,6 +620,20 @@
       e = e.parentElement;
     }
   }
+  /* eMD's own colours (the default since 11/12/2026): the frosted sheen is lighter so the colour shows as eMD has it, events keep their eMD colour too,
+     and an appointment eMD paints dark gets white text (never dark colour under black text) */
+  function dark(c) {
+    var m = /^#([0-9a-f]{6})$/i.exec(String(c || "").trim()), r, g, b, a = 1;
+    if (m) { r = parseInt(m[1].slice(0, 2), 16); g = parseInt(m[1].slice(2, 4), 16); b = parseInt(m[1].slice(4), 16); }
+    else { m = /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/i.exec(String(c || "")); if (!m) return false; r = +m[1]; g = +m[2]; b = +m[3]; a = m[4] == null ? 1 : +m[4]; }
+    if (a < 0.5) return false;
+    var L = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * L(r) + 0.7152 * L(g) + 0.0722 * L(b) < 0.22;
+  }
+  function emdcol() {
+    root.classList.toggle("bds-emdcol", !cols());
+    [].forEach.call(doc.querySelectorAll(".cal-week-view .cal-event,.cal-day-view .cal-event"), function (e) { var d = dark(getComputedStyle(e).backgroundColor); if (e.classList.contains("bds-dk") !== d) e.classList.toggle("bds-dk", d); });
+  }
   /* phone: start and end as two labelled lines (date | time), with the length of the appointment beside End (owner, 11/12/2026).
      Only rearranged when exactly two dates and two times share a container that holds nothing else to fill in */
   function when(body) {
@@ -682,7 +697,7 @@
     [].forEach.call(body.querySelectorAll(".bds-half"), function (h) { if (h.textContent.trim().length > 24) h.classList.add("bds-wide"); });
     squeeze();
   }
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); daymini(); dayfit(); widen(); sheet(); }, 60); }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); daymini(); dayfit(); widen(); sheet(); emdcol(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { refresh: function () { setTimeout(function () { redraw(); }, 2000); }, look: look, close: closeall, openBookings: function () { setmin(false); }, bookings: function (n, items, may) { if (items) { PENDING = items; MAYBOOK = !!may; } if (P) { if (n > (P.BDS_OBN || 0)) setmin(false); P.BDS_OBN = n; } root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };
