@@ -575,16 +575,23 @@ html .cal-event.bds-dk,html .cal-event.bds-dk mwl-calendar-event-title,html .cal
 
 /* Present / Missed / Cancelled (owner, 11/12/2026): coloured text pills the size of the status icons, never growing on hover, overlapping the LOWER border
    the way the status icons overlap the upper one, all three always shown. --qh = the status icon size in each view (26 px, week 18 px, touch week 23 px) */
-html body .cal-week-view .cal-event .bds-qa,html body .cal-day-view .cal-event .bds-qa{--qh:26px;position:absolute;right:10px;bottom:calc(var(--qh) / -2);top:auto;z-index:4;display:flex;gap:3px}
-html body .cal-week-view .cal-event .bds-qa{--qh:18px;right:6px}
-@media (hover:none) and (pointer:coarse) and (min-width:701px) and (min-height:521px){html body .cal-week-view .cal-event .bds-qa{--qh:calc(23px / var(--bdsz,1));right:calc(7px / var(--bdsz,1))}}
+html body .cal-week-view .cal-event .bds-qa,html body .cal-day-view .cal-event .bds-qa{--qh:26px;--qo:-11px;position:absolute;right:10px;bottom:var(--qo);top:auto;z-index:4;display:flex;gap:3px}
+html body .cal-week-view .cal-event .bds-qa{--qh:18px;--qo:-10px;right:6px}
+@media (hover:none) and (pointer:coarse) and (min-width:701px) and (min-height:521px){html body .cal-week-view .cal-event .bds-qa{--qh:calc(23px / var(--bdsz,1));--qo:calc(-12px / var(--bdsz,1));right:calc(7px / var(--bdsz,1))}}
 html body .cal-week-view .cal-event .bds-q,html body .cal-day-view .cal-event .bds-q,html body .cal-week-view .cal-event:hover .bds-q,html body .cal-day-view .cal-event:hover .bds-q{display:flex!important;align-items:center;justify-content:center;width:auto!important;height:var(--qh)!important;min-width:0;padding:0 calc(var(--qh) * .32)!important;box-sizing:border-box;border-radius:calc(var(--qh) / 2)!important;background:#fff!important;border:2px solid #fff!important;box-shadow:0 2px 8px rgba(31,42,68,.35)!important;font:800 calc(var(--qh) * .43)/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.01em;white-space:nowrap;transform:none!important;transition:none}
 html body .cal-week-view .cal-event .bds-q{border-width:1px!important;box-shadow:0 1px 4px rgba(31,42,68,.3)!important}
 html body .cal-event .bds-q:hover{transform:none!important;filter:brightness(.96)}
-html body .cal-event .bds-q svg{display:none}
+html body .cal-event .bds-q svg{display:none;width:calc(var(--qh) * .62);height:calc(var(--qh) * .62)}
 html body .cal-event .bds-q-present{color:#1f9d55}html body .cal-event .bds-q-notkept{color:#d64545}html body .cal-event .bds-q-cancelled{color:#d98a00}
-html body .cal-week-view .cal-event:hover .bds-qa,html body .cal-day-view .cal-event:hover .bds-qa{bottom:calc(var(--qh) / -2);gap:3px}
+html body .cal-week-view .cal-event:hover .bds-qa,html body .cal-day-view .cal-event:hover .bds-qa{bottom:var(--qo);gap:3px}
 /* status icons: the same gap and centring on the upper border in every view */
 html body .cal-week-view .cal-event .bds-ic .cal-event-actions,html body .cal-day-view .cal-event .bds-ic .cal-event-actions{gap:3px;align-items:center}
-html body .cal-event .bds-qa.bds-qshort .bds-q{font-size:0!important;padding:0!important;width:var(--qh)!important}
-html body .cal-event .bds-qa.bds-qshort .bds-q::after{content:attr(data-s);font-size:calc(var(--qh) * .5)}
+html body .cal-event .bds-qa.bds-qshort .bds-q{padding:0!important;width:var(--qh)!important}
+html body .cal-event .bds-qa.bds-qshort .bds-q .t{display:none}html body .cal-event .bds-qa.bds-qshort .bds-q svg{display:block}
+/* age and gender pill on the top-left border (owner, 11/12/2026): same height, white pill and shadow as the status icons; after the POPIA "!" when that shows */
+html body .cal-week-view .cal-event .bds-agx,html body .cal-day-view .cal-event .bds-agx{--qh:26px;--qo:-11px;position:absolute;top:var(--qo);left:10px;z-index:5;display:flex;align-items:center;height:var(--qh);padding:0 calc(var(--qh) * .32);box-sizing:border-box;border-radius:calc(var(--qh) / 2);background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35);font:800 calc(var(--qh) * .43)/1 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;pointer-events:auto;cursor:help;font-variant-numeric:tabular-nums}
+html body .cal-week-view .cal-event .bds-agx{--qh:18px;--qo:-10px;left:6px;border-width:1px;box-shadow:0 1px 4px rgba(31,42,68,.3)}
+@media (hover:none) and (pointer:coarse) and (min-width:701px) and (min-height:521px){html body .cal-week-view .cal-event .bds-agx{--qh:calc(23px / var(--bdsz,1));--qo:calc(-12px / var(--bdsz,1));left:calc(7px / var(--bdsz,1))}}
+html body .cal-event.bds-haspop .bds-agx{left:calc(var(--qh) + 12px)}
+html body .cal-event .bds-agx.bds-sx-m{color:#2f6fe0}html body .cal-event .bds-agx.bds-sx-f{color:#d6457f}html body .cal-event .bds-agx.bds-sx-u{color:var(--text,#1b2233)}
+.cal-month-view .bds-agx{display:none}
