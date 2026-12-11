@@ -268,7 +268,11 @@ async function api(req, res, p, user, url) {
       return send(res, 200, { phone: num, connected: s.state === "connected", thread: tn ? { ...wa.thread(tn, user, nameOf), name: pt.label.name || "" } : { phone: "", name: pt.label.name || "", messages: [] } });
     }
     if (p === "/api/whatsapp/thread" && m === "GET") { need(user, "search"); audit(user, "whatsapp.view"); return send(res, 200, { ...wa.thread(url.searchParams.get("phone") || "", user, nameOf), connected: s.state === "connected" }); }
-    if (p === "/api/whatsapp/patient" && m === "PUT") { need(user, "search"); const b = await J2(); const n = wa.choose(String(b.phone || ""), String(b.unid || "")); audit(user, "whatsapp.pick", String(b.unid)); return send(res, 200, wa.thread(n, null, nameOf)); }      // staff pick who a number belongs to, from the list of linked people
+    if (p === "/api/whatsapp/patient" && m === "PUT") {      // staff pick who a number belongs to: from the list of linked people, or a patient just found with Search; for a child, Mother / Father / Guardian
+      need(user, "search"); const b = await J2(), unid = String(b.unid || "").toUpperCase(), seen = lastSeen.get(unid), sp = store.patient(unid);
+      const found = seen ? { name: seen.r.name, adult: adultOf(seen.r.id) } : sp && sp.label ? { name: sp.label.name, adult: adultOf(sp.label.id) } : null;
+      const n = wa.choose(String(b.phone || ""), unid, String(b.rel || ""), found); audit(user, "whatsapp.pick", unid + (b.rel ? " " + String(b.rel) : "")); return send(res, 200, wa.thread(n, null, nameOf));
+    }      // staff pick who a number belongs to, from the list of linked people
     if (p === "/api/whatsapp/link" && m === "PUT") { need(user, "search"); const b = await J2(); if (!store.patient(String(b.unid || ""))) return send(res, 404, { code: "not_found" }); const n = wa.linkPatient(String(b.unid), b.phone ? String(b.phone) : ""); audit(user, "whatsapp.link", String(b.unid)); return send(res, 200, { phone: n || "" }); }
     if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, unid, !!b.cell); /* sending to the saved cell number does not make it an alternative number, but does tie the number to the patient's name */ audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
     return send(res, 404, { code: "not_found" });

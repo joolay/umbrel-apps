@@ -49,6 +49,14 @@ const assert = require("assert"), fs = require("fs"), os = require("os"), path =
   wa.choose(NUM, U("C")); th = wa.thread(NUM); assert.strictEqual(th.unid, U("C")); assert.strictEqual(th.picked, true);
   wa.matchPatients([{ num: NUM, unid: U("B"), name: "Main Sample", adult: true, main: true }]); assert.strictEqual(wa.patientOf(NUM), U("C"), "a staff pick is never replaced");
   assert.throws(() => wa.choose(NUM, U("D")), /not linked/);
+  // a number linked to nobody: staff search for the patient; a child's number marked as the mother's, father's or guardian's
+  const NB = "27825550000"; sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: NB + "@s.whatsapp.net", id: "S1" }, message: { conversation: "Hello" }, pushName: "Mum" }] });
+  assert.ok(!wa.thread(NB).unid); assert.throws(() => wa.choose(NB, U("F"), "", null), /not linked/, "only a patient the server found");
+  wa.choose(NB, U("F"), "mother", { name: "Kid Sample", adult: false });
+  let tb = wa.thread(NB, null, x => (x === U("F") ? "Kid Sample" : "")); assert.strictEqual(tb.name, "Mother of Kid Sample"); assert.strictEqual(tb.rel, "mother"); assert.ok(tb.picked);
+  assert.strictEqual(wa.inbox(x => (x === U("F") ? "Kid Sample" : "")).find(c => c.phone === NB).name, "Mother of Kid Sample");
+  wa.choose(NB, U("F"), "bogus"); assert.strictEqual(wa.thread(NB, null, x => (x === U("F") ? "Kid Sample" : "")).name, "Kid Sample", "an unknown relation is dropped");
+  wa.choose(NB, U("F"), "guardian"); assert.strictEqual(wa.thread(NB, null, x => (x === U("F") ? "Kid Sample" : "")).name, "Guardian of Kid Sample");
   wa.matchPatients([{ num: "27829990000", unid: U("E"), name: "No chat" }]); assert.deepStrictEqual(wa.candidates("27829990000"), [], "lists only kept for numbers with a chat");
 
   wa.flush(); fs.rmSync(dir, { recursive: true, force: true });
