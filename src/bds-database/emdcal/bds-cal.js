@@ -303,7 +303,7 @@
     if (!o || o.tagName !== "DIV") { if (o) o.remove(); o = doc.createElement("div"); o.className = "bds-agx"; box.appendChild(o); }
     var k = dm.age + "|" + (dm.sex || ""); if (o.getAttribute("data-k") === k) return; o.setAttribute("data-k", k);
     /* age and gender each in their own pill (owner, 11/12/2026) */
-    o.innerHTML = '<span class="bds-pill bds-age" title="' + dm.age + ' years">' + dm.age + "</span>" + (dm.sex === "m" || dm.sex === "f" ? '<span class="bds-pill bds-sx-' + dm.sex + '" title="' + (dm.sex === "m" ? "Male" : "Female") + '">' + (dm.sex === "m" ? "\u2642" : "\u2640") + "</span>" : "");
+    o.innerHTML = '<span class="bds-pill bds-age" title="' + dm.age + ' years">' + dm.age + "</span>" + (dm.sex === "m" || dm.sex === "f" ? '<span class="bds-pill bds-sx-' + dm.sex + '" title="' + (dm.sex === "m" ? "Male" : "Female") + '">' + (dm.sex === "m" ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="5.5"/><path d="M14 10l6-6M14.5 4H20v5.5"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5.5"/><path d="M12 14.5V22M8.5 18.5h7"/></svg>') + "</span>" : "");      /* drawn, not the \u2640 / \u2642 characters, which iPhones and iPads draw unevenly */
   }
   function fill(el, txt, dm, key) {
     el.textContent = ""; el.setAttribute("data-k", key); el.title = (dm ? (dm.sex === "m" ? "Male, " : dm.sex === "f" ? "Female, " : "") + dm.age + " years  " : "") + txt;

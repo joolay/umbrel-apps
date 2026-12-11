@@ -594,20 +594,21 @@ html body .cal-week-view .cal-event .bds-agx{--qh:18px;left:6px}
 @media (hover:none) and (pointer:coarse) and (min-width:701px) and (min-height:521px){html body .cal-week-view .cal-event .bds-agx{--qh:calc(23px / var(--bdsz,1));left:calc(7px / var(--bdsz,1))}}
 html body .cal-event .bds-agx .bds-pill{display:flex;align-items:center;justify-content:center;min-width:var(--qh);height:var(--qh);padding:0 calc(var(--qh) * .28);box-sizing:border-box;border-radius:calc(var(--qh) / 2);background:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(31,42,68,.35);font:800 calc(var(--qh) * .45)/1 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;cursor:help;font-variant-numeric:tabular-nums;color:var(--text,#1b2233)}
 html body .cal-week-view .cal-event .bds-agx .bds-pill{border-width:1px;box-shadow:0 1px 4px rgba(31,42,68,.3)}
-html body .cal-event .bds-agx .bds-sx-m{color:#2f6fe0;font-size:calc(var(--qh) * .6)}html body .cal-event .bds-agx .bds-sx-f{color:#d6457f;font-size:calc(var(--qh) * .6)}
+html body .cal-event .bds-agx .bds-sx-m{color:#2f6fe0;padding:0}html body .cal-event .bds-agx .bds-sx-f{color:#d6457f;padding:0}
+html body .cal-event .bds-agx .bds-pill svg{display:block;width:calc(var(--qh) * .62);height:calc(var(--qh) * .62);fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 html body .cal-event.bds-haspop .bds-agx{left:calc(var(--qh) + 12px)}
 .cal-month-view .bds-agx{display:none}
 /* everything on the borders sits exactly half over the border (owner, 11/12/2026): status icons, the "last visit" bubble, POPIA "!", age and gender on top;
    Present / Missed / Cancelled on the bottom, centred across the cell. --ih = the height of each item in that view */
 html body .cal-week-view .cal-event .bds-ic,html body .cal-day-view .cal-event .bds-ic{--ih:26px}
 html body .cal-week-view .cal-event .bds-ic{--ih:18px}
-html body .cal-week-view .cal-event .bds-ic,html body .cal-day-view .cal-event .bds-ic,html body .cal-week-view .cal-event .bds-agx,html body .cal-day-view .cal-event .bds-agx{top:calc(var(--ih, var(--qh)) / -2)!important}
+html body .cal-week-view .cal-event .bds-ic,html body .cal-day-view .cal-event .bds-ic,html body .cal-week-view .cal-event .bds-agx,html body .cal-day-view .cal-event .bds-agx{top:calc(var(--ih, var(--qh)) * -.68)!important}      /* about two thirds above the border (owner, 11/12/2026: half looked too low) */
 html body .cal-week-view .cal-event .bds-ic .cal-event-actions,html body .cal-day-view .cal-event .bds-ic .cal-event-actions{display:flex}
-.cal-week-view .cal-event .bds-new,.cal-day-view .cal-event .bds-new{top:-13px!important}
-html .cal-week-view .cal-event .bds-new{top:-9px!important}
-.cal-event .bds-popia{top:-9px!important}
+.cal-week-view .cal-event .bds-new,.cal-day-view .cal-event .bds-new{top:-18px!important}
+html .cal-week-view .cal-event .bds-new{top:-12px!important}
+.cal-event .bds-popia{top:-12px!important}
 html body .cal-week-view .cal-event .bds-qa,html body .cal-day-view .cal-event .bds-qa,html body .cal-week-view .cal-event:hover .bds-qa,html body .cal-day-view .cal-event:hover .bds-qa{bottom:calc(var(--qh) / -2)!important;left:50%!important;right:auto!important;transform:translateX(-50%)}
 @media (hover:none) and (pointer:coarse) and (min-width:701px) and (min-height:521px){
 html body .cal-week-view .cal-event .bds-ic{--ih:calc(23px / var(--bdsz,1))}
-html body .cal-week-view .cal-event .bds-new{top:calc(-11px / var(--bdsz,1))!important}
-html body .cal-week-view .cal-event .bds-popia{top:calc(-11px / var(--bdsz,1))!important}}
+html body .cal-week-view .cal-event .bds-new{top:calc(-15px / var(--bdsz,1))!important}
+html body .cal-week-view .cal-event .bds-popia{top:calc(-15px / var(--bdsz,1))!important}}
