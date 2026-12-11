@@ -297,11 +297,13 @@
   }
   /* age, then the gender symbol, in a pill on the top-left border, styled like the status icons (owner, 11/12/2026); after the POPIA "!" when that shows */
   function agePill(box, dm) {
-    var o = box.querySelector(".bds-agx"), t = dm && typeof dm.age === "number" ? dm.age + (dm.sex === "m" ? " \u2642" : dm.sex === "f" ? " \u2640" : "") : "";
+    var o = box.querySelector(".bds-agx"), t = dm && typeof dm.age === "number" ? String(dm.age) : "";
     box.classList.toggle("bds-haspop", !!box.querySelector(".bds-popia"));
     if (!t) { if (o) o.remove(); return; }
-    if (!o) { o = doc.createElement("span"); box.appendChild(o); }
-    if (o.textContent !== t) { o.textContent = t; o.className = "bds-agx bds-sx-" + (dm.sex || "u"); o.title = (dm.sex === "m" ? "Male, " : dm.sex === "f" ? "Female, " : "") + dm.age + " years"; }
+    if (!o || o.tagName !== "DIV") { if (o) o.remove(); o = doc.createElement("div"); o.className = "bds-agx"; box.appendChild(o); }
+    var k = dm.age + "|" + (dm.sex || ""); if (o.getAttribute("data-k") === k) return; o.setAttribute("data-k", k);
+    /* age and gender each in their own pill (owner, 11/12/2026) */
+    o.innerHTML = '<span class="bds-pill bds-age" title="' + dm.age + ' years">' + dm.age + "</span>" + (dm.sex === "m" || dm.sex === "f" ? '<span class="bds-pill bds-sx-' + dm.sex + '" title="' + (dm.sex === "m" ? "Male" : "Female") + '">' + (dm.sex === "m" ? "\u2642" : "\u2640") + "</span>" : "");
   }
   function fill(el, txt, dm, key) {
     el.textContent = ""; el.setAttribute("data-k", key); el.title = (dm ? (dm.sex === "m" ? "Male, " : dm.sex === "f" ? "Female, " : "") + dm.age + " years  " : "") + txt;
