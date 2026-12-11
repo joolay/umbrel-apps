@@ -1,12 +1,12 @@
 /* Calendar appointment colours and status icons (owner, 10/12/2026). One file for the page, the calendar inside it (via window.parent) and the server (require):
    - SETS: the ready-made colour sets; PALETTE: the colours a Custom set may use (12 clearly different hues, all light enough for black text)
-   - a setting is "" (default: eMD's own colours, owner 11/12/2026), a set name ("glass" ...), or "custom:" + one palette colour per status in STATUS order; no two statuses may share a colour
+   - a setting is "" (default, Glass), a set name, or "custom:" + one palette colour per status in STATUS order; no two statuses may share a colour
    - ICONS: the status / flag icons drawn on the appointments and in the Legend (24px, stroked) */
 (function (root) {
   "use strict";
   var STATUS = [["booked", "Booked", "Accepted appointment"], ["pending", "Online request", "Waiting for Accept or Decline"], ["present", "Present", "Patient arrived"], ["notkept", "Not kept", "Missed, not billed"], ["nkb", "Not kept (billed)", "Missed and billed"], ["cancel", "Cancelled", "Shown when cancelled ones are asked for"]];
   var SETS = {
-    glass: { name: "Glass", desc: "Clear, gentle colours by status", c: ["#a9c8ff", "#ffc078", "#9ee6b8", "#ff9e9e", "#e2b8ff", "#d5dae3"] },
+    glass: { name: "Glass", desc: "Clear, gentle colours (default)", c: ["#a9c8ff", "#ffc078", "#9ee6b8", "#ff9e9e", "#e2b8ff", "#d5dae3"] },
     pastel: { name: "Pastel", desc: "Softest, most see-through", c: ["#d2e2ff", "#ffeab9", "#cff3da", "#ffd6d6", "#eddaff", "#e7eaf0"] },
     vivid: { name: "Vivid", desc: "Stronger, easy to tell apart", c: ["#79adff", "#ffc34f", "#62d690", "#ff8d8d", "#cc93ff", "#bcc4d0"] },
     earth: { name: "Earth", desc: "Warm, muted tones", c: ["#b9cfe0", "#efd39a", "#bfd8a8", "#e8afa0", "#d4b8d0", "#d9d2c5"] }
@@ -33,11 +33,13 @@
   /* eMD's appointment_status word -> BDS status key */
   function statusKey(s) {
     s = String(s || "").trim();
-    if (/^present/i.test(s)) return "present";
-    if (/not kept.*bill/i.test(s)) return "nkb";
-    if (/not kept/i.test(s)) return "notkept";
+    /* eMD's words vary ("Present", "Patient Present", "Appointment Not Kept", "Not Kept (Billed)", "Submitted" ...): matched loosely, the same way as the summary and the waiting list (11/12/2026) */
+    var nk = /not\s*kept|no.?show|\bdna\b/i.test(s), billed = /bill|charg|invoic/i.test(s);
+    if (nk && billed) return "nkb";
+    if (nk) return "notkept";
     if (/cancel|declin/i.test(s)) return "cancel";
     if (/^pending$/i.test(s)) return "pending";
+    if (/present|arrived|attend|submitted|claim|billed|invoiced/i.test(s)) return "present";      /* a claimed or billed visit means the patient came */
     return "booked";
   }
   /* is a setting allowed? (used by the server before saving) */
@@ -47,14 +49,12 @@
     var c = m[1].split(",");
     return c.every(function (x) { return PALETTE.indexOf(x) >= 0; }) && new Set(c).size === c.length;
   }
-  var EMD = { name: "eMD", desc: "The colours eMD gives each appointment (default)" };
-  /* the colour per status for a setting (an invalid one falls back to Glass); null = keep eMD's own colours */
+  /* the colour per status for a setting (an invalid one falls back to Glass) */
   function colours(v) {
-    if (!v || v === "emd") return null;
     var c = valid(v) && /^custom:/.test(v) ? v.slice(7).split(",") : (SETS[v] || SETS.glass).c, o = {};
     STATUS.forEach(function (s, i) { o[s[0]] = c[i]; });
     return o;
   }
-  var api = { EMD: EMD, STATUS: STATUS, SETS: SETS, PALETTE: PALETTE, ICONS: ICONS, TINT: TINT, FLAGS: FLAGS, statusKey: statusKey, valid: valid, colours: colours };
+  var api = { STATUS: STATUS, SETS: SETS, PALETTE: PALETTE, ICONS: ICONS, TINT: TINT, FLAGS: FLAGS, statusKey: statusKey, valid: valid, colours: colours };
   if (typeof module === "object" && module.exports) module.exports = api; else root.BDS_CC = api;
 })(typeof window !== "undefined" ? window : this);
