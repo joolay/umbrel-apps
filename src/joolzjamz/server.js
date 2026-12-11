@@ -126,6 +126,8 @@ http.createServer(async (req, res) => {
       return send(res, 200, { dir, dirs, roots: ROOTS, parent: path.dirname(dir) !== dir && ROOTS.some(r => path.dirname(dir) === r || path.dirname(dir).startsWith(r + path.sep)) ? path.dirname(dir) : "" });
     }
     if (p === "/api/home") return send(res, 200, await lib.home(url.searchParams.get("range")));
+    if (p === "/api/suggest") return send(res, 200, await lib.suggestions());
+    if (p === "/api/liked") return send(res, 200, { liked: lib.isLiked(String(url.searchParams.get("id") || "")) });
     if (p === "/api/followed") return send(res, 200, { artists: lib.followedArtists() });
     if (p === "/api/followed/find") return send(res, 200, { artists: await lib.findArtists(url.searchParams.get("q")) });
     if (p === "/api/search") return send(res, 200, await lib.search(url.searchParams.get("q")));

@@ -70,6 +70,8 @@ const fake = async (url, o) => {
   await lib.setLiked("artist", "ar1", false);
   assert.deepStrictEqual(libraryCalls.slice(0, 2), [["PUT", "spotify:track:t1"], ["DELETE", "spotify:track:t1"]]);
   await assert.rejects(lib.setLiked("show", "t1", true), /Nothing to save/);
+  await assert.rejects(lib.setLiked("playlist", "p1", false), /your own playlist/);
+  await assert.rejects(lib.setLiked("playlist", "liked", false), /Nothing to save/);
   assert.strictEqual(await lib.createPlaylist(" Fresh "), "new1");
   assert.strictEqual(lib.state().playlists[1].name, "Fresh");
   assert.deepStrictEqual(lib.tracksOf("liked").map(t => t.id), ["l1", "l2"]);

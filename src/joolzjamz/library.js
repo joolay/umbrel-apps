@@ -14,7 +14,7 @@ const ART_HOSTS = /(^|\.)(scdn\.co|spotifycdn\.com)$/;
 const safeName = s => String(s || "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").trim().slice(0, 80) || "Unknown";
 const validId = s => typeof s === "string" && /^[A-Za-z0-9]{1,40}$/.test(s);
 
-module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl = fetch, saveAudio, zipFiles }) {
+module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl = fetch, saveAudio, zipFiles, mbGap = 1100 }) {
   fs.mkdirSync(libraryDir, { recursive: true });
   saveAudio = saveAudio || defaultSaveAudio; zipFiles = zipFiles || defaultZipFiles;   // the real savers (below) are only reachable from the body's scope
   const db = new DatabaseSync(path.join(dataDir, "joolzjamz.db"));
@@ -532,12 +532,18 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
 
   // The heart: like a song, save an album or follow an artist (and undo), on Spotify first and then here.
   async function setLiked(type, id, on) {
-    if (!["track", "album", "artist"].includes(type) || !validId(id)) throw fail(400, "Nothing to save to your library.");
+    if (!["track", "album", "artist", "playlist"].includes(type) || !validId(id) || id === LIKED) throw fail(400, "Nothing to save to your library.");
+    // Un-liking one of your own playlists would remove it for good: that stays with Delete.
+    if (type === "playlist" && db.prepare("SELECT 1 FROM playlists WHERE id=? AND readable=1").get(id)) throw fail(400, "This is your own playlist. Use Delete to remove it.");
     const r = await fetchImpl(API + "/me/library?uris=" + encodeURIComponent(`spotify:${type}:${id}`), { method: on ? "PUT" : "DELETE", headers: { authorization: "Bearer " + await freshToken() }, signal: AbortSignal.timeout(20000) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw fail(r.status === 403 ? 403 : 502, r.status === 403 ? "Spotify refused. Connect Spotify again (Settings) to allow this." : "Spotify: " + ((j.error && j.error.message) || r.status)); }
     const put = db.prepare("INSERT OR REPLACE INTO tracks(id,title,artist,album,album_id,track_no,duration_ms,art,explicit,released) VALUES(?,?,?,?,?,?,?,?,?,?)");
     const keep = (t, album) => put.run(t.id, t.name || "", (t.artists || []).map(a => a.name).join(", "), album.name || "", album.id || "", t.track_number || 0, t.duration_ms || 0, art(album.images), t.explicit ? 1 : 0, album.release_date || "");
-    if (type === "artist") {
+    if (type === "playlist") {
+      const x = on ? await api("/playlists/" + id) : null;
+      db.prepare("DELETE FROM playlists WHERE id=?").run(id);
+      if (x) db.prepare("INSERT INTO playlists VALUES(?,?,?,?,?,?,?,?,?)").run(id, x.name || "", x.description || "", (x.owner && x.owner.display_name) || "", (x.items || x.tracks || {}).total || 0, art(x.images), 0, null, -0.5);
+    } else if (type === "artist") {
       db.prepare("DELETE FROM followed WHERE id=?").run(id);
       if (on) { const a = await api("/artists/" + id); db.prepare("INSERT INTO followed VALUES(?,?,?,0)").run(id, a.name || "", art(a.images)); }
     } else if (type === "track") {
@@ -582,6 +588,75 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
       artists: ((who && who.artists && who.artists.items) || []).filter(a => a && validId(a.id)).map(asArtist),
     };
   }
+  // Suggestions. Spotify no longer gives apps recommendations or related artists, so similar artists come from the open
+  // ListenBrainz service (MusicBrainz finds each artist's id). Only artist names are sent. Kept for a day.
+  const suggestFile = path.join(dataDir, "suggest.json");
+  const LB = "https://labs.api.listenbrainz.org/similar-artists/json";
+  const LBALG = "session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30";
+  const norm = s => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  async function outside(url) {
+    const r = await fetchImpl(url, { headers: { "user-agent": "JoolzJamz/1.2 (https://github.com/joolay/umbrel-apps)", accept: "application/json" }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(new URL(url).hostname + " answered " + r.status);
+    return r.json();
+  }
+  async function similarTo(names) {
+    const score = new Map();
+    for (const name of names) {
+      try {
+        await new Promise(ok => setTimeout(ok, mbGap));   // MusicBrainz asks for one request a second
+        const found = await outside("https://musicbrainz.org/ws/2/artist?" + new URLSearchParams({ query: 'artist:"' + name.replace(/["\\]/g, " ") + '"', fmt: "json", limit: "3" }));
+        const who = (found.artists || []).find(a => norm(a.name) === norm(name));
+        if (!who) continue;
+        const rows = await outside(LB + "?" + new URLSearchParams({ artist_mbids: who.id, algorithm: LBALG }));
+        const top = Math.max(1, ...(Array.isArray(rows) ? rows : []).map(x => +x.score || 0));
+        for (const x of Array.isArray(rows) ? rows : []) if (x && x.name) score.set(x.name, (score.get(x.name) || 0) + (+x.score || 0) / top);
+      } catch (e) { console.error("suggest", name, e.message); }
+    }
+    return [...score].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  }
+  async function makeSuggestions() {
+    const top = await api("/me/top/artists?limit=5&time_range=medium_term").then(j => (j.items || []).map(a => a.name)).catch(() => []);
+    const mine = new Map();   // how often each artist turns up in the library
+    for (const r of db.prepare("SELECT artist FROM tracks WHERE id IN (SELECT track_id FROM playlist_tracks UNION SELECT track_id FROM album_tracks)").all())
+      for (const n of String(r.artist || "").split(", ")) if (n) mine.set(n, (mine.get(n) || 0) + 1);
+    const common = [...mine].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    const follows = followedArtists().map(a => a.name);
+    const seeds = (top.length ? top : follows.length ? follows : common).slice(0, 5);
+    const known = new Set([...seeds, ...follows, ...common].map(norm));
+    let source = "listenbrainz", names = (await similarTo(seeds)).filter(n => !known.has(norm(n)));
+    // Fallback: artists already in your music that you don't follow yet.
+    if (!names.length) { source = "library"; const f = new Set(follows.map(norm)); names = common.filter(n => !f.has(norm(n))); }
+    const out = { at: Date.now(), source, seeds, artists: [], albums: [], songs: [], playlists: [] };
+    const find = (q, type) => api("/search?" + new URLSearchParams({ q, type, limit: "10" }));
+    const items = (j, key) => ((j[key] && j[key].items) || []).filter(x => x && validId(x.id));
+    const by = (x, name) => (x.artists || []).some(a => norm(a.name) === norm(name));
+    const myPlaylists = new Set(db.prepare("SELECT id FROM playlists").all().map(r => r.id));
+    for (const name of names.slice(0, 10)) {
+      if (out.artists.length >= 6) break;
+      const a = items(await find(name, "artist"), "artists").find(x => norm(x.name) === norm(name));
+      if (!a) continue;
+      out.artists.push(asArtist(a));
+      const j = await find(name, "album,track,playlist");
+      const al = items(j, "albums").find(x => by(x, name) && !db.prepare("SELECT 1 FROM albums WHERE id=?").get(x.id));
+      if (al) out.albums.push(asAlbum(al));
+      const t = items(j, "tracks").find(x => by(x, name) && x.album && !db.prepare("SELECT 1 FROM playlist_tracks WHERE track_id=? UNION SELECT 1 FROM album_tracks WHERE track_id=?").get(x.id, x.id));
+      if (t) { if (!song(t.id)) remember(t, t.album); out.songs.push(asSong(t)); }
+      const pl = items(j, "playlists").find(x => !myPlaylists.has(x.id) && !out.playlists.some(p => p.id === x.id));
+      if (pl) out.playlists.push({ id: pl.id, name: pl.name || "", owner: (pl.owner && pl.owner.display_name) || "", total: (pl.items || pl.tracks || {}).total || 0, art: art(pl.images) });
+    }
+    return out;
+  }
+  let suggesting = null;
+  async function suggestions() {
+    let kept = null; try { kept = JSON.parse(fs.readFileSync(suggestFile, "utf8")); } catch {}
+    // A day for a good list; an hour when it had to fall back or came up empty.
+    if (!kept || Date.now() - kept.at > (kept.source === "listenbrainz" && kept.artists.length ? 24 : 1) * 3600000) {
+      if (!suggesting) suggesting = makeSuggestions().then(v => { fs.writeFileSync(suggestFile, JSON.stringify(v)); return v; }).finally(() => { suggesting = null; });
+      kept = await suggesting;
+    }
+    return { ...kept, artists: kept.artists.map(a => ({ ...a, followed: isFollowed(a.id) ? 1 : 0 })), songs: kept.songs.map(t => ({ ...t, liked: isLiked(t.id) ? 1 : 0 })) };
+  }
+
   const count = t => db.prepare("SELECT COUNT(*) n FROM " + t).get().n;
   const have = (link, col) => `(SELECT COUNT(DISTINCT l.track_id) FROM ${link} l WHERE l.${col}=x.id AND l.track_id IN (SELECT track_id FROM saved)) n_saved, (SELECT COUNT(DISTINCT l.track_id) FROM ${link} l WHERE l.${col}=x.id) n_songs`;
   const state = () => (ensureScan(), {
@@ -593,5 +668,5 @@ module.exports = function makeLibrary({ dataDir, libraryDir, musicDir, fetchImpl
     albums: db.prepare(`SELECT x.*, ${have("album_tracks", "album_id")} FROM albums x ORDER BY x.pos`).all(),
   });
   return {
-    defaultSaveAudio, albumPage, artistPage, home, followedArtists, findArtists, setLiked, createPlaylist, manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
+    suggestions, isLiked, defaultSaveAudio, albumPage, artistPage, home, followedArtists, findArtists, setLiked, createPlaylist, manage, albumTracks, songs, song, coverFile, search, saveSong, startSave, cancelSave, savedZip, scanSaved, savedList, deleteSaved, setSaveRoot, fetchLyrics, addToPlaylist, removeFromPlaylist, deletePlaylist, editPlaylist, freshToken, play, setClientId, authUrl, finishAuth, disconnect, start, state, tracksOf, validId, libraryArtists, libraryAlbums, librarySongs, isSaved, savedInPlaylists };
 };

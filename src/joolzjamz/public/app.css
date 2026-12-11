@@ -129,3 +129,23 @@ body.playing .wrap#main{padding-bottom:190px}
 }
 .ss-open{cursor:pointer;min-width:0}.ss-artist .ss-open strong{display:block;margin-top:6px}
 .wrap>.card.ss-who{display:flex;align-items:center;gap:14px}.ss-who .ss-pic{width:84px;flex:none}.ss-who .ss-art{border-radius:50%}.ss-who h2{flex:1;margin:0;min-width:0}
+
+/* hearts on covers, and the "Suggested" mark */
+.ss-cw{position:relative}
+.ss-cw>.ss-heart.btn{position:absolute;top:6px;right:6px;margin:0;width:38px;height:38px;min-width:38px;padding:0;display:grid;place-items:center;border-radius:99px;background:var(--solid);box-shadow:var(--shadow)}
+.ss-tag{align-self:flex-start;flex:none;padding:2px 9px;border-radius:99px;background:var(--accent);color:var(--accent-t);font-size:.68rem;font-weight:700;line-height:1.5}
+.ss-cw>.ss-tag{position:absolute;top:6px;left:6px;box-shadow:var(--shadow);pointer-events:none}
+.ss-artist .ss-tag{align-self:center}
+.ss-track>.ss-tag{align-self:center}
+.ss-player #pLike svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.ss-player #pLike[aria-pressed=true] svg{fill:currentColor}
+/* the song window's extras: one centred column, the list and its + the same height */
+.ss-add{max-width:360px;margin:12px auto 0}
+.ss-add label{display:block;color:var(--muted);margin-bottom:6px}
+.ss-add>div{display:flex;gap:8px;align-items:stretch}
+.ss-add select.f{flex:1;min-width:0;width:auto;height:48px;margin:0}
+.ss-add>div .btn{flex:none;width:52px;height:48px;margin:0;padding:0;display:grid;place-items:center}
+.ss-add>.btn{width:100%;height:48px;margin:0}
+/* the player is two rows tall on a phone: the song and list windows stop above it and scroll */
+body.playing dialog#dlg[open]{max-height:calc(100dvh - var(--dock-h,100px) - 164px - var(--safe-b))}
+@media (min-width:760px){body.playing dialog#dlg[open]{max-height:calc(100dvh - var(--dock-h,100px) - 116px - var(--safe-b))}}

@@ -63,3 +63,5 @@ In the app's data folder (`/data` in the container): `joolzjamz.db` (SQLite) and
 Sign in with your JoolzApp account (admin only). Updates come through the JoolzApp store and App Updater.
 
 The heart likes a song, saves an album or follows an artist. Home shows recently played and top songs and artists, read live; Artists lists who you follow and finds more. New playlist makes a private playlist on Spotify. These need the library, follow, top and recently-played permissions, so a connection made before 1.0.2 is asked to connect again.
+
+Home shows suggested artists, albums, playlists and songs (similar artists from ListenBrainz; only artist names are sent). The player, albums and playlists that are not yours have a heart.
