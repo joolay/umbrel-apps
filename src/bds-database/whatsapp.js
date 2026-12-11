@@ -36,7 +36,7 @@ module.exports = function whatsapp(opts) {
 
   /* ---------- messages ---------- */
   let db = null, saveT = null;
-  const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {}, pats: j.pats && typeof j.pats === "object" ? j.pats : {}, pnames: j.pnames && typeof j.pnames === "object" ? j.pnames : {}, auto: j.auto && typeof j.auto === "object" ? j.auto : {} }; })());
+  const data = () => db || (db = (() => { const j = readJson(CHATS, {}); return { chats: j.chats && typeof j.chats === "object" ? j.chats : {}, links: j.links && typeof j.links === "object" ? j.links : {}, pats: j.pats && typeof j.pats === "object" ? j.pats : {}, pnames: j.pnames && typeof j.pnames === "object" ? j.pnames : {}, auto: j.auto && typeof j.auto === "object" ? j.auto : {}, cands: j.cands && typeof j.cands === "object" ? j.cands : {} }; })());
   /* live updates (owner, 07/12/2026: chats were only refreshed every 6 to 30 s): every change to the chats, and every change of the link's state, tells the open
      BDS screens straight away through /api/whatsapp/events; they then fetch what they show as before. Only a counter is sent, never message content. */
   const listeners = new Set(); let rev = 0, notT = null, lastSig = "";
@@ -229,10 +229,36 @@ module.exports = function whatsapp(opts) {
   /* chats matched to patients from eMD (owner, 08/12/2026): only patients whose own record carries this number count, so a main member with a different number
      never shows; of those the adult is preferred (a parent sharing a number with a child), then the latest visit. If only children have the number, the chat
      reads "Parent of <child>". A tie made by staff (patient screen, sending, alternative number) is never replaced; one made here follows newer information. */
-  function matchPatients(list) {      // list: [{ num, unid, name, adult: true|false|null, last: "YYYY-MM-DD..." }]
+  /* everyone found for a number (owner, 11/12/2026): people whose own record has the number (own) and the rest of their medical-aid family (own: false),
+     so staff can pick the right person from a list when the automatic choice is wrong (a parent and child on one number, a main member with no appointments) */
+  function addCands(num, list) {
+    const d = data(), a = d.cands[num] = Array.isArray(d.cands[num]) ? d.cands[num] : []; let ch = false;
+    for (const x of list || []) {
+      if (!x || !/^[0-9A-F]{32}$/.test(String(x.unid || ""))) continue;
+      const k = a.find(y => y.unid === x.unid), v = { unid: x.unid, name: String(x.name || "").slice(0, 120), adult: x.adult === true ? true : x.adult === false ? false : null, main: !!x.main, own: x.own !== false, last: String(x.last || "").slice(0, 20) };
+      if (!k) { a.push(v); ch = true; continue; }
+      if (v.name && k.name !== v.name) { k.name = v.name; ch = true; } if (v.adult !== null && k.adult !== v.adult) { k.adult = v.adult; ch = true; }
+      if (v.main && !k.main) { k.main = true; ch = true; } if (v.own && !k.own) { k.own = true; ch = true; } if (v.last > (k.last || "")) { k.last = v.last; ch = true; }
+    }
+    if (a.length > 12) a.splice(0, a.length - 12);
+    for (const x of a) if (x.name && d.pnames[x.unid] !== x.name) { d.pnames[x.unid] = x.name; ch = true; }
+    /* an automatic choice follows what is now known (a main member with this number beats a dependant); a staff choice is never touched */
+    if (d.pats[num] && d.auto[num]) { const r = x => (x.adult === false ? 0 : x.main ? 3 : x.adult === true ? 2 : 1), own = a.filter(x => x.own);
+      const b = own.reduce((p, x) => (!p || r(x) > r(p) || (r(x) === r(p) && String(x.last || "") > String(p.last || "")) ? x : p), null);
+      if (b && b.unid !== d.pats[num]) { const cur = own.find(x => x.unid === d.pats[num]); if (!cur || r(b) > r(cur)) { d.pats[num] = b.unid; d.auto[num] = b.adult === false ? "minor" : 1; ch = true; } } }
+    if (ch) save(); return ch;
+  }
+  const candidates = num => { const a = data().cands[normalise(num)] || []; return a.slice().sort((x, y) => (y.own - x.own) || (y.main - x.main) || ((y.adult === true) - (x.adult === true)) || String(x.name).localeCompare(String(y.name))); };
+  function choose(phone, unid) {      // staff pick from the list: kept like any staff tie, never replaced by the automatic match
+    const num = normalise(phone); if (!(data().cands[num] || []).some(x => x.unid === unid)) throw fail(400, "That person is not linked to this number.");
+    data().pats[num] = unid; delete data().auto[num]; save(); return num;
+  }
+  function matchPatients(list) {      // list: [{ num, unid, name, adult: true|false|null, last: "YYYY-MM-DD...", main?: true, own?: false }]
     const d = data(), best = {}; let ch = false;
-    const rank = x => (x.adult === false ? 0 : x.adult === true ? 2 : 1);
-    for (const x of list || []) { if (!x || !/^\d{6,20}$/.test(x.num) || !/^[0-9A-F]{32}$/.test(x.unid)) continue; if (x.name && d.pnames[x.unid] !== x.name) { d.pnames[x.unid] = String(x.name).slice(0, 120); ch = true; }
+    const rank = x => (x.adult === false ? 0 : x.main ? 3 : x.adult === true ? 2 : 1);      // a main member first, then an adult, then unknown, a child last
+    const byNum = {}; for (const x of list || []) if (x && /^\d{6,20}$/.test(x.num)) (byNum[x.num] = byNum[x.num] || []).push(x);
+    for (const [n, xs] of Object.entries(byNum)) if (d.chats[n] && addCands(n, xs)) ch = true;      // kept only for numbers with a chat
+    for (const x of list || []) { if (!x || x.own === false || !/^\d{6,20}$/.test(x.num) || !/^[0-9A-F]{32}$/.test(x.unid)) continue; if (x.name && d.pnames[x.unid] !== x.name) { d.pnames[x.unid] = String(x.name).slice(0, 120); ch = true; }
       const b = best[x.num]; if (!b || rank(x) > rank(b) || (rank(x) === rank(b) && String(x.last || "") > String(b.last || ""))) best[x.num] = x; }
     for (const [num, x] of Object.entries(best)) {
       if (d.pats[num] && !d.auto[num]) continue; const mode = x.adult === false ? "minor" : 1;
@@ -249,7 +275,8 @@ module.exports = function whatsapp(opts) {
     if (c && reader && typeof reader === "object") markRead(num, reader); else if (c && reader && c.unread) { c.unread = 0; save(); }
     if (c) fetchProfile(num).catch(() => {});
     const u = patientOf(num), fn = (u && nameOf && nameOf(u)) || "", file = fn && minorChat(num) ? "Parent of " + fn : fn;
-    return { phone: num, name: file || (c ? c.name : ""), waName: c ? c.name : "", unid: u, pp: !!profile(num), messages: c ? c.msgs.slice(-200) : [] };
+    const cands = candidates(num).map(x => ({ unid: x.unid, name: (nameOf && nameOf(x.unid)) || x.name || pname(x.unid), main: x.main, own: x.own, adult: x.adult }));
+    return { phone: num, name: file || (c ? c.name : ""), waName: c ? c.name : "", unid: u, pp: !!profile(num), picked: !!u && !data().auto[num], cands: cands.length > 1 || (cands.length === 1 && cands[0].unid !== u) ? cands : [], messages: c ? c.msgs.slice(-200) : [] };
   }
   function linkPatient(unid, phone) { if (!phone) { delete data().links[unid]; save(); return null; } const n = normalise(phone); data().links[unid] = n; data().pats[n] = unid; save(); return n; }
   const phoneOf = unid => data().links[unid] || "";
@@ -259,5 +286,5 @@ module.exports = function whatsapp(opts) {
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); if (config().enabled && linkedBefore()) start().catch(() => {}); };
-  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
+  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
 };
