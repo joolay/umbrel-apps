@@ -82,6 +82,15 @@ module.exports = function whatsapp(opts) {
     for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id && x.f); if (m) { const f = path.join(MEDIA, id); return fs.existsSync(f) ? { path: f, mime: m.f.mime, name: m.f.name, kind: m.f.k } : null; } }
     return null;
   }
+  function mergeChat(from, to, lidJid) {
+    const all = data().chats, a = all[from]; if (!a || !/@lid$/.test(String(a.jid || ""))) return false;      // only chats that really are under a hidden id
+    const b = chat(to, to + "@s.whatsapp.net"); const ids = new Set(b.msgs.map(x => x.id));
+    for (const m of a.msgs) if (!m.id || !ids.has(m.id)) b.msgs.push(m);
+    b.msgs.sort((x, y) => x.at - y.at); b.unread = (b.unread || 0) + (a.unread || 0); b.last = Math.max(b.last || 0, a.last || 0); if (!b.name && a.name) b.name = a.name;
+    b.jids = Array.from(new Set([...(b.jids || []), ...(a.jids || []), lidJid].filter(Boolean))).slice(-4);
+    delete all[from]; const d = data(); for (const k of ["pats", "auto"]) if (d[k] && d[k][from] && !d[k][to]) { d[k][to] = d[k][from]; delete d[k][from]; }
+    save(); return true;
+  }
   function chat(num, jid) { const c = data().chats; return c[num] || (c[num] = { jid: jid || num + "@s.whatsapp.net", name: "", unread: 0, last: 0, msgs: [] }); }
   function addMsg(num, m, jid) {
     const c = chat(num, jid); if (jid) { c.jid = jid; c.jids = Array.isArray(c.jids) ? c.jids : []; if (c.jids.indexOf(jid) < 0) { c.jids.push(jid); if (c.jids.length > 4) c.jids.shift(); } }      // a chat can be named by phone number or by WhatsApp's hidden id (@lid)
@@ -143,7 +152,11 @@ module.exports = function whatsapp(opts) {
       const { state, saveCreds } = await B.useMultiFileAuthState(AUTH);
       let version; try { if (B.fetchLatestWaWebVersion) version = (await B.fetchLatestWaWebVersion()).version; } catch {}
       let logger = opts.logger; if (!logger) { try { logger = (await import("pino")).default({ level: "silent" }); } catch {} }
-      const s = make({ auth: state, version, logger, browser: ["BDS Database", "Chrome", "1.0"], syncFullHistory: false, markOnlineOnConnect: false, generateHighQualityLinkPreview: false });
+      /* Baileys 7.2 (11/12/2026): keys through its cache (fewer disk reads, fewer "waiting for this message" failures) and getMessage, which WhatsApp needs
+         when a phone asks for a message to be sent again; without it such messages never arrive */
+      const keys = B.makeCacheableSignalKeyStore ? B.makeCacheableSignalKeyStore(state.keys, logger) : state.keys;
+      const getMessage = async key => { const id = key && key.id; if (!id) return undefined; for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id && x.d === "out"); if (m && m.t && !m.f) return { conversation: m.t }; } return undefined; };
+      const s = make({ auth: { creds: state.creds, keys }, version, logger, getMessage, browser: ["BDS Database", "Chrome", "1.0"], syncFullHistory: false, markOnlineOnConnect: false, generateHighQualityLinkPreview: false });
       sock = s;
       s.ev.on("creds.update", saveCreds);
       s.ev.on("connection.update", async u => {
@@ -161,16 +174,26 @@ module.exports = function whatsapp(opts) {
       s.ev.on("messages.upsert", ev => {
         if (s !== sock) return;
         for (const m of ev.messages || []) {
+          const k0 = m.key || {}, j0 = String(k0.remoteJid || "");
+          /* WhatsApp's hidden id (@lid) with no phone number attached: ask Baileys' own LID -> number store, so the chat lands under the patient's number (11/12/2026) */
+          if (/@lid$/.test(j0) && !k0.remoteJidAlt && !k0.senderPn && s.signalRepository && s.signalRepository.lidMapping && s.signalRepository.lidMapping.getPNForLID) {
+            s.signalRepository.lidMapping.getPNForLID(j0).then(pn => one(m, pn || ""), () => one(m, "")); continue;
+          }
+          one(m);
+        }
+        function one(m, lidPn) {
           try {
-            const k = m.key || {}, jid = String(k.remoteJid || ""); if (!jid || /@g\.us$|@broadcast$|@newsletter$/.test(jid)) continue;
-            const t = textOf(m); if (t == null) continue;
-            const pn = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || "") : jid, num = numOf(pn || jid); if (!/^\d{6,20}$/.test(num)) continue;
+            const k = m.key || {}, jid = String(k.remoteJid || ""); if (!jid || /@g\.us$|@broadcast$|@newsletter$/.test(jid)) return;
+            const t = textOf(m); if (t == null) return;
+            const pn = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || lidPn || "") : jid, num = numOf(pn || jid); if (!/^\d{6,20}$/.test(num)) return;
             const ts = Number(m.messageTimestamp && m.messageTimestamp.low !== undefined ? m.messageTimestamp.low : m.messageTimestamp), at = ts ? ts * 1000 : Date.now();
             if (k.fromMe) { if (ev.type === "notify" || ev.type === "append") { if (addMsg(num, { id: String(k.id || ""), d: "out", t, at, by: "", st: 2 }, jid)) keepMedia(B, s, m, num, String(k.id || "")); } }      // typed on the phone itself
             else { const fresh = addMsg(num, { id: String(k.id || ""), d: "in", t, at }, jid); if (fresh) keepMedia(B, s, m, num, String(k.id || "")); const c = chat(num, jid); if (m.pushName && !c.name) c.name = String(m.pushName).slice(0, 80); if (opts.onIncoming) opts.onIncoming(num); if (fresh && ev.type === "notify") for (const f of incoming) { try { f(num); } catch {} } fetchProfile(num).catch(() => {}); }
           } catch (e) { console.error("whatsapp message", e.message); }
         }
       });
+      /* a chat saved earlier under the hidden id's digits (before its number was known) is moved to the real number once WhatsApp tells us the pair */
+      s.ev.on("lid-mapping.update", u => { try { const l = numOf(u && u.lid), p = numOf(u && u.pn); if (l && p && l !== p) mergeChat(l, p, String(u.lid)); } catch {} });
       s.ev.on("messages.update", ups => { for (const u of ups || []) { const id = u.key && u.key.id, status = u.update && u.update.status; if (!id || status == null) continue; for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id); if (!m) continue; if (m.d === "out") { outStatus(m, status); if (Number(status) >= 3) { seen.receipts++; seen.receiptAt = Date.now(); } } else if (Number(status) >= 4) { seen.phoneReads++; seen.phoneReadAt = Date.now(); readElsewhere(c, [m]); } } } });
       s.ev.on("chats.update", ups => { for (const u of ups || []) { if (!u || !u.id || u.unreadCount !== 0) continue; seen.chatReads++; seen.chatReadAt = Date.now(); const c = chatByJid(u.id); if (c) readElsewhere(c, c.msgs.filter(m => m.d === "in")); } });      // the chat was opened on the phone or WhatsApp Web
       s.ev.on("message-receipt.update", ups => { for (const u of ups || []) { const id = u.key && u.key.id, r = u.receipt || {}; if (!id) continue; for (const c of Object.values(data().chats)) { const m = c.msgs.find(x => x.id === id && x.d === "out"); if (m) { if (r.readTimestamp) outStatus(m, 4, tsMs(r.readTimestamp)); else if (r.receiptTimestamp) outStatus(m, 3, tsMs(r.receiptTimestamp)); } } } });
@@ -236,5 +259,5 @@ module.exports = function whatsapp(opts) {
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); if (config().enabled && linkedBefore()) start().catch(() => {}); };
-  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st };
+  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
 };
