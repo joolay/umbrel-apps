@@ -26,7 +26,7 @@
     qa("#tabs .mb-btn").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-v") === v)); });
     var g = document.querySelector("[data-settings]"); if (g) g.setAttribute("aria-pressed", String(v === "settings"));
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
-    ({ dash: loadDash, studies: function () { if (!studiesLoaded) loadStudies(true); }, import: loadImport, export: loadExport, devices: loadDevices, settings: loadSettings })[v]();
+    ({ dash: loadDash, studies: function () { if (!studiesLoaded) loadStudies(true); }, import: loadImport, export: loadExport, devices: loadDevices, sync: loadSync, settings: loadSettings })[v]();
     window.scrollTo(0, 0);
   }
   qa("#tabs .mb-btn").forEach(function (b) { b.onclick = function () { show(b.getAttribute("data-v")); }; });
@@ -199,6 +199,86 @@
   $("devAdd").onclick = function () { devDialog(); };
   $("qGo").onclick = function () { var n = $("qDev").value; if (!n) return toast("Add a device first", true); $("qRes").textContent = "Searching…"; api("POST", "/api/modalities/" + encodeURIComponent(n) + "/query", { patientName: $("qName").value, patientId: $("qId").value }).then(function (r) { $("qRes").innerHTML = r.answers.length ? r.answers.map(function (a) { return '<div class="item"><span class="grow"><b>' + esc(a.patientName) + "</b> " + esc(a.patientId) + " · " + date(a.date) + " " + esc(a.description) + '</span><button class="btn small" data-fetch="' + r.query + "/" + a.index + '">Fetch</button></div>'; }).join("") : "Nothing found."; qa("[data-fetch]", $("qRes")).forEach(function (b) { b.onclick = function () { var p = b.getAttribute("data-fetch").split("/"); api("POST", "/api/queries/" + p[0] + "/answers/" + p[1] + "/retrieve").then(function () { toast("Fetching… it will appear in Studies"); }).catch(function (e) { toast(e.message, true); }); }; }); }).catch(function (e) { $("qRes").textContent = e.message; }); };
 
+  // ---------- PC sync ----------
+  var FIELD = { PatientNo: "Patient number", FirstName: "First name", LastName: "Last name", PComments: "Patient comment", StudyDate: "Study date", SComments: "Study comment", SDescription: "Study description", IComments: "Image comment", TLocation: "Marked teeth", IArrayPos: "Frame", StudyUid: "Study", PatientUid: "Patient" };
+  function shown(c, v) { if (v == null || v === "") return "(empty)"; if (c.field === "TLocation") { var t = []; String(v).split("").forEach(function (x, i) { if (i && x === "1") t.push(i); }); return t.length ? "teeth " + t.join(", ") : "(none)"; } return /Uid$/.test(c.field) ? "another record" : c.field === "IArrayPos" ? "frame " + (+v + 1) : v; }
+  function confText(c) {
+    if (c.type === "delete") return "<b>" + esc(c.label) + "</b><div>" + esc(c.device) + " deleted this, but it had been changed on another PC. It was <b>kept</b>.</div>";
+    if (c.type === "restored") return "<b>" + esc(c.label) + "</b><div>" + esc(c.otherDevice) + " deleted this, then new work arrived from " + esc(c.device) + ". It was <b>brought back</b>.</div>";
+    return "<b>" + esc(c.label) + "</b><div>" + esc(FIELD[c.field] || c.field) + ' was changed on two PCs. In use: <b>' + esc(shown(c, c.kept)) + "</b> (" + esc(c.device) + "). Other: <b>" + esc(shown(c, c.other)) + "</b> (" + esc(c.otherDevice) + ").</div>";
+  }
+  var syKey = "";
+  function act(method, path, body, done) { api(method, path, body).then(function () { toast(done); loadSync(); }, function (e) { toast(e.message, true); }); }
+  function loadSync() {
+    return api("GET", "/api/sync").then(function (s) {
+      $("arCall").innerHTML = (s.recall || []).map(function (x) { return '<p class="small"><b>' + esc(x.label) + "</b> has new work, but the older images are in " + esc(x.file) + ". Open that file in DS Viewer Sync on a PC.</p>"; }).join("");
+      $("syStats").innerHTML = [["Patients", s.patients], ["Archived", s.archived], ["Studies", s.studies], ["Images", s.images], ["On their way", s.missing + s.waiting]].map(function (x) { return '<div class="stat"><b>' + esc(x[1]) + "</b><span>" + x[0] + "</span></div>"; }).join("");
+      $("syErr").hidden = !s.error; $("syErr").textContent = s.error ? "The DICOM engine is not answering, so new images are kept beside it for now. Nothing is lost." : "";
+      $("syDevs").innerHTML = s.devices.length ? s.devices.map(function (d) { var on = d.lastSeen && Date.now() - d.lastSeen < 90000; return '<div class="item"><div class="grow"><b>' + esc(d.name) + '</b><div class="muted small">' + (d.lastSeen ? "last seen " + ago(d.lastSeen) : "not linked yet") + '</div>' + pcHealth(d) + '</div><span class="chip ' + (on ? "ok" : d.lastSeen ? "warn" : "") + '">' + (on ? "connected" : d.lastSeen ? "offline" : "waiting") + '</span><button class="btn small danger" data-syrm="' + d.id + '" data-name="' + esc(d.name) + '">Remove</button></div>'; }).join("") : '<p class="muted small">No PCs yet.</p>';
+      qa("[data-syrm]").forEach(function (b) { b.onclick = function () { ask("<h2>Remove " + esc(b.getAttribute("data-name")) + '?</h2><p class="small">The PC stops syncing. The copy it already has stays on that PC.</p>', [{ label: "Remove", cls: "danger", run: function () { act("DELETE", "/api/sync/devices/" + b.getAttribute("data-syrm"), undefined, "Removed"); } }, { label: "Cancel" }]); }; });
+      showHealth(s);
+      var key = JSON.stringify([s.conflicts, s.duplicates, s.merges]); if (key === syKey) return; syKey = key;   // a button must not vanish under the pointer
+      $("syConf").innerHTML = s.conflicts.length ? s.conflicts.map(function (c) { return '<div class="item"><div class="grow">' + confText(c) + '</div><button class="btn small" data-keep="' + c.n + '">Keep as is</button><button class="btn small" data-other="' + c.n + '">' + (c.type === "edit" ? "Use the other" : "Delete it") + "</button></div>"; }).join("") : '<span class="muted">Nothing to decide.</span>';
+      qa("[data-keep]").forEach(function (b) { b.onclick = function () { act("POST", "/api/sync/conflicts/" + b.getAttribute("data-keep"), { action: "keep" }, "Kept"); }; });
+      qa("[data-other]").forEach(function (b) { b.onclick = function () { act("POST", "/api/sync/conflicts/" + b.getAttribute("data-other"), { action: "other" }, "Changed"); }; });
+      $("syDup").innerHTML = s.duplicates.length ? s.duplicates.map(function (d, i) { return '<div class="item"><div class="grow"><span class="chip">' + esc(d.reason) + "</span>" + d.patients.map(function (p) { return "<div><b>" + esc(p.label) + '</b> ' + (p.archived ? '<span class="chip">archived</span> ' : "") + '<span class="muted">' + p.studies + (p.studies === 1 ? " study" : " studies") + ", added " + date(String(p.created).slice(0, 10).replace(/-/g, "")) + "</span></div>"; }).join("") + '</div><button class="btn small" data-notdup="' + d.key + '">Different people</button><button class="btn small" data-merge="' + i + '">Compare…</button></div>'; }).join("") : '<span class="muted">None found.</span>';
+      $("syMerged").innerHTML = s.merges.length ? "<h3>Merged</h3>" + s.merges.map(function (m) { return '<div class="item"><div class="grow"><b>' + esc(m.from) + "</b> was merged into <b>" + esc(m.to) + '</b><div class="muted">' + ago(m.at) + '</div></div><button class="btn small" data-unmerge="' + m.n + '">Undo merge</button></div>'; }).join("") : "";
+      qa("[data-unmerge]").forEach(function (b) { b.onclick = function () { ask('<h2>Undo this merge?</h2><p class="small">Both records come back, each with its own studies. Studies added after the merge stay with the record that was kept.</p>', [{ label: "Undo merge", cls: "primary", run: function () { act("DELETE", "/api/sync/merge/" + b.getAttribute("data-unmerge"), undefined, "Merge undone"); } }, { label: "Cancel" }]); }; });
+      qa("[data-notdup]").forEach(function (b) { b.onclick = function () { act("POST", "/api/sync/notduplicate", { key: b.getAttribute("data-notdup") }, "Noted"); }; });
+      qa("[data-merge]").forEach(function (b) { b.onclick = function () { mergeDialog(s.duplicates[+b.getAttribute("data-merge")]); }; });
+    }).catch(function (e) { $("syDevs").textContent = e.message; });
+  }
+  function bytes(n) { return n > 0 && n < 1048576 ? "under 1 MB" : n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.round(n / 1048576) + " MB"; }
+  var LOW = 10737418240;
+  // ---- archive
+  $("arGo").onclick = function () {
+    var y = +$("arY").value; if (!Number.isInteger(y) || y < 10 || y > 100) return toast("Choose 10 years or more", true); $("arRes").textContent = "Looking…";
+    api("GET", "/api/sync/quiet?years=" + y).then(function (r) {
+      if (!r.total) { $("arRes").innerHTML = '<p class="muted">Nobody: every patient has activity in the last ' + y + " years, or a date that cannot be read.</p>"; return; }
+      var shown = r.items.slice(0, 500);
+      $("arRes").innerHTML = "<p><b>" + r.total + (r.total === 1 ? " patient" : " patients") + "</b>, " + r.images + " images, " + bytes(r.size) + (r.total > shown.length ? ". The 500 longest inactive are shown; archive them first, then look again." : ".") + '</p><label class="chk"><input type="checkbox" id="arAll" checked> All of them</label><div style="max-height:340px;overflow:auto">' + shown.map(function (x) { return '<label class="chk"><input type="checkbox" data-ar="' + x.uid + '" checked><span class="grow">' + esc(x.label) + ' <span class="muted">last activity ' + esc(day(x.last)) + ", " + x.images + (x.images === 1 ? " image" : " images") + "</span></span></label>"; }).join("") + '</div><label class="chk"><input type="checkbox" id="arFree"> Also free the space on the PCs (then only this server keeps these images)</label><div class="acts"><button class="btn primary" id="arDo">Archive the ticked patients</button></div>';
+      $("arAll").onchange = function () { var on = this.checked; qa("[data-ar]").forEach(function (c) { c.checked = on; }); };
+      $("arDo").onclick = function () {
+        var u = qa("[data-ar]").filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute("data-ar"); }), free = $("arFree").checked; if (!u.length) return toast("Nobody is ticked", true);
+        ask("<h2>Archive " + u.length + (u.length === 1 ? " patient" : " patients") + '?</h2><p class="small">They disappear from DS Viewer on every PC. They stay on this server and can be brought back. DS Viewer stores no birth dates: untick patients who were children, because their records usually have to be kept at hand longer.</p>' + (free ? '<p class="small"><b>The images leave the PCs</b> once this server has checked its own copy. Make sure Umbrel backups are running.</p>' : ""), [{ label: "Archive", cls: "primary", run: function () { api("POST", "/api/sync/archive", { years: y, uids: u, free: free }).then(function (r) { toast(r.archived + " archived"); $("arRes").innerHTML = ""; loadSync(); }, function (e) { toast(e.message, true); }); } }, { label: "Cancel" }]);
+      };
+    }).catch(function (e) { $("arRes").textContent = e.message; });
+  };
+  $("arList").onclick = function () { $("arRes").innerHTML = '<label>Search the archive<input id="arQ" placeholder="name or number" autocomplete="off"></label><div id="arIn"></div>'; var t; $("arQ").oninput = function () { clearTimeout(t); t = setTimeout(look, 250); }; look();
+    function look() { api("GET", "/api/sync/archived?q=" + encodeURIComponent($("arQ").value)).then(function (r) { $("arIn").innerHTML = (r.items.map(function (x) { return '<div class="item"><div class="grow"><b>' + esc(x.label) + "</b>" + (x.file ? ' <span class="muted">' + (x.until > Date.now() ? "in " + esc(x.file) + "; also on this server until " + esc(new Date(x.until).toLocaleDateString()) : "images in " + esc(x.file)) + "</span>" : x.freed ? ' <span class="muted">images on this server only</span>' : "") + '</div><button class="btn small" data-un="' + x.uid + '">Bring back</button></div>'; }).join("") || '<p class="muted">Nobody found.</p>') + (r.total > r.items.length ? '<p class="muted">' + r.total + " in all. Search to see others.</p>" : ""); qa("[data-un]").forEach(function (b) { b.onclick = function () { api("POST", "/api/sync/unarchive", { uid: b.getAttribute("data-un") }).then(function () { toast("Back in DS Viewer"); loadSync(); look(); }, function (e) { toast(e.message, true); }); }; }); }, function (e) { toast(e.message, true); }); }
+  };
+  function day(s) { s = String(s || "").slice(0, 10); return /^\d{4}-\d\d-\d\d$/.test(s) ? date(s.replace(/-/g, "")) : s; }
+  function pcHealth(d) { var s = d.status; if (!s || !s.total) return ""; return '<div class="muted small">' + esc("Uses " + bytes(s.used) + ", " + bytes(s.free) + " free" + (s.backup ? ", database backup " + day(s.backup) : "")) + "</div>" + (s.free < LOW ? '<span class="chip bad">low space</span> ' : "") + (s.damaged ? '<span class="chip bad">' + s.damaged + " damaged file" + (s.damaged === 1 ? "" : "s") + "</span>" : ""); }
+  function showHealth(s) {
+    var h = s.health, k = s.disk, rows = [["Images in this app", bytes(h.size)], ["Free on the Umbrel", k ? bytes(k.free) + " of " + bytes(k.total) : "–"], ["Files checked in the last month", h.checked + " of " + h.files], ["Damaged files repaired", h.repaired], ["Last database backup", h.backup ? date(h.backup) : "not yet"]];
+    $("syHealth").innerHTML = rows.map(function (r) { return '<div class="item"><span class="grow">' + r[0] + "</span><b>" + esc(r[1]) + "</b></div>"; }).join("") + (k && k.free < LOW ? '<p><span class="chip bad">low space</span> New images may soon not fit on the Umbrel.</p>' : "") + (h.waiting ? '<p><span class="chip bad">' + h.waiting + " file" + (h.waiting === 1 ? "" : "s") + "</span> missing or damaged, waiting for a good copy from a PC. Switch on all PCs.</p>" : "") + (h.backupError ? '<p><span class="chip bad">backup failed</span> ' + esc(h.backupError) + "</p>" : "");
+  }
+  $("syCheck").onclick = function () { var b = this; b.disabled = true; b.textContent = "Checking…"; api("POST", "/api/sync/check", {}).then(function (r) { toast(r.damaged ? r.damaged + " damaged or missing. Asking the PCs for good copies." : "All " + r.files + " files are good"); }, function (e) { toast(e.message, true); }).then(function () { b.disabled = false; b.textContent = "Check all files now"; loadSync(); }); };
+  // both records next to each other, with their X-rays, before anything is merged
+  function mergeDialog(d) {
+    Promise.all(d.patients.map(function (p) { return api("GET", "/api/sync/patient/" + p.uid); })).then(function (list) {
+      var differs = function (k) { return list.some(function (p) { return String(p[k]).trim().toLowerCase() !== String(list[0][k]).trim().toLowerCase(); }); };
+      var line = function (p, name, k, v) { return "<div>" + name + ": <span" + (differs(k) ? ' class="diff"' : "") + ">" + esc(v || "(empty)") + "</span></div>"; };
+      var col = function (p, i) {
+        var pics = 0;
+        return '<label><input type="radio" name="mk" value="' + p.uid + '"' + (i ? "" : " checked") + "> <b>Keep this record</b>" + line(p, "First name", "first", p.first) + line(p, "Last name", "last", p.last) + line(p, "Number", "number", p.number) + line(p, "Comment", "comment", p.comment) + '<div class="muted">Added ' + esc(day(p.created)) + "</div>" +
+          (p.studies.map(function (s) { return '<div class="st"><b>' + esc(day(s.date)) + "</b> " + esc(s.description) + (s.comment ? "<div>" + esc(s.comment) + "</div>" : "") + '<div class="pics">' + s.images.filter(function (x) { return x.picture && pics++ < 12; }).map(function (x) { return '<div><img loading="lazy" alt="X-ray" src="/api/sync/image/' + x.uid + '"><span class="muted small">' + esc([x.teeth.length ? "teeth " + x.teeth.join(", ") : "", x.comment].filter(Boolean).join(" · ")) + "</span></div>"; }).join("") + '</div><div class="muted small">' + s.images.length + (s.images.length === 1 ? " image" : " images") + "</div></div>"; }).join("") || '<div class="st muted">No studies</div>') + "</label>";
+      };
+      $("dlg").classList.add("wide"); $("dlg").addEventListener("close", function () { this.classList.remove("wide"); }, { once: true });
+      ask('<h2>Same person?</h2><p class="small">Compare the X-rays and details. Differences are marked. All studies move to the record you keep; you can undo this later.</p><div class="cmp small">' + list.map(col).join("") + "</div>", [{ label: "Merge", cls: "primary", run: function (dlg) {
+        var to = dlg.querySelector("[name=mk]:checked").value, from = d.patients.filter(function (p) { return p.uid !== to; });
+        from.reduce(function (q, p) { return q.then(function () { return api("POST", "/api/sync/merge", { from: p.uid, to: to }); }); }, Promise.resolve()).then(function () { toast("Merged"); loadSync(); }, function (e) { toast(e.message, true); loadSync(); });
+      } }, { label: "Cancel" }]);
+      qa(".cmp img", $("dlg")).forEach(function (i) { i.onerror = function () { i.replaceWith(Object.assign(document.createElement("span"), { className: "muted", textContent: "no preview" })); }; });
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  $("syAdd").onclick = function () { ask('<h2>Add a PC</h2><label>Name<input id="syN" placeholder="Surgery 1" maxlength="60" autocomplete="off"></label>', [{ label: "Make code", cls: "primary", run: function () {
+    api("POST", "/api/sync/devices", { name: $("syN").value }).then(function (r) { var a = location.hostname; loadSync();
+      ask("<h2>Link " + esc(r.name) + '</h2><p class="small">On that PC, open <b>DS Viewer Sync</b> and fill these in. The code is shown only once and works for one PC. Treat it like a password.</p><div class="kv2"><span class="k">Address</span><span class="v">' + esc(a) + '</span><button class="btn small" data-c="' + esc(a) + '">Copy</button><span class="k">Code</span><span class="v" style="overflow-wrap:anywhere">' + esc(r.code) + '</span><button class="btn small" data-c="' + esc(r.code) + '">Copy</button></div>', [{ label: "Done" }]);
+      qa("[data-c]", $("dlg")).forEach(function (b) { b.onclick = function () { copy(b.getAttribute("data-c")); }; }); }, function (e) { toast(e.message, true); });
+  } }, { label: "Cancel" }]); };
+  $("syBinGo").onclick = function loadBin() { api("GET", "/api/sync/bin").then(function (r) { $("syBin").innerHTML = r.items.length ? r.items.map(function (x) { return '<div class="item"><span class="chip">' + esc(x.kind) + '</span><div class="grow"><b>' + esc(x.label) + '</b><div class="muted small">' + esc(x.device) + (x.at ? ", " + ago(x.at) : "") + '</div></div><button class="btn small" data-back="' + x.uid + '">Put back</button></div>'; }).join("") : '<span class="muted">Nothing has been deleted.</span>'; qa("[data-back]").forEach(function (b) { b.onclick = function () { api("POST", "/api/sync/restore", { uid: b.getAttribute("data-back") }).then(function () { toast("Put back"); loadSync(); loadBin(); }, function (e) { toast(e.message, true); }); }; }); }).catch(function (e) { $("syBin").textContent = e.message; }); };
+
   // ---------- settings ----------
   function loadSettings() {
     api("GET", "/api/settings").then(function (s) { $("stWatch").checked = s.watch; $("stPics").checked = s.convertImages; $("stAfter").value = s.afterImport; $("stDays").value = s.keepDays; });
@@ -209,5 +289,5 @@
   ["stWatch", "stPics", "stAfter", "stDays"].forEach(function (id) { $(id).onchange = saveSet; });
 
   var first = location.hash.slice(1); show(first && document.querySelector('[data-view="' + first + '"]') ? first : "dash"); loadRecent(); loadActivity();
-  setInterval(function () { if (!document.hidden && view === "dash") { loadDash(); loadRecent(); loadActivity(); } }, 8000);
+  setInterval(function () { if (!document.hidden && view === "sync" && !$("dlg").open) loadSync(); if (!document.hidden && view === "dash") { loadDash(); loadRecent(); loadActivity(); } }, 8000);
 })();
