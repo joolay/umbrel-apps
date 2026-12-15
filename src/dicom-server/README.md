@@ -9,7 +9,7 @@ Home/DICOM-Import  --watched--> importer --> orthanc            Home/DICOM-Expor
 ```
 
 ## Ports and security
-- Only **4242** (DICOM) is published. The web port is deliberately NOT published (every other JoolzApp does, for LAN routes): a published port skips Umbrel's login and this app holds patient images.
+- Only **4242** (DICOM) and **7785** (PC sync: TLS with its own pinned certificate, one key per PC) are published. The web port is deliberately NOT published (every other JoolzApp does, for LAN routes): a published port skips Umbrel's login and this app holds patient images.
 - Orthanc's web port 8042 is internal. Its HTTP login is `orthanc` / `APP_SEED`, known only to the two containers. The manager proxies Orthanc's own pages (`/ui`, `/stone-webviewer`, `/ohif`, `/volview`, `/dicom-web`) and adds that login, so Umbrel's login is the only door.
 - Anyone on the network may *send* images (`DicomAlwaysAllowStore`, any called AE title, so imaging software never has to be registered). Searching, fetching and moving out of the server only works for devices added under **Devices**.
 - Every state-changing `/api` call needs the `x-requested-with: jz` header (CSRF guard); server folders can only be browsed or imported from Home, `/umbrel/external`, `/umbrel/network`.
@@ -30,7 +30,21 @@ Patient modes: use what is in the files (gaps from the folder name) / folder nam
 ## Handy Dentist
 Handy's own documentation does not describe its DICOM exchange, so everything it might use is covered: send to the server (AE title `UMBRELPACS`, host = the Umbrel, port 4242), pull from it (add the PC under Devices), or drop `.dcm`/zip/pictures in the watched folder. **Not yet confirmed against a real Handy install.**
 
+## PC sync for DS Viewer (`sync.js`, `dicomwrap.js`, `selfcert.js`, port 7785)
+DS Viewer is a rebranded Handy Dentist. On each PC the "DS Viewer Sync" program (Windows, source in the owner's DS Viewer folder) answers DS Viewer's remote-database protocol from a full local copy and syncs it here.
+- **Records** (patients, studies, images) are keyed by a random 32-hex id, never by DS Viewer's numbers, which differ per PC. Every change raises one counter (`seq`); a PC asks for everything after the last number it has. `/sync/wait` stays open and answers at once when something changes.
+- **Conflicts** are judged per field: a change says which `seq` the PC had seen. Changed by another PC after that = conflict: the newest wins, the other value is kept in `history` and listed on the PC Sync page. A deletion never beats work the deleting PC had not seen.
+- **Files** are named by SHA-256. JPEGs are wrapped as DICOM (picture untouched), stored in Orthanc, read back and compared, and only then is the hub's copy removed, so there is one copy. Other types (video, voice notes, unusual JPEGs) stay in `/data/sync/files`. Renaming a patient rebuilds the DICOM files with the same UIDs; deleted images leave Orthanc and wait in the bin.
+- Studies that belong to DS Viewer cannot be deleted or re-assigned on the Studies page. If they are removed in Orthanc itself, the PCs are asked for the files again.
+- If the hub is restored from a backup, a PC that is ahead offers its whole copy again with the real time of every value.
+- **Damage:** every read is checked against the file's name. A damaged file is set aside in `sync/damaged` (or left in Orthanc until replaced) and the PCs are asked for a good one. All files are reread about once a month (`check`), or at once with "Check all files now".
+- **Database:** checked at every start; one verified copy a day in `sync/backups`, seven kept. A damaged database is replaced by the newest good copy, and the PCs send what is newer. Without a good copy the app stops once, sets it aside, and starts empty: link the PCs again.
+- **Merging** shows both records with their X-rays first. A merge can be undone; studies added after it stay with the kept record.
+- `sync/tls.json` is the hub's identity. If it is lost, every PC must be linked again.
+- DS Viewer limits: patient and study numbers above 65 535 open the wrong record, and more pictures than frames in a study crashes it. The PC program guards both.
+
 ## Tests
+`test-sync.js` needs nothing extra and covers the rules above.
 `npm test` (needs `python3 -m pip install pydicom` and `zip` on the machine): `test-importer.js` (good/broken/duplicate/picture/zip/junk/Orthanc-down cases) and `test-server.js` (guard header, settings clamping, folder rules, upload flow, pass-through to Orthanc) against `fake-orthanc.js`, a small stand-in for Orthanc's REST API. They do NOT exercise real Orthanc: first real run is on the Umbrel.
 
 ## Notes
