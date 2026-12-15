@@ -30,6 +30,7 @@
   <button type="button" class="mb-btn" role="tab" data-v="import" aria-selected="false">Import</button>
   <button type="button" class="mb-btn" role="tab" data-v="export" aria-selected="false">Export</button>
   <button type="button" class="mb-btn" role="tab" data-v="devices" aria-selected="false">Devices</button>
+  <button type="button" class="mb-btn" role="tab" data-v="sync" aria-selected="false">PC Sync</button>
 </nav>
 
 <main class="wrap">
@@ -119,6 +120,23 @@
       <p class="muted small">The other device must list this server (AE title <b class="aet"></b>) as a known destination.</p>
     </section>
     <section class="card"><h2>Advanced</h2><p class="small">Orthanc's own pages: <a href="ui/app/" target="_blank" rel="noopener">Orthanc Explorer 2</a> · <a href="dicom-web/studies?limit=1" target="_blank" rel="noopener">DICOMweb</a></p></section>
+  </section>
+
+  <!-- PC Sync -->
+  <section data-view="sync" hidden>
+    <div class="stats" id="syStats"></div>
+    <div id="syErr" class="card warn-card" hidden></div>
+    <section class="card"><h2>Practice PCs</h2>
+      <p class="muted small">Each PC runs DS Viewer with the DS Viewer Sync program and keeps a full copy. PCs keep working when this server is off and catch up afterwards.</p>
+      <div id="syDevs"></div>
+      <div class="acts"><button class="btn primary" id="syAdd">Add a PC</button></div>
+    </section>
+    <section class="card"><h2>Needs your decision</h2><div id="syConf" class="small"></div></section>
+    <section class="card"><h2>Possibly the same patient</h2><div id="syDup" class="small"></div><div id="syMerged" class="small"></div></section>
+    <section class="card"><h2>Archive</h2><p class="muted small">Patients without new X-rays or changes for a long time can be taken out of DS Viewer. Nothing is deleted: they stay on this server and can be brought back at any time. To move them to a file on a USB drive and save the space, use <b>Archive...</b> in DS Viewer Sync on a PC.</p><div id="arCall"></div>
+      <div class="row2"><label>No activity for at least (years)<input type="number" id="arY" min="10" max="100" step="1" value="10"></label></div><div class="acts"><button class="btn small" id="arGo">Show these patients</button><button class="btn small" id="arList">Show the archive</button></div><div id="arRes" class="small"></div></section>
+    <section class="card"><h2>Storage and file checks</h2><div id="syHealth" class="small"></div><div class="acts"><button class="btn small" id="syCheck">Check all files now</button></div></section>
+    <section class="card"><h2>Deleted in DS Viewer</h2><p class="muted small">Nothing is destroyed. The latest 200 deleted items can be put back here.</p><div class="acts"><button class="btn small" id="syBinGo">Show deleted items</button></div><div id="syBin" class="small"></div></section>
   </section>
 
   <!-- Settings -->

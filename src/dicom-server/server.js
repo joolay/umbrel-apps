@@ -2,7 +2,7 @@
 // DICOM Server: the manager around Orthanc (the DICOM engine in the other container). Umbrel's own login (app_proxy) guards every page,
 // so there is no separate sign-in. Orthanc itself is never published: only the DICOM port 4242 is, for the practice's imaging software.
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
-const makeOrthanc = require("./orthanc"), makeImporter = require("./importer"), makeExporter = require("./exporter"), makeSettings = require("./settings"), makeVersion = require("./version");
+const makeOrthanc = require("./orthanc"), makeImporter = require("./importer"), makeExporter = require("./exporter"), makeSettings = require("./settings"), makeVersion = require("./version"), makeSync = require("./sync");
 
 const PORT = +process.env.PORT || 3947, DATA = process.env.DATA_DIR || "/data";
 const ROOT = process.env.UMBREL_HOME || "/umbrel/home";
@@ -23,6 +23,8 @@ const orthanc = makeOrthanc({ url: process.env.ORTHANC_URL || "http://orthanc:80
 const importer = makeImporter({ orthanc, dataDir: DATA, log, getSettings: settings.get });
 const exporter = makeExporter({ orthanc, unzip: importer.unzip, exportDir: EXPORT_DIR, tmpDir: path.join(DATA, "import-tmp"), log, owner });
 const version = makeVersion({ dataDir: DATA, version: VERSION, id: "joolay-dicom-server" });
+const SYNC_PORT = +(process.env.SYNC_PORT || 7785);
+const sync = makeSync({ dataDir: DATA, orthanc, log });   // keeps the practice PCs' DS Viewer databases in step (own encrypted port, one key per PC)
 if (process.env.NO_WATCH !== "1") { importer.watch(IMPORT_DIR); importer.housekeeping(IMPORT_DIR); setInterval(() => importer.housekeeping(IMPORT_DIR), 6 * 3600e3).unref(); }
 
 const send = (res, code, data, type = "application/json") => { const b = type === "application/json" ? JSON.stringify(data) : data; res.writeHead(code, { "content-type": type + (type.startsWith("text/") || type === "application/json" ? "; charset=utf-8" : ""), "cache-control": "no-store" }); res.end(b); };
@@ -100,6 +102,7 @@ const modalityShape = (name, m) => ({ name, aet: m.AET, host: m.Host, port: m.Po
 async function api(req, res, u) {
   const p = u.pathname, m = req.method, q = u.searchParams; let r;
   if (m !== "GET" && m !== "HEAD" && req.headers["x-requested-with"] !== "jz") return send(res, 403, { error: "missing header" });
+  if (p === "/api/sync" || p.startsWith("/api/sync/")) return sync.api(req, res, u, { send, readJson });
   if (p === "/api/version") return send(res, 200, version.info());
   if (p === "/api/app-config") return send(res, 200, { portalUrl: process.env.PORTAL_URL || "" });
   if (p === "/api/status" && m === "GET") return send(res, 200, await status());
@@ -113,6 +116,7 @@ async function api(req, res, u) {
       const st = await orthanc.get("/studies/" + id), series = await orthanc.get("/studies/" + id + "/series?expand");
       return send(res, 200, { study: await enrich(st), series: series.sort((a, b) => (+tag(a.MainDicomTags, "SeriesNumber") || 0) - (+tag(b.MainDicomTags, "SeriesNumber") || 0)).map(s => ({ id: s.ID, number: tag(s.MainDicomTags, "SeriesNumber"), description: tag(s.MainDicomTags, "SeriesDescription"), modality: tag(s.MainDicomTags, "Modality"), bodyPart: tag(s.MainDicomTags, "BodyPartExamined"), instances: s.Instances || [] })) });
     }
+    if ((sub === "" && m === "DELETE") || (sub === "/assign" && m === "POST")) { const st = await orthanc.get("/studies/" + id); if (sync.managesStudy((st.MainDicomTags || {}).StudyInstanceUID)) return send(res, 409, { error: "This study belongs to DS Viewer. Change or delete it in DS Viewer, or merge the patients under PC Sync." }); }
     if (sub === "" && m === "DELETE") { await orthanc.del("/studies/" + id); statCache.clear(); thumbs.delete(id); log("delete", "Study " + id.slice(0, 8) + " deleted"); return send(res, 200, { ok: true }); }
     if (sub === "/thumb" && m === "GET") { const i = await thumbInstance(id); if (!i) return send(res, 404, { error: "no images" }); return orthanc.pipeTo("GET", "/instances/" + i + "/preview?returnUnsupportedImage&width=240", res); }
     if (sub === "/archive" && m === "GET") { const st = await orthanc.get("/studies/" + id), name = pn((st.PatientMainDicomTags || {}).PatientName) + "_" + ((st.MainDicomTags || {}).StudyDate || "") + ".zip"; return orthanc.pipeTo("GET", "/studies/" + id + "/archive", res, { download: name, type: "application/zip" }); }
@@ -202,5 +206,5 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { if (!res.headersSent) fail(res, e); else res.end(); }
 });
 server.requestTimeout = 0; server.headersTimeout = 30000; server.keepAliveTimeout = 65000;
-if (require.main === module) server.listen(PORT, () => console.log("DICOM Server " + VERSION + " on " + PORT));
-module.exports = { server, importer, exporter, orthanc, settings, status, findStudies };
+if (require.main === module) { server.listen(PORT, () => console.log("DICOM Server " + VERSION + " on " + PORT)); sync.server().listen(SYNC_PORT, () => console.log("DS Viewer sync on " + SYNC_PORT)); }
+module.exports = { server, sync, importer, exporter, orthanc, settings, status, findStudies };

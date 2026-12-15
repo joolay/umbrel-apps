@@ -1,10 +1,10 @@
 {
   "name": "dicom-server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "DICOM Server: Orthanc PACS manager for the practice with tolerant batch import, watched folder, flat export and viewers.",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "test": "node test-importer.js && node test-server.js" },
+  "scripts": { "start": "node server.js", "test": "node test-importer.js && node test-server.js && node test-sync.js" },
   "license": "MIT",
   "dependencies": { "yauzl": "^3.2.0" }
 }

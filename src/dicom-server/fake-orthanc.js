@@ -19,10 +19,13 @@ module.exports = function fakeOrthanc() {
         // a "good" file is one that has the DICM marker; anything else Orthanc refuses, like the real engine for broken exports
         if (body.length < 132 || body.slice(128, 132).toString() !== "DICM" || body.slice(132, 140).every(x => x === 0)) return j(400, { HttpError: "Bad Request", Message: "Error in the DICOM file" });
         const sop = crypto.createHash("sha1").update(body).digest("hex").slice(0, 8), id = [sop, sop, sop, sop, sop].join("-"), study = ("s" + sop.slice(0, 7) + "-").repeat(4) + "s0000000";
-        const dup = instances.has(id); instances.set(id, { study }); studies.set(study, true);
+        const dup = instances.has(id); instances.set(id, { study, body }); studies.set(study, true);
         return j(200, { ID: id, Status: dup ? "AlreadyStored" : "Success", ParentStudy: study, ParentSeries: id });
       }
       if (req.method === "POST" && u === "/tools/create-dicom") { const b = JSON.parse(body); const id = mk(), study = b.Parent ? "00000000-00000000-00000000-00000000-0000000p" : mk(); instances.set(id, { study, tags: b.Tags }); studies.set(study, true); return j(200, { ID: id, Path: "/instances/" + id }); }
+      const f = /^\/instances\/([\w-]+)\/file$/.exec(u); if (f && req.method === "GET") { const i = instances.get(f[1]); if (!i || !i.body) return j(404, {}); res.writeHead(200, { "content-type": "application/dicom" }); return res.end(i.body); }
+      const del = /^\/instances\/([\w-]+)$/.exec(u); if (del && req.method === "DELETE") return instances.delete(del[1]) ? j(200, {}) : j(404, {});
+      if (req.method === "GET" && u === "/instances") return j(200, [...instances.keys()]);
       if (req.method === "GET" && /^\/instances\/[\w-]+$/.test(u)) return j(200, { ParentSeries: "00000000-00000000-00000000-00000000-0000000p", ParentStudy: "00000000-00000000-00000000-00000000-0000000p" });
       if (u === "/studies") return j(200, [...studies.keys()]);
       if (req.method === "POST" && u === "/tools/find") return j(200, demo.map(d => d.study));

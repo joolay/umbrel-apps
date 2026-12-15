@@ -11,10 +11,10 @@ RUN apk add --no-cache python3 py3-pip && pip install --no-cache-dir --break-sys
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY --from=deps /app/node_modules ./node_modules
-COPY server.js orthanc.js importer.js exporter.js settings.js version.js repair.py ./
+COPY server.js orthanc.js importer.js exporter.js settings.js version.js sync.js dicomwrap.js selfcert.js repair.py ./
 COPY public ./public
-ENV PORT=3947 DATA_DIR=/data NODE_ENV=production
-EXPOSE 3947
+ENV PORT=3947 SYNC_PORT=7785 DATA_DIR=/data NODE_ENV=production NODE_OPTIONS=--disable-warning=ExperimentalWarning
+EXPOSE 3947 7785
 VOLUME /data
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD wget -qO- http://127.0.0.1:${PORT}/healthz >/dev/null 2>&1 || exit 1
 CMD ["node", "server.js"]
