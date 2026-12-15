@@ -51,7 +51,7 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
   /* counts for the calendar's summary (owner, 07/12/2026): booked patient appointments in a range and how many were Present, Not kept and Cancelled.
      Cancelled ones are asked for too (the calendar itself leaves them out). Online requests still pending or declined are not counted as booked.
      Only numbers leave here: no names or other patient details. */
-  const KIND = st => /cancel/i.test(st) ? "cancelled" : /not\s*kept|no.?show|\bdna\b/i.test(st) ? "notKept" : /present|arrived|attend/i.test(st) ? "present" : "";
+  const KIND = st => /cancel/i.test(st) ? "cancelled" : /not\s*kept|no.?show|\bdna\b/i.test(st) ? "notKept" : /present|arrived|attend|\bmet\b/i.test(st) ? "present" : "";
   async function counts(from, to) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw fail(400, "Pick a valid date.");
     const a = Date.parse(from + "T00:00:00Z"), b = Date.parse(to + "T00:00:00Z");

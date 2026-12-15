@@ -130,7 +130,7 @@ const fake = http.createServer((req, res) => {
       assert.strictEqual(new Set(CC.PALETTE).size, CC.PALETTE.length); assert.ok(G.every(c => CC.PALETTE.includes(c)), "Glass can be edited as Custom");
       const lum = h => { const f = x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; return 0.2126 * f(parseInt(h.slice(1, 3), 16)) + 0.7152 * f(parseInt(h.slice(3, 5), 16)) + 0.0722 * f(parseInt(h.slice(5, 7), 16)); };
       for (const c of [...CC.PALETTE, ...Object.values(CC.SETS).flatMap(x => x.c)]) assert.ok((lum(c) + 0.05) / 0.05 >= 7, c + " is light enough for black text");
-      assert.deepStrictEqual(["Present", "Not Kept (Billed)", "Appointment Not Kept", "Cancelled", "Declined", "Pending", "Accepted", "", "Patient Present", "Arrived", "Submitted", "Not kept - charged"].map(CC.statusKey), ["present", "nkb", "notkept", "cancel", "cancel", "pending", "booked", "booked", "present", "present", "nkb", "nkb"]);
+      assert.deepStrictEqual(["Present", "Not Kept (Billed)", "Appointment Not Kept", "Cancelled", "Declined", "Pending", "Accepted", "", "Patient Present", "Arrived", "Submitted", "Not kept - charged", "Appointment Met"].map(CC.statusKey), ["present", "nkb", "notkept", "cancel", "cancel", "pending", "booked", "booked", "present", "present", "nkb", "nkb", "present"]);
     }
   });
   await ok("version: running version, since, newest in the store, public endpoint", async () => {
@@ -369,7 +369,7 @@ const fake = http.createServer((req, res) => {
     assert.deepStrictEqual(w.list().map(x => x.id), ["2", "3"]); assert.strictEqual(w.list()[0].doctor, "Dr Test"); assert.strictEqual(w.list()[0].unid, "ABCDEF0123456789ABCDEF0123456789"); assert.strictEqual(heard[1], "3:");
     w.sync([{ id: "2", status: "Present" }, { id: "3", status: "Submitted" }]); assert.deepStrictEqual(w.list().map(x => x.id), ["2"], "no longer Present drops off");
     w.dismiss("2"); assert.strictEqual(w.list().length, 0); w.mark({ id: "4", status: "Present" }, ""); w.mark({ id: "5", status: "Present" }, ""); w.dismissAll(); assert.strictEqual(w.list().length, 0);
-    assert.ok(w.isPresent("Patient Present") && w.isPresent("Arrived") && !w.isPresent("Not present") && !w.isPresent("Appointment Not Kept") && !w.isPresent("Cancelled"));
+    assert.ok(w.isPresent("Patient Present") && w.isPresent("Arrived") && w.isPresent("Appointment Met") && !w.isPresent("Not present") && !w.isPresent("Appointment Not Kept") && !w.isPresent("Cancelled"));
     w.sync([{ id: "7", status: "Arrived" }], "u9"); assert.strictEqual(w.list().find(x => x.id === "7").by, "u9", "the person who just saved in BDS's calendar is the marker"); w.dismissAll();
     w.mark({ id: "6", status: "Present" }, ""); assert.ok(!w.sync([{ id: "6", status: "Present" }]), "already listed");
     const w2 = W({ dataDir: dir, today: () => d }); assert.deepStrictEqual(w2.list().map(x => x.id), ["6"], "kept across a restart");

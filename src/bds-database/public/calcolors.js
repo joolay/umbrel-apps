@@ -39,7 +39,7 @@
     if (nk) return "notkept";
     if (/cancel|declin/i.test(s)) return "cancel";
     if (/^pending$/i.test(s)) return "pending";
-    if (/present|arrived|attend/i.test(s)) return "present";
+    if (/present|arrived|attend|\bmet\b/i.test(s)) return "present";      /* "Appointment Met" is how eMD records Present, not yet billed (seen live 15/12/2026) */
     return "booked";
   }
   /* is a setting allowed? (used by the server before saving) */

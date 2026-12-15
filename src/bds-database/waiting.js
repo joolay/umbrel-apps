@@ -5,7 +5,7 @@
 "use strict";
 const fs = require("fs"), path = require("path");
 // eMD's word for it is not certain ("Present", "Patient Present", "Arrived"...): anything saying present, arrived or attended, but not "not ..." or "cancelled"
-const isPresent = st => { st = String(st || ""); return /present|arrived|attend/i.test(st) && !/\bnot\b|cancel|declin/i.test(st); };
+const isPresent = st => { st = String(st || ""); return /present|arrived|attend|\bmet\b/i.test(st) && !/\bnot\b|cancel|declin/i.test(st); };
 
 module.exports = function waiting({ dataDir, today, now } = {}) {
   const FILE = path.join(dataDir, "waiting.json"), clock = now || Date.now;
