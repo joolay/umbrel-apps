@@ -1,0 +1,6 @@
+{
+  "id": "install-joolay-dicom-server",
+  "title": "Install DICOM Server",
+  "summary": "Adds DICOM Server: a private Orthanc PACS for the practice with batch import, a watched folder, viewers and export. Admin only. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-dicom-server" } ]
+}

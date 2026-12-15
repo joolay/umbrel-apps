@@ -51,6 +51,7 @@ One look for every JoolzApp: soft gradient backdrop, frosted panels, rounded cor
 | JoolzCCTV | #3d2fb8 / #8b7dff | #8b7dff / #c0a6ff |
 | JoolzTV (own TV glass styling in `src/joolztv/ui/css/app.css`; icon uses these) | #0a63c9 / #64d2ff | #0a84ff / #64d2ff |
 | Newsroom | #1d4ed8 / #60a5fa | #60a5fa / #93c5fd |
+| DICOM Server | #4338ca / #818cf8 | #818cf8 / #a5b4fc |
 | New apps | pick one accent, then an `--accent-2` 20-30° hue away | a lighter pair |
 
 ## Global theme (Theme Editor)

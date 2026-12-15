@@ -1,0 +1,57 @@
+# DICOM Server: Orthanc (the DICOM engine) plus the manager app. Source: src/dicom-server, built by .github/workflows/build-images.yml.
+# Keep the web image tag equal to `version` in umbrel-app.yml.
+# Only the DICOM port (4242) is published, for the practice's imaging software. Orthanc's web port stays inside the app, behind a login that only the
+# manager app knows (APP_SEED); people reach everything through Umbrel's own login. The manager's web port is deliberately NOT published, because a
+# published port would skip that login and this app holds patient images.
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-dicom-server_web_1
+      APP_PORT: 3947
+      PROXY_AUTH_ADD: "true"
+
+  orthanc:
+    image: orthancteam/orthanc:26.11.1
+    restart: on-failure
+    stop_grace_period: 1m
+    ports:
+      - "4242:4242"
+    volumes:
+      - ${APP_DATA_DIR}/data/orthanc:/var/lib/orthanc/db
+    environment:
+      ORTHANC_PASSWORD: ${APP_SEED}
+      ORTHANC__NAME: "Umbrel DICOM Server"
+      ORTHANC__DICOM_AET: "UMBRELPACS"
+      ORTHANC__DICOM_PORT: "4242"
+      # Imaging software on the practice network may send without being registered first, and with any called AE title. Reading is still only for registered devices.
+      ORTHANC__DICOM_ALWAYS_ALLOW_STORE: "true"
+      ORTHANC__DICOM_CHECK_CALLED_AET: "false"
+      ORTHANC__UNKNOWN_SOP_CLASS_ACCEPTED: "true"
+      ORTHANC__DICOM_MODALITIES_IN_DATABASE: "true"
+      ORTHANC__STABLE_AGE: "10"
+      ORTHANC__DICOM_SCP_TIMEOUT: "60"
+      ORTHANC__CONCURRENT_JOBS: "2"
+      DICOM_WEB_PLUGIN_ENABLED: "true"
+      STONE_WEB_VIEWER_PLUGIN_ENABLED: "true"
+      OHIF_PLUGIN_ENABLED: "true"
+      VOLVIEW_PLUGIN_ENABLED: "true"
+
+  web:
+    image: ghcr.io/joolay/dicom-server:1.0.0
+    restart: on-failure
+    user: "0:0"
+    stop_grace_period: 10s
+    depends_on:
+      - orthanc
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${UMBREL_ROOT}/home:/umbrel/home
+      - ${UMBREL_ROOT}/external:/umbrel/external
+      - ${UMBREL_ROOT}/network:/umbrel/network
+    environment:
+      ORTHANC_URL: "http://orthanc:8042"
+      ORTHANC_PASSWORD: ${APP_SEED}
+      DICOM_AET: "UMBRELPACS"
+      DICOM_PORT: "4242"
+      # Holds patient images: owner-only, no icon on the JoolzApp home screen.
+      JOOLZAPP_DASHBOARD: "hidden"

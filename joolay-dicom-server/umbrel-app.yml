@@ -1,0 +1,27 @@
+manifestVersion: 1
+id: joolay-dicom-server
+category: productivity
+name: DICOM Server
+version: "1.0.0"
+tagline: Receive, store and view dental X-rays on your own Umbrel
+description: >-
+  A private DICOM server (PACS) for the practice, built on Orthanc. Imaging software such as Handy Dentist sends X-rays and photos to it over the network
+  (DICOM port 4242) and they are stored, searchable and viewable here. Batch import of .dcm files, whole folders, patient CDs and zip files, with automatic repair of
+  files that other software wrote badly, JPG pictures turned into DICOM images, and a watched folder (DICOM-Import in the Home folder) that imports by itself.
+  Export as plain .dcm files, DICOMDIR or zip, send studies to other DICOM devices, fetch from them, move images to another patient, anonymise, and open them in
+  the built-in viewer, Stone, OHIF or VolView (CBCT). Protected by your Umbrel login; the DICOM port is the only thing published on the network.
+developer: joolay
+website: https://github.com/joolay/umbrel-apps/tree/main/src/dicom-server
+dependencies: []
+repo: https://github.com/joolay/umbrel-apps
+support: https://github.com/joolay/umbrel-apps/issues
+port: 3947
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: >-
+  First release: DICOM server (Orthanc) with a manager app: overview and connection details, studies with search and viewer, batch import (files, folders, zips, watched folder, repair, pictures), export, DICOM devices and settings.
+submitter: joolay
+submission: https://github.com/joolay/umbrel-apps
+icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-dicom-server/icon.svg
