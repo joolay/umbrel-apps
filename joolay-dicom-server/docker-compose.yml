@@ -1,6 +1,6 @@
 # DICOM Server: Orthanc (the DICOM engine) plus the manager app. Source: src/dicom-server, built by .github/workflows/build-images.yml.
 # Keep the web image tag equal to `version` in umbrel-app.yml.
-# Only the DICOM port (4242) is published, for the practice's imaging software. Orthanc's web port stays inside the app, behind a login that only the
+# Only the DICOM port (4242) and the encrypted PC sync port (7785) are published. 4242 is for the practice's imaging software. Orthanc's web port stays inside the app, behind a login that only the
 # manager app knows (APP_SEED); people reach everything through Umbrel's own login. The manager's web port is deliberately NOT published, because a
 # published port would skip that login and this app holds patient images.
 services:
@@ -37,8 +37,11 @@ services:
       VOLVIEW_PLUGIN_ENABLED: "true"
 
   web:
-    image: ghcr.io/joolay/dicom-server:1.0.0
+    image: ghcr.io/joolay/dicom-server:1.1.0
     restart: on-failure
+    ports:
+      # DS Viewer sync for the practice PCs only: its own TLS certificate and one key per PC. The manager page (3947) stays unpublished.
+      - "7785:7785"
     user: "0:0"
     stop_grace_period: 10s
     depends_on:
@@ -53,5 +56,6 @@ services:
       ORTHANC_PASSWORD: ${APP_SEED}
       DICOM_AET: "UMBRELPACS"
       DICOM_PORT: "4242"
+      SYNC_PORT: "7785"
       # Holds patient images: owner-only, no icon on the JoolzApp home screen.
       JOOLZAPP_DASHBOARD: "hidden"
