@@ -288,15 +288,37 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     const studies = list("study", uid).sort((a, b) => String(b.fields.StudyDate || "").localeCompare(String(a.fields.StudyDate || ""))).map(s => ({ date: s.fields.StudyDate || "", description: s.fields.SDescription || "", comment: s.fields.SComments || "", images: list("image", s.uid).filter(i => i.fields.File).sort((a, b) => (a.fields.IArrayPos || 0) - (b.fields.IArrayPos || 0)).map(i => ({ uid: i.uid, date: i.fields.ImageDate || "", comment: i.fields.IComments || "", teeth: [...String(i.fields.TLocation || "")].map((c, n) => n && c === "1" ? n : 0).filter(Boolean), picture: i.fields.File.endsWith(".jpg") })) }));
     return { uid, first: f.FirstName || "", last: f.LastName || "", number: f.PatientNo || "", comment: f.PComments || "", created: f.PCreatedOn || "", studies };
   }
+  // ---- the DS Viewer page: patients, their studies, and each image in its own frame ----
+  const FRAMES = { 2: 2, 4: 4, 5: 5, 6: 4, 7: 6, 15: 15, 18: 18, 20: 20 }, hex32 = n => BigInt(n).toString(16).padStart(32, "0");
+  function patients(q, limit = 30) {
+    const last = new Map(), k = norm(q), list = [], when = s => day(s) ? String(s) : "";   // a date that cannot be read does not count as new
+    for (const r of P("SELECT patientUid u, json_extract(fields,'$.StudyDate') d FROM rec WHERE kind='study' AND deleted=0").all()) { const d = when(r.d); if (d > (last.get(r.u) || "")) last.set(r.u, d); }
+    for (const r of P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0").all()) {
+      const f = JSON.parse(r.fields); if (f.Archived && !k) continue;   // hidden in DS Viewer too; a search still finds them
+      if (k && ![f.FirstName + "" + f.LastName, f.LastName + "" + f.FirstName, f.PatientNo].some(x => norm(x).includes(k))) continue;
+      list.push({ uid: r.uid, first: f.FirstName || "", last: f.LastName || "", number: f.PatientNo || "", archived: !!f.Archived, at: last.get(r.uid) || when(f.PCreatedOn) });
+    }
+    list.sort((a, b) => b.at.localeCompare(a.at) || a.uid.localeCompare(b.uid));
+    return { total: list.length, items: list.slice(0, Math.max(1, Math.min(200, limit))).map(p => Object.assign(p, { studies: P("SELECT uid,fields,(SELECT COUNT(*) FROM rec i WHERE i.kind='image' AND i.deleted=0 AND i.studyUid=rec.uid) n FROM rec WHERE kind='study' AND deleted=0 AND patientUid=?").all(p.uid).map(s => { const f = JSON.parse(s.fields); return { uid: s.uid, date: f.StudyDate || "", layout: f.SAlignment || 0, description: f.SDescription || "", images: s.n }; }).sort((a, b) => b.date.localeCompare(a.date)) })) };
+  }
+  function frames(uid) {
+    const s = load(uid); if (!s || s.kind !== "study" || s.fields.Deleted) throw bad("no such study", 404); const p = load(s.fields.PatientUid || ""), pf = p ? p.fields : {}, count = FRAMES[s.fields.SAlignment] || 1, cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+    const list = P("SELECT uid FROM rec WHERE studyUid=? AND kind='image' AND deleted=0").all(uid).map(r => load(r.uid)).filter(i => i.fields.File).sort((a, b) => cmp(a.fields.ImageDate || "", b.fields.ImageDate || "") || cmp(a.uid, b.uid));
+    // the same rule as on the PCs (Store.Place): the earliest picture keeps its frame, a later one in the same frame takes the next empty one
+    const used = new Set(), late = [], at = new Map(); for (const i of list) { const n = i.fields.IArrayPos || 0; if (n < 0 || n >= count || used.has(n)) late.push(i); else { used.add(n); at.set(i.uid, n); } }
+    for (const i of late) { let n = 0; while (n < count && used.has(n)) n++; if (n < count) { used.add(n); at.set(i.uid, n); } }
+    const show = i => { const f = i.fields, ext = f.File.split(".").pop(); return { uid: i.uid, pos: at.has(i.uid) ? at.get(i.uid) : -1, kind: ext === "jpg" || ext === "bmp" ? "picture" : ext === "avi" || ext === "mp4" ? "video" : "file", here: !!fileRow(f.File), file: f.File.slice(0, 16), date: f.ImageDate || "", mode: f.AcquireMode || 0, comment: f.IComments || "", voice: !!f.Wav, teeth: [...String(f.TLocation || "")].map((c, n) => n && c === "1" ? n : 0).filter(Boolean) }; };
+    return { uid, layout: s.fields.SAlignment || 0, count, date: s.fields.StudyDate || "", description: s.fields.SDescription || "", comment: s.fields.SComments || "", patient: { uid: p ? p.uid : "", first: pf.FirstName || "", last: pf.LastName || "", number: pf.PatientNo || "", comment: pf.PComments || "", archived: pf.Archived || 0, archivedIn: pf.ArchivedIn || "" }, images: list.map(show).sort((a, b) => (a.pos < 0) - (b.pos < 0) || a.pos - b.pos) };
+  }
   async function picture(uid, res) {
-    const i = load(uid); if (!i || i.kind !== "image" || !i.fields.File || !i.fields.File.endsWith(".jpg")) throw bad("no picture", 404); const g = await readFile(i.fields.File); if (!g) throw bad("not here yet", 404);
-    res.writeHead(200, { "content-type": "image/jpeg", "content-length": g.size, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff" }); if (g.body) return res.end(g.body); return fs.createReadStream(g.path).on("error", () => res.destroy()).pipe(res);
+    const i = load(uid); if (!i || i.kind !== "image" || !i.fields.File || !/\.(jpg|bmp)$/.test(i.fields.File)) throw bad("no picture", 404); const g = await readFile(i.fields.File); if (!g) throw bad("not here yet", 404);
+    res.writeHead(200, { "content-type": i.fields.File.endsWith(".bmp") ? "image/bmp" : "image/jpeg", "content-length": g.size, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff" }); if (g.body) return res.end(g.body); return fs.createReadStream(g.path).on("error", () => res.destroy()).pipe(res);
   }
   const notDuplicate = key => { if (!/^[0-9a-f]{64}$/.test(key || "")) throw bad("bad key"); P("INSERT OR IGNORE INTO meta(k,v) VALUES(?,'1')").run("notdup:" + key); };
   const bin = () => P("SELECT uid FROM rec WHERE deleted=1 AND uid NOT IN (SELECT src FROM merged WHERE undone=0) ORDER BY seq DESC LIMIT 200").all().map(r => { const x = load(r.uid); return { uid: r.uid, kind: x.kind, label: label(x), at: (x.vers.Deleted || [])[2] || 0, device: devName((x.vers.Deleted || [])[1]) }; });
   const restore = uid => { const r = load(uid); if (!r || !r.fields.Deleted) throw bad("not in the bin", 404); const list = [{ kind: r.kind, uid, fields: { Deleted: 0 } }]; for (const u of [r.fields.StudyUid, r.fields.PatientUid]) { const p = u && load(u); if (p && p.fields.Deleted) list.push({ kind: p.kind, uid: u, fields: { Deleted: 0 } }); } own(list); };
   // the Studies page must not delete or re-assign what DS Viewer manages: the PCs would put it back
-  const managesStudy = studyUid => { const m = /^2\.25\.(\d+)$/.exec(studyUid || ""); return !!m && !!P("SELECT 1 FROM rec WHERE uid=? AND kind='study'").get(BigInt(m[1]).toString(16).padStart(32, "0")); };
+  const studyOf = studyUid => { const m = /^2\.25\.(\d{1,39})$/.exec(studyUid || ""), r = m && P("SELECT uid FROM rec WHERE uid=? AND kind='study'").get(hex32(m[1])); return r ? r.uid : ""; }, managesStudy = studyUid => !!studyOf(studyUid);
 
   // ---- the door for the PCs: its own encrypted port, one key per PC ----
   let cert; const tls = () => cert || (cert = selfCert(dir));
@@ -332,6 +354,8 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
       if (p === "/api/sync/merge" && m === "POST") { const b = await readJson(req); return send(res, 200, merge(b.from, b.to)); }
       if ((r = /^\/api\/sync\/merge\/(\d+)$/.exec(p)) && m === "DELETE") return send(res, 200, unmerge(r[1]));
       if ((r = /^\/api\/sync\/patient\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return send(res, 200, look(r[1]));
+      if (p === "/api/sync/patients" && m === "GET") return send(res, 200, patients(String(u.searchParams.get("q") || "").slice(0, 80), +u.searchParams.get("limit") || 30));
+      if ((r = /^\/api\/sync\/frames\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return send(res, 200, frames(r[1]));
       if ((r = /^\/api\/sync\/image\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return await picture(r[1], res);
       if (p === "/api/sync/quiet" && m === "GET") { const l = quiet(u.searchParams.get("years")); return send(res, 200, { total: l.length, images: l.reduce((n, x) => n + x.images, 0), size: l.reduce((n, x) => n + x.size, 0), items: l }); }
       if (p === "/api/sync/archive" && m === "POST") { const b = await readJson(req); return send(res, 200, archive(b.years, b.uids, b.free === true)); }
@@ -343,5 +367,5 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
       return send(res, 404, { error: "not found" });
     } catch (e) { if (e.expose) return send(res, e.status, { error: e.message }); throw e; }
   }
-  return { push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
+  return { push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
 };
