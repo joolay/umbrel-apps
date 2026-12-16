@@ -14,3 +14,7 @@ Patient details are **read live from eMD** (read-only search, never copied). Thi
 ## Claude (read-only, owner only)
 
 Settings > Claude makes one key. With it the owner's own Claude can connect to `https://<this app's Tailscale name>/mcp` (MCP over HTTP, `claude-read.js`, the same file in `src/dicom-server` and `src/bds-database`). It offers look-ups only, is off until a key is made, keeps only the key's hash and notes every look-up by record ID in `claude-log.jsonl`. Test: `node test-claude.js`.
+
+## X-ray links
+
+Settings > X-ray links (admin) links the image patients of the DICOM Server app (`DICOM_URL`, by default `http://joolay-dicom-server_web_1:3947` on Umbrel's own network) to eMD patients. `namematch.js` compares names, `imglink.js` looks them up in eMD one at a time with a pause. Linked by itself only when the name is written the same, one eMD patient and one image patient have it, and no ID number or date of birth disagrees; everyone else is listed with the closest names. Links are kept in `<data>/image-links.json`; images are shown from the DICOM Server, not copied. Test: `node test-links.js`.
