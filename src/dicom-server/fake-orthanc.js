@@ -5,7 +5,7 @@ module.exports = function fakeOrthanc() {
   const instances = new Map(), studies = new Map(); const calls = [];
   // two demo studies for UI work and the tests of the study list
   const sid = n => (n.repeat(8).slice(0, 8) + "-").repeat(4) + n.repeat(8).slice(0, 8);
-  const mkStudy = (n, name, pid, date, desc, mod, count) => ({ study: { ID: sid(n), LastUpdate: "20261215T101500", MainDicomTags: { StudyDate: date, StudyDescription: desc, StudyInstanceUID: "1.2.3." + n, AccessionNumber: "" }, PatientMainDicomTags: { PatientName: name, PatientID: pid, PatientBirthDate: "19800101" }, Series: [sid(n === "a" ? "c" : "d")] }, series: [{ ID: sid(n === "a" ? "c" : "d"), Instances: Array.from({ length: count }, (_, i) => sid(String(i + 1))), MainDicomTags: { Modality: mod, SeriesNumber: "1", SeriesDescription: desc } }] });
+  const mkStudy = (n, name, pid, date, desc, mod, count) => ({ study: { ID: sid(n), ParentPatient: sid(n === "a" ? "e" : "f"), LastUpdate: "20261215T101500", MainDicomTags: { StudyDate: date, StudyDescription: desc, StudyInstanceUID: "1.2.3." + n, AccessionNumber: "" }, PatientMainDicomTags: { PatientName: name, PatientID: pid, PatientBirthDate: "19800101" }, Series: [sid(n === "a" ? "c" : "d")] }, series: [{ ID: sid(n === "a" ? "c" : "d"), Instances: Array.from({ length: count }, (_, i) => sid(String(i + 1))), MainDicomTags: { Modality: mod, SeriesNumber: "1", SeriesDescription: desc } }] });
   const demo = [mkStudy("a", "Smith^John", "12345", "20261201", "Bitewing right", "IO", 4), mkStudy("b", "Naidoo^Priya", "20988", "20261128", "Panoramic", "PX", 1)];
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   const mk = () => [1, 2, 3, 4, 5].map(() => crypto.randomBytes(4).toString("hex")).join("-");
@@ -27,6 +27,8 @@ module.exports = function fakeOrthanc() {
       const del = /^\/instances\/([\w-]+)$/.exec(u); if (del && req.method === "DELETE") return instances.delete(del[1]) ? j(200, {}) : j(404, {});
       if (req.method === "GET" && u === "/instances") return j(200, [...instances.keys()]);
       if (req.method === "GET" && /^\/instances\/[\w-]+$/.test(u)) return j(200, { ParentSeries: "00000000-00000000-00000000-00000000-0000000p", ParentStudy: "00000000-00000000-00000000-00000000-0000000p" });
+      if (req.url === "/studies?expand") return j(200, demo.map(d => d.study));
+      if (/^\/instances\/[\w-]+\/patient$/.test(u)) return j(200, { ID: sid(u.includes("11111111") ? "e" : "f") });
       if (u === "/studies") return j(200, [...studies.keys()]);
       if (req.method === "POST" && u === "/tools/find") return j(200, demo.map(d => d.study));
       let m;

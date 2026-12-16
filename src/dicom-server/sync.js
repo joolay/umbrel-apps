@@ -308,6 +308,12 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     list.sort((a, b) => b.at.localeCompare(a.at) || a.uid.localeCompare(b.uid));
     return { total: list.length, items: list.slice(0, Math.max(1, Math.min(200, limit))).map(p => Object.assign(p, { studies: P("SELECT uid,fields,(SELECT COUNT(*) FROM rec i WHERE i.kind='image' AND i.deleted=0 AND i.studyUid=rec.uid) n FROM rec WHERE kind='study' AND deleted=0 AND patientUid=?").all(p.uid).map(s => { const f = JSON.parse(s.fields); return { uid: s.uid, date: f.StudyDate || "", layout: f.SAlignment || 0, description: f.SDescription || "", images: s.n }; }).sort((a, b) => b.date.localeCompare(a.date)) })) };
   }
+  // everyone with images, also the archived ones, for the link with eMD in BDS Database (link.js)
+  function linkPeople() {
+    const n = new Map(), add = (u, k, d) => { let o = n.get(u); if (!o) n.set(u, o = { studies: 0, images: 0, at: "" }); o[k]++; if (d > o.at) o.at = d; };
+    for (const r of P("SELECT patientUid u, kind k, json_extract(fields,'$.StudyDate') d FROM rec WHERE kind IN ('study','image') AND deleted=0 AND COALESCE(studyUid,'') NOT IN (SELECT uid FROM rec WHERE deleted=1)").all()) add(r.u, r.k === "study" ? "studies" : "images", day(r.d));
+    return P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0").all().filter(r => n.has(r.uid) && n.get(r.uid).images).map(r => { const f = JSON.parse(r.fields); return { key: r.uid, first: f.FirstName || "", last: f.LastName || "", number: f.PatientNo || "", birth: "", ...n.get(r.uid) }; });
+  }
   function placed(uid, count) {
     const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0, list = P("SELECT uid FROM rec WHERE studyUid=? AND kind='image' AND deleted=0").all(uid).map(r => load(r.uid)).filter(i => i.fields.File).sort((a, b) => cmp(a.fields.ImageDate || "", b.fields.ImageDate || "") || cmp(a.uid, b.uid));
     // the same rule as on the PCs (Store.Place): the earliest picture keeps its frame, a later one in the same frame takes the next empty one
@@ -378,5 +384,5 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
       return send(res, 404, { error: "not found" });
     } catch (e) { if (e.expose) return send(res, e.status, { error: e.message }); throw e; }
   }
-  return { editing, push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
+  return { editing, push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, linkPeople, picture, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
 };

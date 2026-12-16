@@ -137,7 +137,7 @@ textarea{width:100%;min-height:96px;font:inherit}
 @media (min-width:600px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media (min-width:1024px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .im{padding:8px;cursor:pointer;text-align:left;font:inherit;color:var(--text)}
 .im .th{aspect-ratio:4/3;border-radius:10px;background:var(--glass-strong);display:grid;place-items:center;overflow:hidden;margin-bottom:6px;color:var(--muted)}
-.im .th img{width:100%;height:100%;object-fit:cover}.im b{font-size:.85rem;display:block}.im small{color:var(--muted)}
+.lk{padding:12px 14px;margin:0 0 10px}.lk .top{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}.lk .top .sp{flex:1 1 200px;min-width:0}.lk .top b{display:block;font-size:1.02rem}.lk small{color:var(--muted)}.lk .op{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--glass-line);padding:8px 0}.lk .op .sp{flex:1 1 180px;min-width:0}.lk .op .sp b,.lk .op .sp small{display:block;overflow-wrap:anywhere}.lk .row{margin-top:8px}.lk .xrs{margin-top:10px}.xrs h3{margin:12px 0 6px;font-size:.92rem}.im .th img{width:100%;height:100%;object-fit:cover}.im b{font-size:.85rem;display:block}.im small{color:var(--muted)}
 .view{max-width:min(96vw,900px)!important}.view img,.view iframe{width:100%;max-height:70vh;object-fit:contain;border:0;border-radius:10px;background:#000}.view iframe{height:70vh;background:#fff}
 .tm{font-weight:700;min-width:3.4rem;font-variant-numeric:tabular-nums}.tm small{display:block;font-weight:400;color:var(--muted)}.chip.bad{color:var(--danger)}
 table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table.acc td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--glass-line)}table.acc th:first-child,table.acc td:first-child{text-align:left;width:42%}table.acc input{width:20px;height:20px}
@@ -899,8 +899,26 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
         var base = "api/patients/" + p.unid + "/imaging/" + i.id + "/file";
         return '<button type="button" class="im card" data-act="view" data-id="' + i.id + '"><div class="th">' + (i.mime === "application/pdf" || /hei[cf]/.test(i.ext) ? esc(i.ext.toUpperCase()) : '<img loading="lazy" alt="" src="' + base + '">') + '</div><b>' + esc(i.type) + '</b><small>' + esc(i.date) + (i.tags ? " · " + esc(i.tags) : "") + '</small></button>';
       }).join("") + "</div>" : '<p class="empty">No imaging yet.</p>';
+      h += '<div id="xrbox" class="xrs"></div>';
     }
-    $("#main").innerHTML = h;
+    $("#main").innerHTML = h; if ($("#xrbox")) xrShow();
+  }
+  /* X-rays on the DICOM Server app that are linked to this patient (Settings > X-ray links). Shown from there, not copied. */
+  function xrHtml(studies, base) {
+    return studies.length ? studies.map(function (s) {
+      return "<h3>" + esc(dmy(s.date) || "No date") + (s.description ? " · " + esc(s.description) : "") + "</h3>" + (s.comment ? '<p class="hint">' + esc(s.comment) + "</p>" : "") + '<div class="grid">' + s.images.map(function (i) {
+        var src = base + "&id=" + encodeURIComponent(i.id), t = i.teeth && i.teeth.length ? "Tooth " + i.teeth.join(", ") : "";
+        return i.picture ? '<button type="button" class="im card" data-act="xrview" data-src="' + esc(src) + '" data-t="' + esc([dmy(i.date), t, i.comment].filter(Boolean).join(" · ")) + '"><div class="th"><img loading="lazy" alt="X-ray" src="' + esc(src) + '"></div><small>' + esc([t, i.comment].filter(Boolean).join(" · ") || dmy(i.date)) + "</small></button>" : '<div class="im card"><div class="th">No preview</div><small>Open it in DS Viewer</small></div>';
+      }).join("") + "</div>" + (s.total > s.images.length ? '<p class="hint">The first ' + s.images.length + " of " + s.total + " images. Open the study in DICOM Server to see all.</p>" : "");
+    }).join("") : '<p class="hint">There are no images for this person any more.</p>';
+  }
+  function xrShow() {
+    var u = S.pt.patient.unid, draw = function () {
+      var b = $("#xrbox"); if (!b || !S.pt || S.pt.patient.unid !== u) return; var x = S.xr; if (x.err) { b.innerHTML = '<div class="sec">X-rays from DICOM Server</div><p class="hint">' + esc(x.err) + "</p>"; return; }
+      b.innerHTML = x.people.map(function (p) { return '<div class="sec">X-rays of ' + esc(p.name) + '</div>' + xrHtml(p.studies, "api/patients/" + u + "/xrays/image?key=" + encodeURIComponent(p.key)); }).join("");
+    };
+    if (S.xr && S.xr.u === u && Date.now() - S.xr.t < 120000) return draw();
+    api("api/patients/" + u + "/xrays").then(function (j) { S.xr = { u: u, t: Date.now(), people: j.people }; draw(); }).catch(function (e) { if (e.status === 401) return fail(e); S.xr = { u: u, t: 0, err: e.message }; draw(); });
   }
   function refreshPatient() { return api("api/patients/" + S.pt.patient.unid).then(function (j) { S.pt = j; render(); }); }
   function imgDialog(i) {
@@ -1252,6 +1270,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Bin</h2><p class="hint">Deleted notes, chart entries and images wait here until an admin restores them.</p><div id="binbox"><button class="btn" data-act="bin">Show the bin</button></div></div>' +
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Claude</h2><p class="hint">A private connection that lets your own Claude look things up in eMD through BDS: patients, visits, the visit queue and the calendar. It can only look, never change anything, and your eMD login stays on this Umbrel. It is off until you make a key, and it works with one key at a time. What Claude opens is sent to Anthropic so it can read it.</p><div id="clbox"><p class="hint">Loading…</p></div></div>';
     }
+    if (can("settings")) h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>X-ray links</h2><p class="hint">Connects the people who have images on the DICOM Server app to their eMD patient, so their X-rays show under Imaging. A name that is written the same and belongs to only one eMD patient is linked by itself. Everyone else waits here with the closest names for you to check.</p><div id="lkbox"><p class="hint">Loading…</p></div></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Calendar</h2><p class="hint">Your own calendar settings. The calendar itself comes from eMD.</p><form id="calprefs"><label class="chk"><input type="checkbox" name="showSun"' + (pf.showSun === "1" ? " checked" : "") + '> Show Sundays in the week and month view</label><label class="chk"><input type="checkbox" name="calExtra"'+(pf.calExtra === "1" ? " checked" : "")+'> Show Walk-in list, Theatre list and Bulk reschedule in a dock beside the calendar (hidden normally)</label><p class="hint" style="margin:10px 0 2px">Appointment window: show these (hidden normally)</p><label class="chk"><input type="checkbox" name="cs_nkb"' + (calShowList().indexOf("nkb") >= 0 ? " checked" : "") + '> Not kept (Billed) button</label><label class="chk"><input type="checkbox" name="cs_complaint"' + (calShowList().indexOf("complaint") >= 0 ? " checked" : "") + '> Primary complaint</label><label class="chk"><input type="checkbox" name="cs_proc"' + (calShowList().indexOf("proc") >= 0 ? " checked" : "") + '> Procedure</label><label class="chk"><input type="checkbox" name="cs_auth"' + (calShowList().indexOf("auth") >= 0 ? " checked" : "") + '> Auth number</label><label class="chk"><input type="checkbox" name="cs_loc"' + (calShowList().indexOf("loc") >= 0 ? " checked" : "") + '> Location</label><label class="chk"><input type="checkbox" name="cs_emr"' + (calShowList().indexOf("emr") >= 0 ? " checked" : "") + '> eMR button</label><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="calprefsreset">Back to normal</button></div></form></div>';
     var da = dentAges(); h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Odontogram</h2><p class="hint">The chart picks the type of teeth from the patient\'s age. You can still switch it by hand on a patient.</p><form id="dentprefs"><div class="row"><label>Primary teeth up to age<input type="number" name="pri" min="1" max="20" step="1" value="' + da.pri + '"></label><label>Mixed teeth up to age<input type="number" name="mix" min="1" max="30" step="1" value="' + da.mix + '"></label></div><p class="hint">Older than that: permanent (adult) teeth. At the moment: primary up to ' + da.pri + ', mixed ' + (da.pri + 1) + ' to ' + da.mix + ', permanent from ' + (da.mix + 1) + '.</p><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="dentprefsreset">Back to normal</button></div></form></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Visit queue</h2><p class="hint">Your own Visit queue settings.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-act="qmissed"' + (qHide() ? " checked" : "") + ' style="width:auto;flex:none"> Hide appointments marked Not Kept (or cancelled) in eMD</label></div>';
@@ -1263,7 +1282,50 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     var cards = [].slice.call(document.querySelectorAll("#main .set > .card")), ids = cards.map(function (c) { var t = (c.querySelector("h2") || {}).textContent; return STAB[t] || null; });
     S.stabs = ids.filter(Boolean); if (S.stabs.indexOf(S.stab) < 0) S.stab = S.stabs[0];
     cards.forEach(function (c, i) { c.style.display = ids[i] === S.stab ? "" : "none"; });
-    if (S.stab === "ver") verShow(); if (S.stab === "wa") pollWa(); if (S.stab === "push") pushShow(); if (S.stab === "claude") clShow();
+    if (S.stab === "ver") verShow(); if (S.stab === "wa") pollWa(); if (S.stab === "push") pushShow(); if (S.stab === "claude") clShow(); if (S.stab === "links") lkShow();
+  }
+  /* ---------- X-ray links: image patients that could not be linked by themselves, with the closest eMD names ---------- */
+  var LK = { kind: "check", q: "", from: 0, j: null, t: null };
+  function lkLoad() { return api("api/imglinks?kind=" + LK.kind + "&from=" + LK.from + "&q=" + encodeURIComponent(LK.q)).then(function (j) { if (!j.items.length && LK.from > 0) { LK.from = 0; return lkLoad(); } LK.j = j; lkDraw(); }); }
+  function lkShow() { LK.j = null; lkLoad().catch(function (e) { if (e.status === 401) return fail(e); var b = $("#lkbox"); if (b) b.innerHTML = '<p class="hint bad">' + esc(e.message) + "</p>"; }); }
+  function lkTick() {      // while names are being looked up only the progress line changes, so the list does not jump under your finger
+    clearTimeout(LK.t); if (!$("#lkbox") || !LK.j || !LK.j.running) return;
+    LK.t = setTimeout(function () { if (!$("#lkbox") || document.hidden) return lkTick(); api("api/imglinks?kind=" + LK.kind + "&from=" + LK.from + "&q=" + encodeURIComponent(LK.q)).then(function (j) { var ended = !j.running; LK.j.running = j.running; if (ended && !dlg.open || !LK.j.items.length && j.items.length) { LK.j = j; lkDraw(); } else { var s = $("#lkstat"); if (s) s.innerHTML = lkStat(j); lkTick(); } }).catch(function () { lkTick(); }); }, 5000);
+  }
+  function lkStat(j) {
+    var c = j.counts, n = function (x, w) { return x + " " + w; };
+    return (j.running ? "<b>Looking up names: " + j.done + " of " + j.total + ".</b> eMD is asked slowly so it stays quick for everyone; you can leave this page." : j.on ? "<b>On.</b> New people with images are looked up every few hours." : c.waiting ? "<b>Not started.</b> " + n(c.waiting, c.waiting === 1 ? "person has" : "people have") + " images and have not been looked up." : "<b>Off.</b>") +
+      (j.error ? '<br><span class="bad">' + esc(j.error) + (j.on && !j.running ? " It is tried again by itself." : "") + "</span>" : "") + (j.warning ? '<br><span class="bad">' + esc(j.warning) + "</span>" : "");
+  }
+  function lkWho(o) { return [o.id && "ID " + o.id, o.dob && "DOB " + o.dob + " (" + o.age + "y)", gs(o.gender), o.plan, o.acc && "Acc " + o.acc].filter(Boolean).join(" · "); }
+  function lkOpt(key, o) {
+    var why = (o.why || []).map(function (w) { return '<span class="chip' + (/^other/.test(w) ? " bad" : "") + '">' + esc(w) + "</span>"; }).join(" ");
+    return '<div class="op"><div class="sp"><b>' + esc(o.name) + "</b><small>" + esc(lkWho(o)) + "</small></div>" + (o.score ? '<span class="chip">' + o.score + "% alike</span>" : "") + why + '<button class="btn primary" type="button" data-act="lklink" data-id="' + esc(key) + '" data-u="' + o.unid + '">Link</button></div>';
+  }
+  function lkDraw() {
+    var box = $("#lkbox"), j = LK.j; if (!box || !j) return; var c = j.counts, tab = function (k, l, n) { return '<button class="btn" type="button" data-act="lkkind" data-t="' + k + '" aria-pressed="' + (LK.kind === k) + '">' + l + " (" + n + ")</button>"; };
+    var h = '<p class="hint" id="lkstat">' + lkStat(j) + '</p><div class="row"><button class="btn' + (j.on ? "" : " primary") + '" type="button" data-act="lkrun" data-t="' + (j.on ? "stop" : "start") + '">' + (j.on ? "Stop looking up names" : "Start looking up names") + '</button></div><div class="row" style="margin:12px 0">' + tab("check", "To check", c.check) + tab("linked", "Linked", c.linked) + tab("skip", "No eMD patient", c.skip) + '</div><form id="lkf" class="row" style="margin:0 0 12px"><input type="search" name="q" aria-label="Find in this list" placeholder="Find in this list" value="' + esc(LK.q) + '"><button class="btn" type="submit">Find</button></form>';
+    h += j.items.length ? j.items.map(function (p) {
+      var b = '<div class="card lk"><div class="top"><div class="sp"><b>' + esc(p.name) + "</b><small>" + esc([p.number && "No. " + p.number, p.birth && "DOB " + dmy(p.birth), p.studies + (p.studies === 1 ? " study" : " studies"), p.images && p.images + (p.images === 1 ? " image" : " images"), p.at && "last " + dmy(p.at), "from " + p.from].filter(Boolean).join(" · ")) + "</small></div>" + (p.twin ? '<span class="chip warn">Two image records with this name</span>' : "") + "</div>";
+      if (p.link) b += '<div class="op"><div class="sp"><b>' + esc(p.link.name) + "</b><small>" + esc(lkWho(p.link)) + "</small></div><small>" + esc((p.link.auto ? "Linked by itself" : "Linked by " + p.link.by) + " · " + fmt(p.link.at)) + "</small></div>";
+      else if (LK.kind === "check") b += p.options.length ? p.options.map(function (o) { return lkOpt(p.key, o); }).join("") : '<p class="hint" style="margin:8px 0 0">No name like this was found in eMD.</p>';
+      return b + '<div class="row"><button class="btn" type="button" data-act="lkxr" data-id="' + esc(p.key) + '">Show X-rays</button>' + (p.link ? '<button class="btn" type="button" data-act="lkundo" data-id="' + esc(p.key) + '">Remove link</button>' : '<button class="btn" type="button" data-act="lksearch" data-id="' + esc(p.key) + '">Search eMD</button>' + (LK.kind === "skip" ? '<button class="btn" type="button" data-act="lkundo" data-id="' + esc(p.key) + '">Put back on the list</button>' : '<button class="btn" type="button" data-act="lkskip" data-id="' + esc(p.key) + '">No eMD patient</button>')) + '</div><div class="xrs" hidden></div></div>';
+    }).join("") : '<p class="empty">' + (LK.q ? "Nobody here has that name." : LK.kind === "check" ? (c.waiting ? "Nothing to check yet." : "Nothing left to check.") : "Nobody here.") + "</p>";
+    if (j.found > 30) h += '<div class="row"><button class="btn" type="button" data-act="lkpage" data-t="-30"' + (j.from ? "" : " disabled") + '>Previous</button><span class="hint" style="margin:0">' + (j.from + 1) + " to " + (j.from + j.items.length) + " of " + j.found + '</span><button class="btn" type="button" data-act="lkpage" data-t="30"' + (j.from + 30 < j.found ? "" : " disabled") + ">Next</button></div>";
+    box.innerHTML = h; $("#lkf").onsubmit = function (e) { e.preventDefault(); LK.q = this.q.value.trim(); LK.from = 0; lkLoad().catch(fail); }; lkTick();
+  }
+  function lkSearch(key) {
+    var p = LK.j.items.filter(function (x) { return x.key === key; })[0]; if (!p) return;
+    open('<form method="dialog"><h2>Link ' + esc(p.name) + '</h2><p class="hint">Search eMD by name, ID number or account number, then press Link next to the right patient.</p><div class="row"><input type="search" id="lkq" aria-label="Search eMD" autofocus value="' + esc(p.name) + '"><button class="btn primary" type="button" data-act="lkfind" data-id="' + esc(key) + '">Search</button></div><div id="lkres" class="lk" style="padding:10px 0 0"></div><div class="dl-actions"><button class="btn" value="cancel">Close</button></div></form>');
+    dlg.querySelector("form").onkeydown = function (e) { if (e.key === "Enter" && e.target.id === "lkq") { e.preventDefault(); dlg.querySelector("[data-act=lkfind]").click(); } };
+  }
+  function lkDo(act, b, msg) { return api("api/imglinks/" + act, "POST", b).then(function () { if (dlg.open) dlg.close(); S.xr = null; if (msg) toast(msg); return lkLoad(); }).catch(fail); }
+  function lkClick(a, t, id) {
+    if (a === "lkkind") { LK.kind = t.dataset.t; LK.from = 0; return lkLoad().catch(fail); } if (a === "lkpage") { LK.from = Math.max(0, LK.from + +t.dataset.t); return lkLoad().then(function () { $("#lkf").scrollIntoView(); }).catch(fail); }
+    if (a === "lkrun") return lkDo(t.dataset.t, {}); if (a === "lklink") { t.disabled = true; return lkDo("link", { key: id, unid: t.dataset.u }, "Linked.").then(function () { t.disabled = false; }); }
+    if (a === "lkskip") return lkDo("skip", { key: id }, "Moved to No eMD patient."); if (a === "lkundo") return lkDo("unlink", { key: id }, "Back on the list to check."); if (a === "lksearch") return lkSearch(id);
+    if (a === "lkfind") { var r = $("#lkres"); r.innerHTML = '<p class="hint">Searching…</p>'; return api("api/search?q=" + encodeURIComponent($("#lkq").value.trim())).then(function (j) { r.innerHTML = j.rows.length ? j.rows.map(function (o) { return lkOpt(id, o); }).join("") : '<p class="hint">Nobody found. Try only the surname or the first letters.</p>'; }).catch(function (e) { if (e.status === 401) return fail(e); r.innerHTML = '<p class="hint bad">' + esc(e.message) + "</p>"; }); }
+    if (a === "lkxr") { var x = t.closest(".lk").querySelector(".xrs"); if (!x.hidden) { x.hidden = true; t.textContent = "Show X-rays"; return; } x.hidden = false; t.textContent = "Hide X-rays"; x.innerHTML = '<p class="hint">Loading…</p>'; return api("api/imglinks/person?key=" + encodeURIComponent(id)).then(function (p) { x.innerHTML = xrHtml(p.studies, "api/imglinks/image?key=" + encodeURIComponent(id)); }).catch(function (e) { x.innerHTML = '<p class="hint bad">' + esc(e.message) + "</p>"; }); }
   }
   function clShow() {
     api("api/claude").then(function (c) {
@@ -1290,8 +1352,8 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
       box.innerHTML = h;
     }).catch(function () { box.innerHTML = '<p class="hint">Could not read the version.</p>'; });
   }
-  var STAB = { "eMD connection": "emd", "Access": "access", "WhatsApp": "wa", "Bin": "bin", "Claude": "claude", "Calendar": "cal", "Odontogram": "dent", "Menu dock": "dock", "Visit queue": "vq", "Version history": "ver", "Notifications": "push", "Account": "acct" },
-    STABL = { emd: "eMD connection", access: "Access", wa: "WhatsApp", bin: "Bin", claude: "Claude", cal: "Calendar", dent: "Odontogram", dock: "Menu dock", vq: "Visit queue", ver: "Version history", push: "Notifications", acct: "Account" };
+  var STAB = { "eMD connection": "emd", "Access": "access", "WhatsApp": "wa", "Bin": "bin", "Claude": "claude", "X-ray links": "links", "Calendar": "cal", "Odontogram": "dent", "Menu dock": "dock", "Visit queue": "vq", "Version history": "ver", "Notifications": "push", "Account": "acct" },
+    STABL = { emd: "eMD connection", access: "Access", wa: "WhatsApp", bin: "Bin", claude: "Claude", links: "X-ray links", cal: "Calendar", dent: "Odontogram", dock: "Menu dock", vq: "Visit queue", ver: "Version history", push: "Notifications", acct: "Account" };
   var ACCR = ["doctor", "assistant", "receptionist"];
   function accSync() { ACCR.forEach(function (r) { var all = document.querySelector('#accbox input[data-all="' + r + '"]'); if (!all) return; var l = [].slice.call(document.querySelectorAll('#accbox input[data-r="' + r + '"]')), n = l.filter(function (c) { return c.checked; }).length; all.checked = n === l.length; all.indeterminate = n > 0 && n < l.length; }); }
   function accessShow() {
@@ -1323,6 +1385,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   SI.vq = '<rect x="5" y="4.5" width="14" height="16" rx="3"/><path d="M9 3h6v3H9zM8.500 13l2.500 2.500L16 10.500"/>';
   SI.ver = '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>';
   SI.claude = '<path d="M11 4l2 5.500L18.500 11.500 13 13.500 11 19l-2-5.500L3.500 11.500 9 9.500z"/><path d="M18.500 16v4.500M16.250 18.250h4.500"/>';
+  SI.links = '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>';
   Object.keys(SI).forEach(function (k) { ICONS["s_" + k] = SVGI(SI[k]); });
   ICONS.wa = ICONS.s_wa;
   
@@ -1626,6 +1689,8 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     if (a === "delimg") { if (confirm("Delete this image? An admin can restore it from the bin.")) api("api/patients/" + S.pt.patient.unid + "/imaging/" + id, "DELETE").then(function () { dlg.close(); toast("Moved to the bin."); return refreshPatient(); }).catch(fail); return; }
     if (a === "emdtest") { var r = $("#emdres"); r.className = "hint"; r.textContent = "Testing…"; return api("api/settings/emd/test", "POST").then(function (j) { r.className = "hint " + (j.ok ? "ok" : "bad"); r.textContent = j.message + (j.ok ? " (" + j.ms + " ms)" : ""); }).catch(fail); }
     if (a === "emdclear") { if (confirm("Remove the saved eMD login from this Umbrel?")) api("api/settings/emd", "DELETE").then(function (j) { S.emd = j; render(); toast("Login removed."); }).catch(fail); return; }
+    if (a.slice(0, 2) === "lk") return lkClick(a, t, id);
+    if (a === "xrview") return open('<form method="dialog" class="view"><h2>X-ray</h2><img alt="X-ray" src="' + esc(t.dataset.src) + '"><p class="hint">' + esc(t.dataset.t) + '</p><div class="dl-actions"><button class="btn" value="cancel">Close</button></div></form>');
     if (a === "clnew") return clNew();
     if (a === "cloff") { if (confirm("Turn the Claude connection off? The key stops working at once.")) api("api/claude", "DELETE", {}).then(function () { toast("Claude connection is off."); clShow(); }).catch(fail); return; }
     if (a === "clcopy") { var cv = t.dataset.v; return (navigator.clipboard ? navigator.clipboard.writeText(cv) : Promise.reject()).then(function () { toast("Copied."); }, function () { var ci = t.previousElementSibling.querySelector("input"); ci.focus(); ci.select(); }); }

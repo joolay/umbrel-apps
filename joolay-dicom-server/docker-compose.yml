@@ -39,7 +39,7 @@ services:
       VOLVIEW_PLUGIN_ENABLED: "true"
 
   web:
-    image: ghcr.io/joolay/dicom-server:1.4.0
+    image: ghcr.io/joolay/dicom-server:1.5.0
     restart: on-failure
     ports:
       # DS Viewer sync for the practice PCs only: its own TLS certificate and one key per PC. The manager page (3947) stays unpublished.

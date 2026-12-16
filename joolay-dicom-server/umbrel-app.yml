@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-dicom-server
 category: productivity
 name: DICOM Server
-version: "1.4.0"
+version: "1.5.0"
 tagline: Receive, store and view dental X-rays on your own Umbrel
 description: >-
   A private DICOM server (PACS) for the practice, built on Orthanc. Imaging software such as Handy Dentist sends X-rays and photos to it over the network
@@ -23,7 +23,7 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  New for the owner: Settings > Claude makes a private key with which your own Claude can look up patients, studies and X-rays on this server. It can only look, never change or delete. It is off until you make a key, works with one key at a time, and can be turned off there. Every look-up is noted.
+  BDS Database 0.16.0 can now link the people who have images here to their eMD patient and show their X-rays. This version gives BDS the list of people and their images. Look-ups only: nothing here is changed.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-dicom-server/icon.svg

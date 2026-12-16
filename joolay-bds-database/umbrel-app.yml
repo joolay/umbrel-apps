@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.15.0"
+version: "0.16.0"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "New for the owner: Settings > Claude makes a private key with which your own Claude can look things up in eMD through BDS (patients, visits, the visit queue and the calendar). It can only look: nothing is changed in eMD or BDS, and the eMD login stays on this Umbrel. It is off until an admin makes a key, works with one key at a time, and can be turned off there. Every look-up is noted."
+releaseNotes: "X-ray links (Settings, admin only): connects the people who have images on the DICOM Server app to their eMD patient. A name written the same that belongs to only one eMD patient is linked by itself; everyone else waits on a list with the closest spellings, so you can check the X-rays and the ID number and press Link. Linked X-rays show on the patient under Imaging. Press Start looking up names to begin. Needs DICOM Server 1.5.0."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg

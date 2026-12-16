@@ -209,6 +209,22 @@ const claude = require("./claude-read")({ dataDir: DATA_DIR, name: "bds-emd", ti
       return { total: r.events.length, appointments: r.events.map(e => ({ patientId: e.unid, name: e.title, start: e.start, end: e.end, doctor: e.doctor, status: e.status, complaint: e.complaint, notes: e.notes, plan: e.plan })) }; } }
   } });
 
+/* ---------- images on the DICOM Server app, linked to the eMD patient (imglink.js). Only an admin makes or removes links; whoever may view imaging sees the linked X-rays. ---------- */
+const links = require("./imglink")({ dataDir: DATA_DIR, search: q => emd.search(q), isDown: () => off.isDown() });
+const picture = (res, g) => { res.writeHead(200, { "content-type": g.type, "content-length": g.body.length, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" }); res.end(g.body); };
+async function linkRoutes(req, res, p, user, q, J) {
+  need(user, "settings"); const m = req.method, act = p.slice(13), key = String(q.get("key") || "");
+  if (act === "" && m === "GET") return send(res, 200, await links.list({ kind: ["check", "linked", "skip"].includes(q.get("kind")) ? q.get("kind") : "check", q: String(q.get("q") || "").slice(0, 80), from: q.get("from") }));
+  if (act === "/person" && m === "GET") { audit(user, "xray.check", undefined, { key }); return send(res, 200, await links.person(key)); }
+  if (act === "/image" && m === "GET") return picture(res, await links.image(key, String(q.get("id") || "")));
+  if (m !== "POST") return send(res, 404, { code: "not_found" }); if (String(req.headers["content-type"] || "").split(";")[0] !== "application/json") return send(res, 400, { code: "bad_request", message: "Not allowed." });      // a form on another website cannot send this
+  const b = await J(), k = String(b.key || ""), id = String(b.unid || "");
+  if (act === "/start") { links.start(); audit(user, "xray.match.on"); } else if (act === "/stop") { links.halt(); audit(user, "xray.match.off"); }
+  else if (act === "/link") { const seen = lastSeen.get(id); links.link(k, links.option(k, id) || (seen && seen.r), user); audit(user, "xray.link", id, { key: k }); }      // the name and ID always come from eMD, never from the browser
+  else if (act === "/unlink") { links.unlink(k); audit(user, "xray.unlink", undefined, { key: k }); } else if (act === "/skip") { links.skip(k); audit(user, "xray.skip", undefined, { key: k }); } else return send(res, 404, { code: "not_found" });
+  return send(res, 200, { ok: true });
+}
+
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
   if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
@@ -389,7 +405,13 @@ async function api(req, res, p, user, url) {
     store.touchRecent(pt, user);      // the practice-wide recently opened list
     return send(res, 200, { patient: pt });
   }
-  let mm = /^\/api\/patients\/([0-9A-F]{32})$/.exec(p);
+  if (p === "/api/imglinks" || p.startsWith("/api/imglinks/")) return linkRoutes(req, res, p, user, url.searchParams, J);
+  let mm = /^\/api\/patients\/([0-9A-F]{32})\/xrays(\/image)?$/.exec(p);      // the linked X-rays, straight from the DICOM Server app; nothing is copied
+  if (mm && m === "GET") {
+    need(user, "img.read"); if (!mm[2]) { audit(user, "xray.list", mm[1]); return send(res, 200, await links.ofPatient(mm[1])); }
+    const k = String(url.searchParams.get("key") || ""); if (!links.belongs(mm[1], k)) return send(res, 404, { code: "not_found", message: "Those images are not linked to this patient." }); audit(user, "xray.view", mm[1]); return picture(res, await links.image(k, String(url.searchParams.get("id") || "")));
+  }
+  mm = /^\/api\/patients\/([0-9A-F]{32})$/.exec(p);
   if (mm && m === "GET") {
     need(user, "search"); const pt = store.patient(mm[1]); if (!pt) return send(res, 404, { code: "not_found", message: "No notes or images are saved for that patient yet." });
     const nr = can(user, "notes.read"), ir = can(user, "img.read"), keep = x => !x.deleted;
@@ -610,5 +632,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { code: "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
   }
 });
-if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); bUpd.start(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
-module.exports = { server, accounts, store, emd, wa };
+if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); bUpd.start(); links.boot(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
+module.exports = { server, accounts, store, emd, wa, links };

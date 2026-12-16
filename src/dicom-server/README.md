@@ -60,3 +60,7 @@ DS Viewer is a rebranded Handy Dentist. On each PC the "DS Viewer Sync" program 
 ## Claude (read-only, owner only)
 
 Settings > Claude makes one key. With it the owner's own Claude can connect to `https://<this app's Tailscale name>/mcp` (MCP over HTTP, `claude-read.js`, the same file in `src/dicom-server` and `src/bds-database`). It offers look-ups only, is off until a key is made, keeps only the key's hash and notes every look-up by record ID in `claude-log.jsonl`. Test: `node test-claude.js`.
+
+## Link with eMD
+
+`/api/link/people`, `/api/link/person` and `/api/link/image` (`link.js`, look-ups only) give BDS Database the people who have images here. BDS links them to eMD and keeps the links. Test: `node test-link.js`.
