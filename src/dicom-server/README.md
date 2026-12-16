@@ -41,7 +41,11 @@ DS Viewer is a rebranded Handy Dentist. On each PC the "DS Viewer Sync" program 
 - **Database:** checked at every start; one verified copy a day in `sync/backups`, seven kept. A damaged database is replaced by the newest good copy, and the PCs send what is newer. Without a good copy the app stops once, sets it aside, and starts empty: link the PCs again.
 - **Merging** shows both records with their X-rays first. A merge can be undone; studies added after it stay with the kept record.
 - `sync/tls.json` is the hub's identity. If it is lost, every PC must be linked again.
-- **DS Viewer page** (`/api/sync/patients`, `/api/sync/frames/<study>`): read-only. Each image is drawn in the frame it has in DS Viewer. The frame positions in `public/app.js` (`LAY`) were measured in DS Viewer 3.31; the numbering is not the reading order. Two pictures in one frame are placed by the same rule as on the PCs (`Store.Place`). Only studies that came through PC sync have a layout.
+- **DS Viewer page** (`/api/sync/patients`, `/api/sync/frames/<study>`): each image is drawn in the frame it has in DS Viewer. The frame positions in `public/app.js` (`LAY`) were measured in DS Viewer 3.31; the numbering is not the reading order. Two pictures in one frame are placed by the same rule as on the PCs (`Store.Place`). Only studies that came through PC sync have a layout.
+- **Editing** (`edit.js`): every change goes through the hub like a change from a PC (device "hub"), so the PCs get it and `history` keeps the old value. An adjusted picture is worked out in the browser from the original, uploaded, checked (baseline JPEG, size of the original) and becomes a new file; the image record then points to it. The table `edit` remembers the original, which stays on the server. DS Viewer fetches a picture again only when its size differs, so `stamp()` gives every version its own size.
+- **Recycle bin** (`/api/sync/bin`): everything with `deleted=1`, whoever deleted it, except records that were merged. Nothing is removed for good.
+- **Merging** offers the oldest record (`PCreatedOn`) as the one to keep.
+- **`pc.js`** runs the same server on a Windows PC, started by DS Viewer Sync: without Orthanc (`ORTHANC_URL=none`), page on 127.0.0.1 only and opened with a one-time ticket.
 - DS Viewer limits: patient and study numbers above 65 535 open the wrong record, and more pictures than frames in a study crashes it. The PC program guards both.
 
 ## Tests

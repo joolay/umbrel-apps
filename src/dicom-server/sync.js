@@ -6,7 +6,7 @@
 //  - Files are named by their SHA-256. JPEG images are wrapped as DICOM and live in Orthanc only; they are read back and checked before the hub drops its own copy.
 const fs = require("fs"), path = require("path"), crypto = require("crypto"), https = require("https");
 const { DatabaseSync } = require("node:sqlite");
-const wrap = require("./dicomwrap"), selfCert = require("./selfcert");
+const wrap = require("./dicomwrap"), selfCert = require("./selfcert"), makeEdit = require("./edit");
 const FIELDS = {
   patient: { PatientNo: "s", FirstName: "s", LastName: "s", PComments: "s", PinYin: "s", PCreatedOn: "s", Deleted: "n", Archived: "n", ArchivedIn: "s" },
   study: { PatientUid: "u", StudyDate: "s", SAlignment: "n", SDescription: "s", SComments: "s", Deleted: "n" },
@@ -45,12 +45,14 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     CREATE TABLE IF NOT EXISTS merged(n INTEGER PRIMARY KEY AUTOINCREMENT, src TEXT, dst TEXT, moved TEXT, at INTEGER, undone INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS stored(name TEXT PRIMARY KEY, archive TEXT, at INTEGER, done INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS dicom(image TEXT PRIMARY KEY, instance TEXT, sig TEXT, note TEXT);
+    CREATE TABLE IF NOT EXISTS knew(uid TEXT, device TEXT, PRIMARY KEY(uid,device)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS edit(image TEXT PRIMARY KEY, original TEXT NOT NULL, current TEXT NOT NULL, ops TEXT, sizes TEXT);
     CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);`);
   const q = {}; const P = sql => q[sql] || (q[sql] = db.prepare(sql));
   let seq = P("SELECT COALESCE(MAX(seq),0) s FROM rec").get().s;
   const tx = fn => { const s0 = seq; db.exec("BEGIN IMMEDIATE"); try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); seq = s0; throw e; } };
   const load = uid => { const r = P("SELECT * FROM rec WHERE uid=?").get(uid); return r ? { uid, kind: r.kind, seq: r.seq, fields: JSON.parse(r.fields), vers: JSON.parse(r.vers) } : null; };
-  const save = r => { r.seq = ++seq; P("INSERT INTO rec(uid,kind,seq,patientUid,studyUid,deleted,fields,vers) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET seq=excluded.seq,patientUid=excluded.patientUid,studyUid=excluded.studyUid,deleted=excluded.deleted,fields=excluded.fields,vers=excluded.vers").run(r.uid, r.kind, r.seq, r.fields.PatientUid || null, r.fields.StudyUid || null, r.fields.Deleted ? 1 : 0, JSON.stringify(r.fields), JSON.stringify(r.vers)); };
+  const save = r => { r.seq = ++seq; P("INSERT INTO rec(uid,kind,seq,patientUid,studyUid,deleted,fields,vers) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET seq=excluded.seq,patientUid=excluded.patientUid,studyUid=excluded.studyUid,deleted=excluded.deleted,fields=excluded.fields,vers=excluded.vers").run(r.uid, r.kind, r.seq, r.fields.PatientUid || null, r.fields.StudyUid || null, r.fields.Deleted ? 1 : 0, JSON.stringify(r.fields), JSON.stringify(r.vers)); if (!r.fields.Deleted) P("DELETE FROM knew WHERE uid=?").run(r.uid); };
   const flag = (type, r, field, kept, other, device, otherDevice) => P("INSERT INTO conflict(type,kind,uid,field,kept,other,device,otherDevice,at) VALUES(?,?,?,?,?,?,?,?,?)").run(type, r.kind, r.uid, field, kept == null ? null : String(kept), other == null ? null : String(other), device, otherDevice || null, now());
 
   function clean(c) {
@@ -83,8 +85,9 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
       if (use) { r.fields[k] = v; r.vers[k] = [next, device, when(k)]; } if (k !== "Deleted") touched = true;
     }
     if (!("Deleted" in r.fields)) r.fields.Deleted = 0;
-    const lateFor = x => x && x.fields.Deleted && x.vers.Deleted && x.vers.Deleted[1] !== device && x.vers.Deleted[0] > c.seen;
-    save(r); // always a new number, so the sender gets the outcome back
+    const lateFor = x => x && x.fields.Deleted && x.vers.Deleted && x.vers.Deleted[1] !== device && x.vers.Deleted[0] > c.seen && !P("SELECT 1 FROM knew WHERE uid=? AND device=?").get(x.uid, device);
+    save(r); if (c.fields.Deleted === 1 && r.fields.Deleted) P("INSERT OR IGNORE INTO knew(uid,device) VALUES(?,?)").run(r.uid, device);   // this PC knows about the deletion: what it offers for this record later is not new work
+    // always a new number, so the sender gets the outcome back
     if (touched) {
       // new work on an archived patient brings the patient back (not when a PC merely offers its whole copy again)
       if (device !== "hub" && !Object.keys(c.ats).length) { const pu = r.kind === "patient" ? r.uid : r.fields.PatientUid, pa = pu && load(pu); if (pa && pa.fields.Archived) { pa.fields.Archived = 0; pa.vers.Archived = [seq + 1, "hub", now()]; save(pa); if (pa.uid === r.uid) r = pa; log("sync", "An archived patient came back because of new work"); } }
@@ -152,7 +155,7 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
   }
   // files the records speak of that the hub does not hold
   const IN3 = "SELECT uid FROM rec WHERE kind='patient' AND json_extract(fields,'$.Archived')=3"; // their images live in an archive file
-  const needed = () => P("SELECT DISTINCT n FROM (SELECT json_extract(fields,'$.File') n FROM rec WHERE kind='image' AND COALESCE(patientUid,'') NOT IN (" + IN3 + ") UNION SELECT json_extract(fields,'$.Wav') FROM rec WHERE kind='image' AND COALESCE(patientUid,'') NOT IN (" + IN3 + ")) WHERE n IS NOT NULL AND n NOT IN (SELECT name FROM file) LIMIT 2000").all().map(r => r.n);
+  const needed = () => P("SELECT DISTINCT n FROM (SELECT json_extract(fields,'$.File') n FROM rec WHERE kind='image' AND COALESCE(patientUid,'') NOT IN (" + IN3 + ") UNION SELECT json_extract(fields,'$.Wav') FROM rec WHERE kind='image' AND COALESCE(patientUid,'') NOT IN (" + IN3 + ") UNION SELECT original FROM edit) WHERE n IS NOT NULL AND n NOT IN (SELECT name FROM file) LIMIT 2000").all().map(r => r.n);
 
   // ---- Orthanc follows the records: one DICOM file per live JPEG image ----
   async function feedOne(uid) {
@@ -162,7 +165,8 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     const set = (instance, s, note) => P("INSERT INTO dicom(image,instance,sig,note) VALUES(?,?,?,?) ON CONFLICT(image) DO UPDATE SET instance=excluded.instance,sig=excluded.sig,note=excluded.note").run(uid, instance, s, note);
     if (!cur && !live) return set(null, "none", null);
     if (!(await keepLocal(name))) return; // not here yet
-    if (cur && cur.instance) { try { await orthanc.del("/instances/" + cur.instance); } catch (e) { if (e.status !== 404) throw e; } tx(() => { set(null, null, null); P("UPDATE file SET instance=NULL WHERE instance=?").run(cur.instance); }); }
+    if (cur && cur.instance) { const was = P("SELECT name FROM file WHERE instance=?").get(cur.instance); if (was && was.name !== name) await keepLocal(was.name);   // the original of an adjusted picture stays here
+      try { await orthanc.del("/instances/" + cur.instance); } catch (e) { if (e.status !== 404) throw e; } tx(() => { set(null, null, null); P("UPDATE file SET instance=NULL WHERE instance=?").run(cur.instance); }); }
     if (!live) return set(null, "none", null);
     const bytes = fs.readFileSync(local(name)), w = name.endsWith(".jpg") ? wrap.build(f, { image: uid, study: im.fields.StudyUid, patient: im.fields.PatientUid }, bytes) : null;
     if (!w) return set(null, sig, "kept as a file: the DICOM viewers cannot show this type");
@@ -184,7 +188,7 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
   }
   const stale = () => { const fed = +((P("SELECT v FROM meta WHERE k='fed'").get() || {}).v || 0); return { fed, rows: P("SELECT uid,kind,seq FROM rec WHERE seq>? ORDER BY seq LIMIT 200").all(fed) }; };
   async function feed() {
-    await dropStored();
+    await dropStored(); if (!orthanc) return;   // without the DICOM engine the hub's own files are the copy
     for (const r of P("SELECT uid FROM rec WHERE kind='image' AND json_extract(fields,'$.File') IN (SELECT name FROM file) AND uid NOT IN (SELECT image FROM dicom WHERE sig IS NOT NULL) LIMIT 5000").all()) await feedOne(r.uid);
     for (let s = stale(); s.rows.length; s = stale()) {
       for (const r of s.rows) { if (r.kind === "image") await feedOne(r.uid); else for (const i of P(r.kind === "patient" ? "SELECT uid FROM rec WHERE kind='image' AND patientUid=?" : "SELECT uid FROM rec WHERE kind='image' AND studyUid=?").all(r.uid)) await feedOne(i.uid); }
@@ -194,7 +198,7 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
   let again = false, feedError = "", closed = false;
   function feedSoon() { if (closed) return Promise.resolve(); if (feeding) { again = true; return feeding; } return (feeding = (async () => { try { do { again = false; await feed(); } while (again); feedError = ""; } catch (e) { if (feedError !== e.message) log("sync", "Waiting for Orthanc: " + e.message); feedError = e.message; } finally { feeding = null; } })()); }
   async function audit() { // images removed from Orthanc by hand are put back
-    const have = new Set(await orthanc.get("/instances")); for (const r of P("SELECT image,instance FROM dicom WHERE instance IS NOT NULL").all()) if (!have.has(r.instance)) { const n = load(r.image).fields.File; await readFile(n); P("UPDATE dicom SET sig=NULL,instance=NULL WHERE image=?").run(r.image); } await feedSoon(); }
+    if (!orthanc) return; const have = new Set(await orthanc.get("/instances")); for (const r of P("SELECT image,instance FROM dicom WHERE instance IS NOT NULL").all()) if (!have.has(r.instance)) { const n = load(r.image).fields.File; await readFile(n); P("UPDATE dicom SET sig=NULL,instance=NULL WHERE image=?").run(r.image); } await feedSoon(); }
   // ---- looking after the data ----
   // rereads the files that were checked longest ago; all of them within about a month
   async function check(limit, days = 30) {
@@ -216,12 +220,13 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
 
   // ---- what the owner sees (behind Umbrel's login) ----
   const label = r => { if (!r) return ""; const p = r.kind === "patient" ? r : load(r.fields.PatientUid || ""); const n = p ? [p.fields.FirstName, p.fields.LastName].filter(Boolean).join(" ") + (p.fields.PatientNo ? " (" + p.fields.PatientNo + ")" : "") : "unknown patient"; return n + (r.kind === "study" ? ", study of " + (r.fields.StudyDate || "") : r.kind === "image" ? ", image of " + (r.fields.ImageDate || "") : ""); };
-  const devName = id => id === "hub" ? "Umbrel" : ((P("SELECT name FROM device WHERE id=?").get(id || "") || {}).name || "a PC");
+  const devName = id => id === "hub" ? "Server" : ((P("SELECT name FROM device WHERE id=?").get(id || "") || {}).name || "a PC");
   const norm = s => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const age = p => day(p.created) ? String(p.created) : "9999";   // without a readable date a record never counts as the oldest
   function duplicates() {
     const g = new Map(), dismissed = new Set(P("SELECT k FROM meta WHERE k LIKE 'notdup:%'").all().map(r => r.k.slice(7))), out = [];
     for (const r of P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0").all()) { const f = JSON.parse(r.fields); const key = [norm(f.FirstName), norm(f.LastName)].sort().join("|"); for (const k of new Set([key.length > 1 ? "n" + key : "", f.PatientNo ? "i" + norm(f.PatientNo) : ""])) if (k) { if (!g.has(k)) g.set(k, []); g.get(k).push(r.uid); } }
-    const seen = new Set(); for (const [k, u] of g) if (u.length > 1) { const key = [...u].sort().join(","); if (seen.has(key) || dismissed.has(sha(key))) continue; seen.add(key); out.push({ key: sha(key), reason: k[0] === "i" ? "same patient number" : "same name", patients: u.map(x => { const p = load(x); return { uid: x, label: label(p), created: p.fields.PCreatedOn || "", archived: !!p.fields.Archived, studies: P("SELECT COUNT(*) c FROM rec WHERE kind='study' AND patientUid=? AND deleted=0").get(x).c }; }) }); }
+    const seen = new Set(); for (const [k, u] of g) if (u.length > 1) { const key = [...u].sort().join(","); if (seen.has(key) || dismissed.has(sha(key))) continue; seen.add(key); out.push({ key: sha(key), reason: k[0] === "i" ? "same patient number" : "same name", patients: u.map(x => { const p = load(x); return { uid: x, label: label(p), created: p.fields.PCreatedOn || "", archived: !!p.fields.Archived, studies: P("SELECT COUNT(*) c FROM rec WHERE kind='study' AND patientUid=? AND deleted=0").get(x).c }; }).sort((a, b) => age(a).localeCompare(age(b)) || a.uid.localeCompare(b.uid)) }); }
     return out.slice(0, 100);
   }
   const count = kind => P("SELECT COUNT(*) c FROM rec WHERE kind=? AND deleted=0").get(kind).c, archivedCount = () => P("SELECT COUNT(*) c FROM rec WHERE kind='patient' AND deleted=0 AND json_extract(fields,'$.Archived')>0").get().c;
@@ -253,11 +258,13 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
   const recall = () => P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0 AND json_extract(fields,'$.ArchivedIn') IS NOT NULL AND COALESCE(json_extract(fields,'$.Archived'),0)=0").all().filter(r => away(r.uid)).map(r => { const f = JSON.parse(r.fields); return { label: label({ kind: "patient", fields: f }), file: f.ArchivedIn }; });
   const archived = q => P("SELECT uid,fields,vers FROM rec WHERE kind='patient' AND deleted=0 AND json_extract(fields,'$.Archived')>0").all().map(r => { const f = JSON.parse(r.fields); return { uid: r.uid, label: label({ kind: "patient", fields: f }), freed: f.Archived >= 2, file: f.Archived === 3 ? f.ArchivedIn || "an archive file" : "", until: f.Archived === 3 ? JSON.parse(r.vers).Archived[2] + keepDays * 864e5 : 0 }; }).filter(x => !q || norm(x.label).includes(norm(q))).sort((a, b) => a.label.localeCompare(b.label));
   function unarchive(uid) { const r = load(uid); if (!r || r.kind !== "patient" || !r.fields.Archived) throw bad("not in the archive", 404); if (r.fields.Archived === 3 && away(uid)) throw bad("the images are only in " + r.fields.ArchivedIn + ". Open that file in DS Viewer Sync, with the button Archive...", 409); own([{ kind: "patient", uid, fields: { Archived: 0, ArchivedIn: null } }]); }
-  const overview = () => ({ port: +process.env.SYNC_PORT || 7785, patients: count("patient") - archivedCount(), archived: archivedCount(), studies: count("study"), images: count("image"), missing: needed().length, waiting: P("SELECT COUNT(*) c FROM rec WHERE kind='image' AND deleted=0 AND COALESCE(patientUid,'') NOT IN (" + IN3 + ") AND uid NOT IN (SELECT image FROM dicom WHERE sig IS NOT NULL)").get().c, recall: recall(), asFiles: P("SELECT COUNT(*) c FROM dicom WHERE note IS NOT NULL").get().c, error: feedError,
+  // what is in the recycle bin together with its patient or study is not counted
+  const shown = kind => P("SELECT COUNT(*) c FROM rec WHERE deleted=0 AND kind=? AND COALESCE(patientUid,'') NOT IN (SELECT uid FROM rec WHERE deleted=1) AND COALESCE(studyUid,'') NOT IN (SELECT uid FROM rec WHERE deleted=1)").get(kind).c;
+  const overview = () => ({ port: +process.env.SYNC_PORT || 7785, patients: count("patient") - archivedCount(), archived: archivedCount(), studies: shown("study"), images: shown("image"), missing: needed().length, waiting: !orthanc ? 0 : P("SELECT COUNT(*) c FROM rec WHERE kind='image' AND deleted=0 AND COALESCE(patientUid,'') NOT IN (" + IN3 + ") AND uid NOT IN (SELECT image FROM dicom WHERE sig IS NOT NULL)").get().c, recall: recall(), asFiles: P("SELECT COUNT(*) c FROM dicom WHERE note IS NOT NULL").get().c, error: feedError,
     devices: P("SELECT id,name,created,lastSeen,pulled,status FROM device WHERE revoked=0 ORDER BY created").all().map(d => Object.assign({}, d, { behind: P("SELECT COUNT(*) c FROM rec WHERE seq>?").get(d.pulled).c, status: d.status ? JSON.parse(d.status) : null })),
     conflicts: P("SELECT * FROM conflict WHERE done=0 ORDER BY n DESC LIMIT 200").all().map(c => Object.assign({}, c, { label: label(load(c.uid)), device: devName(c.device), otherDevice: c.otherDevice ? devName(c.otherDevice) : "" })), duplicates: duplicates(), merges: merges(), disk: disk(), health: health() });
   // a change made by the owner on this page
-  const own = list => { tx(() => { for (const c of list) applyOne("hub", clean({ id: crypto.randomBytes(16).toString("hex"), kind: c.kind, uid: c.uid, fields: c.fields, seen: seq, at: now() })); }); news(); };
+  const own = (list, also) => { tx(() => { for (const c of list) applyOne("hub", clean({ id: crypto.randomBytes(16).toString("hex"), kind: c.kind, uid: c.uid, fields: c.fields, seen: seq, at: now() })); if (also) also(); }); news(); };
   function addDevice(name) {
     name = String(name || "").trim().slice(0, 60); if (!name) throw bad("give the PC a name"); const id = crypto.randomBytes(16).toString("hex"), key = crypto.randomBytes(24).toString("hex");
     P("INSERT INTO device(id,name,keyhash,created) VALUES(?,?,?,?)").run(id, name, sha(key), now()); log("sync", "PC " + name + " added"); return { id, name, code: key + "." + tls().fingerprint };
@@ -301,21 +308,25 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     list.sort((a, b) => b.at.localeCompare(a.at) || a.uid.localeCompare(b.uid));
     return { total: list.length, items: list.slice(0, Math.max(1, Math.min(200, limit))).map(p => Object.assign(p, { studies: P("SELECT uid,fields,(SELECT COUNT(*) FROM rec i WHERE i.kind='image' AND i.deleted=0 AND i.studyUid=rec.uid) n FROM rec WHERE kind='study' AND deleted=0 AND patientUid=?").all(p.uid).map(s => { const f = JSON.parse(s.fields); return { uid: s.uid, date: f.StudyDate || "", layout: f.SAlignment || 0, description: f.SDescription || "", images: s.n }; }).sort((a, b) => b.date.localeCompare(a.date)) })) };
   }
-  function frames(uid) {
-    const s = load(uid); if (!s || s.kind !== "study" || s.fields.Deleted) throw bad("no such study", 404); const p = load(s.fields.PatientUid || ""), pf = p ? p.fields : {}, count = FRAMES[s.fields.SAlignment] || 1, cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-    const list = P("SELECT uid FROM rec WHERE studyUid=? AND kind='image' AND deleted=0").all(uid).map(r => load(r.uid)).filter(i => i.fields.File).sort((a, b) => cmp(a.fields.ImageDate || "", b.fields.ImageDate || "") || cmp(a.uid, b.uid));
+  function placed(uid, count) {
+    const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0, list = P("SELECT uid FROM rec WHERE studyUid=? AND kind='image' AND deleted=0").all(uid).map(r => load(r.uid)).filter(i => i.fields.File).sort((a, b) => cmp(a.fields.ImageDate || "", b.fields.ImageDate || "") || cmp(a.uid, b.uid));
     // the same rule as on the PCs (Store.Place): the earliest picture keeps its frame, a later one in the same frame takes the next empty one
     const used = new Set(), late = [], at = new Map(); for (const i of list) { const n = i.fields.IArrayPos || 0; if (n < 0 || n >= count || used.has(n)) late.push(i); else { used.add(n); at.set(i.uid, n); } }
-    for (const i of late) { let n = 0; while (n < count && used.has(n)) n++; if (n < count) { used.add(n); at.set(i.uid, n); } }
-    const show = i => { const f = i.fields, ext = f.File.split(".").pop(); return { uid: i.uid, pos: at.has(i.uid) ? at.get(i.uid) : -1, kind: ext === "jpg" || ext === "bmp" ? "picture" : ext === "avi" || ext === "mp4" ? "video" : "file", here: !!fileRow(f.File), file: f.File.slice(0, 16), date: f.ImageDate || "", mode: f.AcquireMode || 0, comment: f.IComments || "", voice: !!f.Wav, teeth: [...String(f.TLocation || "")].map((c, n) => n && c === "1" ? n : 0).filter(Boolean) }; };
+    for (const i of late) { let n = 0; while (n < count && used.has(n)) n++; if (n < count) { used.add(n); at.set(i.uid, n); } } return { list, at };
+  }
+  const editing = makeEdit({ P, load, own: (...a) => own(...a), putFile, readFile, fileRow, bad, label, devName, norm, FRAMES, log, places: uid => placed(uid, FRAMES[load(uid).fields.SAlignment] || 1).at });
+  function frames(uid) {
+    const s = load(uid); if (!s || s.kind !== "study" || s.fields.Deleted) throw bad("no such study", 404); const p = load(s.fields.PatientUid || ""), pf = p ? p.fields : {}, count = FRAMES[s.fields.SAlignment] || 1;
+    const { list, at } = placed(uid, count);
+    const show = i => { const f = i.fields, ext = f.File.split(".").pop(); return { uid: i.uid, pos: at.has(i.uid) ? at.get(i.uid) : -1, kind: ext === "jpg" || ext === "bmp" ? "picture" : ext === "avi" || ext === "mp4" ? "video" : "file", here: !!fileRow(f.File), file: f.File.slice(0, 16), ext, date: f.ImageDate || "", mode: f.AcquireMode || 0, comment: f.IComments || "", voice: !!f.Wav, ops: editing.about(i), teeth: [...String(f.TLocation || "")].map((c, n) => n && c === "1" ? n : 0).filter(Boolean) }; };
     return { uid, layout: s.fields.SAlignment || 0, count, date: s.fields.StudyDate || "", description: s.fields.SDescription || "", comment: s.fields.SComments || "", patient: { uid: p ? p.uid : "", first: pf.FirstName || "", last: pf.LastName || "", number: pf.PatientNo || "", comment: pf.PComments || "", archived: pf.Archived || 0, archivedIn: pf.ArchivedIn || "" }, images: list.map(show).sort((a, b) => (a.pos < 0) - (b.pos < 0) || a.pos - b.pos) };
   }
-  async function picture(uid, res) {
-    const i = load(uid); if (!i || i.kind !== "image" || !i.fields.File || !/\.(jpg|bmp)$/.test(i.fields.File)) throw bad("no picture", 404); const g = await readFile(i.fields.File); if (!g) throw bad("not here yet", 404);
+  async function picture(uid, res, original) {
+    const i = load(uid); if (!i || i.kind !== "image" || !i.fields.File || !/\.(jpg|bmp)$/.test(i.fields.File)) throw bad("no picture", 404); const g = await readFile(original ? await editing.original(uid) : i.fields.File); if (!g) throw bad("not here yet", 404);
     res.writeHead(200, { "content-type": i.fields.File.endsWith(".bmp") ? "image/bmp" : "image/jpeg", "content-length": g.size, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff" }); if (g.body) return res.end(g.body); return fs.createReadStream(g.path).on("error", () => res.destroy()).pipe(res);
   }
   const notDuplicate = key => { if (!/^[0-9a-f]{64}$/.test(key || "")) throw bad("bad key"); P("INSERT OR IGNORE INTO meta(k,v) VALUES(?,'1')").run("notdup:" + key); };
-  const bin = () => P("SELECT uid FROM rec WHERE deleted=1 AND uid NOT IN (SELECT src FROM merged WHERE undone=0) ORDER BY seq DESC LIMIT 200").all().map(r => { const x = load(r.uid); return { uid: r.uid, kind: x.kind, label: label(x), at: (x.vers.Deleted || [])[2] || 0, device: devName((x.vers.Deleted || [])[1]) }; });
+  const bin = () => editing.bin().items;
   const restore = uid => { const r = load(uid); if (!r || !r.fields.Deleted) throw bad("not in the bin", 404); const list = [{ kind: r.kind, uid, fields: { Deleted: 0 } }]; for (const u of [r.fields.StudyUid, r.fields.PatientUid]) { const p = u && load(u); if (p && p.fields.Deleted) list.push({ kind: p.kind, uid: u, fields: { Deleted: 0 } }); } own(list); };
   // the Studies page must not delete or re-assign what DS Viewer manages: the PCs would put it back
   const studyOf = studyUid => { const m = /^2\.25\.(\d{1,39})$/.exec(studyUid || ""), r = m && P("SELECT uid FROM rec WHERE uid=? AND kind='study'").get(hex32(m[1])); return r ? r.uid : ""; }, managesStudy = studyUid => !!studyOf(studyUid);
@@ -327,7 +338,7 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
   async function handle(req, res) {
     const u = new URL(req.url, "http://x"), m = req.method, key = /^Bearer ([0-9a-f]{48})$/.exec(req.headers.authorization || ""), d = key && P("SELECT * FROM device WHERE keyhash=? AND revoked=0").get(sha(key[1]));
     if (!d) { await new Promise(r => setTimeout(r, 400)); return json(res, 401, { error: "this PC is not linked (or was removed)" }); }
-    if (u.pathname === "/sync/hello" && m === "GET") { P("UPDATE device SET lastSeen=? WHERE id=?").run(now(), d.id); return json(res, 200, { name: d.name, last: seq, now: now() }); }
+    if (u.pathname === "/sync/hello" && m === "GET") { P("UPDATE device SET lastSeen=? WHERE id=?").run(now(), d.id); return json(res, 200, { name: d.name, last: seq, now: now(), pc: process.env.SERVER_PC === "1" }); }
     if (u.pathname === "/sync/push" && m === "POST") return json(res, 200, push(d.id, await body(req, 32e6)));
     if (u.pathname === "/sync/pull" && m === "GET") return json(res, 200, pull(d.id, u.searchParams.get("since")));
     if (u.pathname === "/sync/wait" && m === "GET") return json(res, 200, await wait(+u.searchParams.get("since") || 0, 25000, res));
@@ -347,7 +358,7 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     const p = u.pathname, m = req.method; let r;
     try {
       if (p === "/api/sync" && m === "GET") return send(res, 200, overview());
-      if (p === "/api/sync/bin" && m === "GET") return send(res, 200, { items: bin() });
+      const done = await editing.api(req, p, m, u.searchParams, readJson); if (done !== undefined) return send(res, 200, done);
       if (p === "/api/sync/devices" && m === "POST") return send(res, 200, addDevice((await readJson(req)).name));
       if ((r = /^\/api\/sync\/devices\/([0-9a-f]{32})$/.exec(p)) && m === "DELETE") { removeDevice(r[1]); return send(res, 200, { ok: true }); }
       if ((r = /^\/api\/sync\/conflicts\/(\d+)$/.exec(p)) && m === "POST") { settle(r[1], (await readJson(req)).action); return send(res, 200, { ok: true }); }
@@ -356,16 +367,16 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
       if ((r = /^\/api\/sync\/patient\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return send(res, 200, look(r[1]));
       if (p === "/api/sync/patients" && m === "GET") return send(res, 200, patients(String(u.searchParams.get("q") || "").slice(0, 80), +u.searchParams.get("limit") || 30));
       if ((r = /^\/api\/sync\/frames\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return send(res, 200, frames(r[1]));
-      if ((r = /^\/api\/sync\/image\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return await picture(r[1], res);
+      if ((r = /^\/api\/sync\/image\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return await picture(r[1], res, u.searchParams.get("original") === "1");
       if (p === "/api/sync/quiet" && m === "GET") { const l = quiet(u.searchParams.get("years")); return send(res, 200, { total: l.length, images: l.reduce((n, x) => n + x.images, 0), size: l.reduce((n, x) => n + x.size, 0), items: l }); }
       if (p === "/api/sync/archive" && m === "POST") { const b = await readJson(req); return send(res, 200, archive(b.years, b.uids, b.free === true)); }
       if (p === "/api/sync/archived" && m === "GET") { const l = archived(u.searchParams.get("q")); return send(res, 200, { total: l.length, items: l.slice(0, 200) }); }
       if (p === "/api/sync/unarchive" && m === "POST") { unarchive((await readJson(req)).uid); return send(res, 200, { ok: true }); }
       if (p === "/api/sync/check" && m === "POST") { const n = await check(1e9, 0); return send(res, 200, { damaged: n, files: health().files }); }
       if (p === "/api/sync/notduplicate" && m === "POST") { notDuplicate((await readJson(req)).key); return send(res, 200, { ok: true }); }
-      if (p === "/api/sync/restore" && m === "POST") { restore((await readJson(req)).uid); return send(res, 200, { ok: true }); }
+      if (p === "/api/sync/restore" && m === "POST") { const b = await readJson(req); for (const x of Array.isArray(b.uids) ? b.uids.slice(0, 500) : [b.uid]) { const d = load(x); if (d && !d.fields.Deleted && Array.isArray(b.uids)) continue; restore(x); } return send(res, 200, { ok: true }); }
       return send(res, 404, { error: "not found" });
     } catch (e) { if (e.expose) return send(res, e.status, { error: e.message }); throw e; }
   }
-  return { push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
+  return { editing, push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
 };
