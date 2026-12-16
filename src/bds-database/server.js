@@ -216,11 +216,12 @@ async function bookedToday(now) {      // today's appointments and the visit que
   const day = cal.wallOf(new Date().toISOString()).slice(0, 10), ev = ((await cal.events(day, day, now)).events || []).filter(e => e.unid && !/cancel|declin|pending|not\s*kept|no.?show/i.test(e.status)).map(e => ({ unid: e.unid, name: e.title, id: e.id13, acc: e.acc, dep: e.dep, plan: e.plan, file: "" }));
   let q = []; try { q = await visitQueue(); } catch (e) { if (e.status === 401 || e.status === 409) throw e; } return ev.concat(q.filter(r => r.date === day).map(r => ({ unid: r.unid, name: r.name, id: r.id, acc: r.acc, dep: "", plan: r.plan, file: "" })));
 }
+const eMDrow = unid => { const s = lastSeen.get(unid); return s ? s.r : store.patient(unid); };      // what eMD said about this patient: the last search, otherwise what was kept when the patient was opened
 const visitQueue = async () => { if (!QUEUE.rows || Date.now() - QUEUE.t > 60e3) { if (!QUEUE.job) QUEUE.job = emd.queue().then(r => { QUEUE.rows = r; QUEUE.t = Date.now(); }).finally(() => { QUEUE.job = null; }); await QUEUE.job; } return QUEUE.rows; };      // one eMD request a minute at most, shared by every screen
 const picture = (res, g) => { res.writeHead(200, { "content-type": g.type, "content-length": g.body.length, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" }); res.end(g.body); };
 async function linkRoutes(req, res, p, user, q, J) {
   need(user, "settings"); const m = req.method, act = p.slice(13), key = String(q.get("key") || "");
-  if (act === "" && m === "GET") return send(res, 200, await links.list({ kind: ["check", "linked", "skip"].includes(q.get("kind")) ? q.get("kind") : "check", q: String(q.get("q") || "").slice(0, 80), from: q.get("from") }));
+  if (act === "" && m === "GET") return send(res, 200, await links.list({ kind: ["check", "linked", "skip", "double"].includes(q.get("kind")) ? q.get("kind") : "check", q: String(q.get("q") || "").slice(0, 80), from: q.get("from") }));
   if (act === "/person" && m === "GET") { audit(user, "xray.check", undefined, { key }); return send(res, 200, await links.person(key)); }
   if (act === "/image" && m === "GET") return picture(res, await links.image(key, String(q.get("id") || "")));
   if (m !== "POST") return send(res, 404, { code: "not_found" }); if (String(req.headers["content-type"] || "").split(";")[0] !== "application/json") return send(res, 400, { code: "bad_request", message: "Not allowed." });      // a form on another website cannot send this
@@ -228,7 +229,7 @@ async function linkRoutes(req, res, p, user, q, J) {
   if (act === "/start") { links.start(); audit(user, "xray.match.on"); } else if (act === "/stop") { links.halt(); audit(user, "xray.match.off"); }
   else if (act === "/fresh") { links.fresh(b.on === true); audit(user, b.on === true ? "xray.new.on" : "xray.new.off"); }
   else if (act === "/link") { const seen = lastSeen.get(id); links.link(k, links.option(k, id) || (seen && seen.r), user); audit(user, "xray.link", id, { key: k }); }      // the name and ID always come from eMD, never from the browser
-  else if (act === "/unlink") { links.unlink(k); audit(user, "xray.unlink", undefined, { key: k }); } else if (act === "/name") { links.correct(k); audit(user, "xray.name", undefined, { key: k }); } else if (act === "/skip") { links.skip(k); audit(user, "xray.skip", undefined, { key: k }); } else return send(res, 404, { code: "not_found" });
+  else if (act === "/same" || act === "/notsame") { links.account(k, id, act === "/same", user); audit(user, act === "/same" ? "xray.link" : "xray.unlink", id, { key: k }); } else if (act === "/unlink") { links.unlink(k); audit(user, "xray.unlink", undefined, { key: k }); } else if (act === "/name") { links.correct(k); audit(user, "xray.name", undefined, { key: k }); } else if (act === "/skip") { links.skip(k); audit(user, "xray.skip", undefined, { key: k }); } else return send(res, 404, { code: "not_found" });
   if (["/link", "/unlink", "/name"].includes(act)) await Promise.race([links.named(), new Promise(r => setTimeout(r, 4000))]);      // a corrected name is usually done at once; a big DICOM study goes on by itself
   return send(res, 200, { ok: true });
 }
@@ -408,14 +409,14 @@ async function api(req, res, p, user, url) {
   if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
     need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || ""));
     if (!seen && !store.patient(String(b.unid || ""))) return send(res, 409, { code: "search_again", message: "Search for the patient again, then open them." });
-    const pt = seen ? store.upsertPatient(seen.r) : store.patient(b.unid); audit(user, "open", pt.unid);
+    const pt = seen ? store.upsertPatient(seen.r) : store.patient(b.unid); audit(user, "open", pt.unid); links.opened(pt).catch(e => console.error("second account", e));
     store.touchRecent(pt, user);      // the practice-wide recently opened list
     return send(res, 200, { patient: pt });
   }
   if (p === "/api/imglinks" || p.startsWith("/api/imglinks/")) return linkRoutes(req, res, p, user, url.searchParams, J);
   let mm = /^\/api\/patients\/([0-9A-F]{32})\/xrays(\/image)?$/.exec(p);      // the linked X-rays, straight from the DICOM Server app; nothing is copied
   if (mm && m === "GET") {
-    need(user, "img.read"); if (!mm[2]) { audit(user, "xray.list", mm[1]); return send(res, 200, await links.ofPatient(mm[1])); }
+    need(user, "img.read"); if (!mm[2]) { audit(user, "xray.list", mm[1]); await links.opened(eMDrow(mm[1])); return send(res, 200, await links.ofPatient(mm[1])); }
     const k = String(url.searchParams.get("key") || ""); if (!links.belongs(mm[1], k)) return send(res, 404, { code: "not_found", message: "Those images are not linked to this patient." }); audit(user, "xray.view", mm[1]); return picture(res, await links.image(k, String(url.searchParams.get("id") || "")));
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})$/.exec(p);
