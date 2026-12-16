@@ -32,6 +32,7 @@
   <button type="button" class="mb-btn" role="tab" data-v="export" aria-selected="false">Export</button>
   <button type="button" class="mb-btn" role="tab" data-v="devices" aria-selected="false">Devices</button>
   <button type="button" class="mb-btn" role="tab" data-v="sync" aria-selected="false">PC Sync</button>
+  <button type="button" class="mb-btn" role="tab" data-v="bin" aria-selected="false">Recycle bin</button>
 </nav>
 
 <main class="wrap">
@@ -67,12 +68,18 @@
   <!-- DS Viewer: the same frames as on the practice PCs -->
   <section data-view="frames" hidden>
     <div class="dv" id="dv">
-      <aside class="card dv-side"><input id="dvQ" type="search" placeholder="Search name or number" aria-label="Search patients" autocomplete="off"><div id="dvList" class="dv-list"></div></aside>
+      <aside class="card dv-side"><input id="dvQ" type="search" placeholder="Search name or number" aria-label="Search patients" autocomplete="off"><button class="btn small" id="dvNew" type="button">New patient</button><div id="dvList" class="dv-list"></div></aside>
       <div class="dv-main" id="dvMain"><div class="card dv-hint muted" id="dvHint">Choose a study to see its images in the DS Viewer frames.</div>
         <div id="dvOpen" hidden>
-          <div class="dv-bar"><button class="btn small" id="dvBack">Patients</button><div class="grow"><b id="dvName"></b><div class="small" id="dvSub"></div></div><button class="btn small" id="dvBig" aria-pressed="false">Larger</button><button class="btn small" id="dvFull" aria-pressed="false">Full screen</button></div>
+          <div class="dv-bar"><button class="btn small" id="dvBack">Patients</button><div class="grow"><b id="dvName"></b><div class="small" id="dvSub"></div></div><button class="btn small" id="dvStudy">Study</button><button class="btn small" id="dvAdj">Adjust images</button><button class="btn small" id="dvBig" aria-pressed="false">Larger</button><button class="btn small" id="dvFull" aria-pressed="false">Full screen</button></div>
           <div class="dv-scroll" id="dvScroll"><div class="dv-stage" id="dvStage"></div></div>
-          <div class="dv-info" id="dvInfo"></div>
+          <div class="dv-tools" id="dvTools" hidden>
+            <div class="dv-row"><b id="adN"></b><span class="grow"></span><button class="btn small" id="adAll">Select all</button><button class="btn small" id="adNone">Select none</button></div>
+            <div class="dv-row"><button class="btn small" data-ad="left">Rotate left</button><button class="btn small" data-ad="right">Rotate right</button><button class="btn small" data-ad="fh">Flip left-right</button><button class="btn small" data-ad="fv">Flip top-bottom</button><button class="btn small" data-ad="inv">Invert</button><button class="btn small" data-ad="orig">Original</button></div>
+            <div class="dv-sl"><label>Brightness <output></output><input type="range" data-sl="b" min="40" max="220" value="100"></label><label>Contrast <output></output><input type="range" data-sl="c" min="40" max="260" value="100"></label><label>Midtones <output></output><input type="range" data-sl="g" min="40" max="250" value="100"></label><label>Sharpness <output></output><input type="range" data-sl="s" min="0" max="100" value="0"></label></div>
+            <div class="dv-row"><button class="btn small danger" id="adDel">Delete</button><span class="grow small" id="adSay" role="status"></span><button class="btn small" id="adNo">Cancel</button><button class="btn small primary" id="adYes">Save</button></div>
+          </div>
+          <div class="dv-info" id="dvInfo"></div><input type="file" id="dvFile" accept="image/*" multiple hidden>
         </div>
       </div>
     </div>
@@ -151,7 +158,16 @@
     <section class="card"><h2>Archive</h2><p class="muted small">Patients without new X-rays or changes for a long time can be taken out of DS Viewer. Nothing is deleted: they stay on this server and can be brought back at any time. To move them to a file on a USB drive and save the space, use <b>Archive...</b> in DS Viewer Sync on a PC.</p><div id="arCall"></div>
       <div class="row2"><label>No activity for at least (years)<input type="number" id="arY" min="10" max="100" step="1" value="10"></label></div><div class="acts"><button class="btn small" id="arGo">Show these patients</button><button class="btn small" id="arList">Show the archive</button></div><div id="arRes" class="small"></div></section>
     <section class="card"><h2>Storage and file checks</h2><div id="syHealth" class="small"></div><div class="acts"><button class="btn small" id="syCheck">Check all files now</button></div></section>
-    <section class="card"><h2>Deleted in DS Viewer</h2><p class="muted small">Nothing is destroyed. The latest 200 deleted items can be put back here.</p><div class="acts"><button class="btn small" id="syBinGo">Show deleted items</button></div><div id="syBin" class="small"></div></section>
+  </section>
+
+  <!-- Recycle bin -->
+  <section data-view="bin" hidden>
+    <section class="card"><h2>Recycle bin</h2>
+      <p class="muted small">Everything deleted here or in DS Viewer on a PC waits here. Nothing is removed for good, and everything can be put back.</p>
+      <div class="row2"><label>Search<input id="bnQ" type="search" placeholder="Name or number" autocomplete="off"></label><label>Show<select id="bnK"><option value="">Everything</option><option value="patient">Patients</option><option value="study">Studies</option><option value="image">Images</option></select></label></div>
+      <div class="acts" id="bnActs" hidden><button class="btn small primary" id="bnBack">Put back</button><button class="btn small" id="bnNone">Clear</button></div>
+      <div id="bnList" class="small"></div><div class="center"><button class="btn small" id="bnMore" hidden>Show more</button></div>
+    </section>
   </section>
 
   <!-- Settings -->

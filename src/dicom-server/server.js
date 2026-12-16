@@ -19,12 +19,13 @@ for (const d of [IMPORT_DIR, EXPORT_DIR]) { try { fs.mkdirSync(d, { recursive: t
 const events = [];
 const log = (kind, msg) => { events.unshift({ at: Date.now(), kind, msg: String(msg).slice(0, 300) }); events.length = Math.min(events.length, 200); };
 const settings = makeSettings(DATA);
-const orthanc = makeOrthanc({ url: process.env.ORTHANC_URL || "http://orthanc:8042", user: process.env.ORTHANC_USER || "orthanc", password: process.env.ORTHANC_PASSWORD || "" });
+const orthanc = makeOrthanc({ url: process.env.ORTHANC_URL === "none" ? "http://127.0.0.1:9" : process.env.ORTHANC_URL || "http://orthanc:8042", user: process.env.ORTHANC_USER || "orthanc", password: process.env.ORTHANC_PASSWORD || "" });
 const importer = makeImporter({ orthanc, dataDir: DATA, log, getSettings: settings.get });
 const exporter = makeExporter({ orthanc, unzip: importer.unzip, exportDir: EXPORT_DIR, tmpDir: path.join(DATA, "import-tmp"), log, owner });
 const version = makeVersion({ dataDir: DATA, version: VERSION, id: "joolay-dicom-server" });
 const SYNC_PORT = +(process.env.SYNC_PORT || 7785);
-const sync = makeSync({ dataDir: DATA, orthanc, log });   // keeps the practice PCs' DS Viewer databases in step (own encrypted port, one key per PC)
+const ENGINE = process.env.ORTHANC_URL !== "none";   // a PC can be the server for the PCs without the DICOM engine (see pc.js)
+const sync = makeSync({ dataDir: DATA, orthanc: ENGINE ? orthanc : null, log });   // keeps the practice PCs' DS Viewer databases in step (own encrypted port, one key per PC)
 if (process.env.NO_WATCH !== "1") { importer.watch(IMPORT_DIR); importer.housekeeping(IMPORT_DIR); setInterval(() => importer.housekeeping(IMPORT_DIR), 6 * 3600e3).unref(); }
 
 const send = (res, code, data, type = "application/json") => { const b = type === "application/json" ? JSON.stringify(data) : data; res.writeHead(code, { "content-type": type + (type.startsWith("text/") || type === "application/json" ? "; charset=utf-8" : ""), "cache-control": "no-store" }); res.end(b); };

@@ -26,7 +26,7 @@
     qa("#tabs .mb-btn").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-v") === v)); });
     var g = document.querySelector("[data-settings]"); if (g) g.setAttribute("aria-pressed", String(v === "settings"));
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
-    ({ dash: loadDash, studies: function () { if (!studiesLoaded) loadStudies(true); }, frames: loadFrames, import: loadImport, export: loadExport, devices: loadDevices, sync: loadSync, settings: loadSettings })[v]();
+    ({ dash: loadDash, studies: function () { if (!studiesLoaded) loadStudies(true); }, frames: loadFrames, import: loadImport, export: loadExport, devices: loadDevices, sync: loadSync, bin: function () { loadBin(true); }, settings: loadSettings })[v]();
     window.scrollTo(0, 0);
   }
   qa("#tabs .mb-btn").forEach(function (b) { b.onclick = function () { show(b.getAttribute("data-v")); }; });
@@ -155,14 +155,14 @@
     var q = $("dvQ").value.trim();
     return api("GET", "/api/sync/patients?q=" + encodeURIComponent(q)).then(function (r) {
       if (q !== $("dvQ").value.trim()) return; var key = JSON.stringify(r); if (key === D.list) return; D.list = key;
-      $("dvList").innerHTML = r.items.map(function (p) { return '<div class="dv-p"><div><b>' + esc([p.last, p.first].filter(Boolean).join(", ") || "(no name)") + "</b>" + (p.archived ? ' <span class="chip">archived</span>' : "") + '<div class="muted small">' + esc(p.number) + "</div></div>" + (p.studies.map(function (s) { return '<button type="button" data-fr="' + s.uid + '"><span>' + esc(dsDate(s.date)) + '</span><span class="muted">' + esc(layName(s.layout, s.description)) + " · " + s.images + "</span></button>"; }).join("") || '<div class="muted small">No studies</div>') + "</div>"; }).join("") + (r.total > r.items.length ? '<p class="muted small">' + r.total + " patients. Search to see others.</p>" : "") || '<p class="muted small">' + (q ? "Nobody found." : "No patients yet. Link a practice PC under PC Sync, and its DS Viewer patients appear here.") + "</p>";
-      qa("[data-fr]", $("dvList")).forEach(function (b) { b.onclick = function () { openFrames(b.getAttribute("data-fr")); }; }); mark();
+      $("dvList").innerHTML = r.items.map(function (p) { return '<div class="dv-p"><div class="dv-h"><div class="grow"><b>' + esc([p.last, p.first].filter(Boolean).join(", ") || "(no name)") + "</b>" + (p.archived ? ' <span class="chip">archived</span>' : "") + '<div class="muted small">' + esc(p.number) + '</div></div><button type="button" class="dv-e" data-pa="' + p.uid + '" aria-label="Edit ' + esc([p.first, p.last].filter(Boolean).join(" ") || "patient") + '">Edit</button></div>' + (p.studies.map(function (s) { return '<button type="button" data-fr="' + s.uid + '"><span>' + esc(dsDate(s.date)) + '</span><span class="muted">' + esc(layName(s.layout, s.description)) + " · " + s.images + "</span></button>"; }).join("") || '<div class="muted small">No studies</div>') + "</div>"; }).join("") + (r.total > r.items.length ? '<p class="muted small">' + r.total + " patients. Search to see others.</p>" : "") || '<p class="muted small">' + (q ? "Nobody found." : "No patients yet. Link a practice PC under PC Sync, and its DS Viewer patients appear here.") + "</p>";
+      qa("[data-fr]", $("dvList")).forEach(function (b) { b.onclick = function () { leaveAdjust(function () { openFrames(b.getAttribute("data-fr")); }); }; }); qa("[data-pa]", $("dvList")).forEach(function (b) { b.onclick = function () { leaveAdjust(function () { editPatient(b.getAttribute("data-pa")); }); }; }); mark();
     }).catch(function (e) { D.list = ""; $("dvList").textContent = e.message; });
   }
   function mark() { qa("[data-fr]", $("dvList")).forEach(function (b) { b.setAttribute("aria-current", String(b.getAttribute("data-fr") === D.uid)); }); }
   function openFrames(uid) { D.uid = uid; D.key = ""; D.sel = -1; $("dv").classList.add("has"); mark(); return refreshFrames(); }
   function refreshFrames() {
-    var uid = D.uid; return api("GET", "/api/sync/frames/" + uid).then(function (s) { if (uid !== D.uid) return; var key = JSON.stringify(s); if (key === D.key) return; D.key = key; D.s = s; drawFrames(); })
+    var uid = D.uid; if (A.on) return Promise.resolve(); return api("GET", "/api/sync/frames/" + uid).then(function (s) { if (uid !== D.uid || A.on) return; var key = JSON.stringify(s); if (key === D.key) return; D.key = key; D.s = s; drawFrames(); })
       .catch(function (e) { if (uid !== D.uid) return; D.key = ""; $("dvHint").hidden = false; $("dvOpen").hidden = true; $("dvHint").textContent = e.message === "no such study" ? "This study was deleted in DS Viewer." : e.message; });
   }
   function drawFrames() {
@@ -172,12 +172,12 @@
     var st = $("dvStage"); st.style.setProperty("--ar", w / h); var by = {}; s.images.forEach(function (i) { if (i.pos >= 0) by[i.pos] = i; });
     st.innerHTML = box.map(function (b, n) {
       var i = by[n], pos = "left:" + (b[0] - x0) / w * 100 + "%;top:" + (b[1] - y0) / h * 100 + "%;width:" + b[2] / w * 100 + "%;height:" + b[3] / h * 100 + "%", no = '<span class="no">' + (n + 1) + "</span>";
-      if (!i) return '<div class="fr" style="' + pos + '">' + no + "</div>";
+      if (!i) return '<button type="button" class="fr dv-add" data-add="' + n + '" style="' + pos + '" aria-label="Add a photo to frame ' + (n + 1) + '"><span>+</span>' + no + "</button>";
       var what = i.kind === "picture" ? (i.here ? '<img alt="" draggable="false" src="' + src(i) + '">' : '<span class="say">' + (p.archived === 3 ? "in the archive file" : "not here yet") + "</span>") : '<span class="say">' + (i.kind === "video" ? "Video" : "Other file") + ": open in DS Viewer</span>";
-      return '<button type="button" class="fr full" data-n="' + n + '" style="' + pos + '" aria-label="Image in frame ' + (n + 1) + '">' + what + no + "</button>";
+      return '<button type="button" class="fr full" data-n="' + n + '" style="' + pos + '" aria-label="Image in frame ' + (n + 1) + '">' + what + no + (i.ops ? '<span class="ed">' + (i.ops.flip ? "Edited, mirrored" : "Edited") + "</span>" : "") + "</button>";
     }).join("");
     qa("img", st).forEach(function (i) { i.onerror = function () { i.replaceWith(Object.assign(document.createElement("span"), { className: "say", textContent: "cannot be shown" })); }; });
-    qa("[data-n]", st).forEach(function (b) { b.onclick = function () { var n = +b.getAttribute("data-n"); if (D.sel === n) return enlarge(n); pick(n); }; });
+    qa("[data-n]", st).forEach(function (b) { b.onclick = function () { var n = +b.getAttribute("data-n"); if (A.on) return choose(n); if (D.sel === n) return enlarge(n); pick(n); }; }); qa("[data-add]", st).forEach(function (b) { b.onclick = function () { if (A.on) return; addTo = +b.getAttribute("data-add"); $("dvFile").click(); }; });
     pick(by[D.sel] ? D.sel : -1);
   }
   function src(i) { return "/api/sync/image/" + i.uid + "?v=" + i.file; }
@@ -186,17 +186,118 @@
     D.sel = n; qa("[data-n]", $("dvStage")).forEach(function (b) { b.setAttribute("aria-pressed", String(+b.getAttribute("data-n") === n)); }); var i = n < 0 ? null : at(n), on = {}; if (i) i.teeth.forEach(function (t) { on[t] = 1; });
     var row = function (a, b) { var h = ""; for (var t = a; a < b ? t <= b : t >= b; t += a < b ? 1 : -1) h += '<span class="' + (on[t] ? "on" : "") + '">' + t + "</span>"; return h; }, over = D.s.images.filter(function (x) { return x.pos < 0; }).length;
     $("dvInfo").innerHTML = '<div class="dv-teeth" role="img" aria-label="' + esc(i && i.teeth.length ? "Marked teeth " + i.teeth.join(", ") : "No teeth marked") + '"><i>R</i><div>' + row(1, 16) + row(32, 17) + "</div><i>L</i></div>" +
-      '<div class="grow small">' + (i ? "<b>Frame " + (n + 1) + "</b> · " + esc(MODE[i.mode] || "Imported image") + " · " + esc(dsDate(i.date)) + (i.comment ? "<div>" + esc(i.comment) + "</div>" : "") + (i.voice ? '<div class="muted">Has a voice note. Listen to it in DS Viewer.</div>' : "") : '<span class="muted">Tap an image for its details, tap it again to enlarge it.</span>') + (over ? '<div class="warn-t">' + over + (over === 1 ? " image does" : " images do") + " not fit in this layout. DS Viewer Sync moves such images to an extra study.</div>" : "") + "</div>" + (i && i.kind === "picture" && i.here ? '<button class="btn small primary" id="dvZoom">Enlarge</button>' : "");
+      '<div class="grow small">' + (i ? "<b>Frame " + (n + 1) + "</b> · " + esc(MODE[i.mode] || "Imported image") + " · " + esc(dsDate(i.date)) + (i.ops ? '<div class="warn-t">' + esc(opsText(i.ops)) + "</div>" : "") + (i.comment ? "<div>" + esc(i.comment) + "</div>" : "") + (i.voice ? '<div class="muted">Has a voice note. Listen to it in DS Viewer.</div>' : "") : '<span class="muted">Tap an image for its details, tap it again to enlarge it. Tap an empty frame to add a photo.</span>') + (over ? '<div class="warn-t">' + over + (over === 1 ? " image does" : " images do") + " not fit in this layout. DS Viewer Sync moves such images to an extra study.</div>" : "") + "</div>" + (i ? '<button class="btn small" id="dvEdit">Edit</button>' : "") + (i && i.kind === "picture" && i.here ? '<button class="btn small primary" id="dvZoom">Enlarge</button>' : "");
+    if ($("dvEdit")) $("dvEdit").onclick = function () { editImage(i); };
     if ($("dvZoom")) $("dvZoom").onclick = function () { enlarge(n); };
   }
   function enlarge(n) {
     var s = D.s, l = s.images.filter(function (i) { return i.pos >= 0 && i.kind === "picture" && i.here; }), k = l.indexOf(at(n)); if (k < 0) return; var p = s.patient, name = [p.first, p.last].filter(Boolean).join(" ");
-    openViewer({ series: [{ modality: layName(s.layout, s.description), number: "", description: dsDate(s.date), instances: l.map(function (i) { return i.uid; }), items: l.map(function (i) { return { src: src(i), info: [name, p.number, "Frame " + (i.pos + 1) + " · " + (MODE[i.mode] || "Imported image") + " · " + dsDate(i.date), i.teeth.length ? "Teeth " + i.teeth.join(", ") : "", i.comment].filter(Boolean).join("\n") }; }) }] }, 0, k);
+    openViewer({ series: [{ modality: layName(s.layout, s.description), number: "", description: dsDate(s.date), instances: l.map(function (i) { return i.uid; }), items: l.map(function (i) { return { src: src(i), info: [name, p.number, "Frame " + (i.pos + 1) + " · " + (MODE[i.mode] || "Imported image") + " · " + dsDate(i.date), i.ops ? opsText(i.ops) : "", i.teeth.length ? "Teeth " + i.teeth.join(", ") : "", i.comment].filter(Boolean).join("\n") }; }) }] }, 0, k);
   }
   function full(on) { $("dvMain").classList.toggle("fs", on); document.documentElement.classList.toggle("dv-lock", on); $("dvFull").setAttribute("aria-pressed", String(on)); $("dvFull").textContent = on ? "Leave full screen" : "Full screen"; }
   $("dvFull").onclick = function () { full(!$("dvMain").classList.contains("fs")); };
   $("dvBig").onclick = function () { var on = $("dvStage").classList.toggle("big"); this.setAttribute("aria-pressed", String(on)); this.textContent = on ? "Fit" : "Larger"; };
-  $("dvBack").onclick = function () { full(false); $("dv").classList.remove("has"); };
+  $("dvBack").onclick = function () { leaveAdjust(function () { full(false); $("dv").classList.remove("has"); }); };
+
+  // ---------- editing on the DS Viewer page ----------
+  var stampNow = function () { var d = new Date(), z = function (n) { return String(n).padStart(2, "0"); }; return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + " " + z(d.getHours()) + ":" + z(d.getMinutes()) + ":" + z(d.getSeconds()); };
+  function again() { D.key = ""; D.list = ""; loadPeople(); if (D.uid) return refreshFrames(); }
+  // the window stays open with what was typed when something is wrong
+  function saving(promise, dlg, done) { promise.then(function (r) { dlg.close(); if (done) done(r); again(); }, function (e) { toast(e.message, true); }); }
+  function put(uid, fields, old) { return api("PUT", "/api/sync/record/" + uid, { fields: fields, old: old }); }
+  function patientForm(p) { return '<div class="row2"><label>First name<input id="paF" maxlength="60" autocomplete="off" value="' + esc(p.first) + '"></label><label>Last name<input id="paL" maxlength="60" autocomplete="off" value="' + esc(p.last) + '"></label></div><label>Patient number<input id="paN" maxlength="60" autocomplete="off" value="' + esc(p.number) + '"></label><label>Comment<textarea id="paC" rows="3" maxlength="2000">' + esc(p.comment) + "</textarea></label>"; }
+  function toBin(what, uids, after) { ask("<h2>Delete " + esc(what) + '?</h2><p class="small">It disappears from DS Viewer on every PC and goes to the recycle bin on this server. You can put it back there at any time.</p>', [{ label: "Delete", cls: "danger", run: function () { api("POST", "/api/sync/delete", { uids: uids }).then(function () { toast("Moved to the recycle bin"); if (after) after(); again(); }, function (e) { toast(e.message, true); }); } }, { label: "Cancel" }]); }
+  $("dvNew").onclick = function () { leaveAdjust(function () {
+    ask("<h2>New patient</h2>" + patientForm({ first: "", last: "", number: "", comment: "" }), [{ label: "Add", cls: "primary", keep: true, run: function (d) { saving(api("POST", "/api/sync/patients", { first: $("paF").value, last: $("paL").value, number: $("paN").value, comment: $("paC").value, at: stampNow() }), d, function (r) { toast("Patient added"); newStudy(r.uid); }); } }, { label: "Cancel" }]);
+  }); };
+  function editPatient(uid) {
+    api("GET", "/api/sync/patient/" + uid).then(function (p) {
+      var name = [p.first, p.last].filter(Boolean).join(" ") || p.number || "this patient";
+      ask("<h2>Edit patient</h2>" + patientForm(p), [{ label: "Save", cls: "primary", keep: true, run: function (d) { saving(put(uid, { FirstName: $("paF").value, LastName: $("paL").value, PatientNo: $("paN").value, PComments: $("paC").value }, { FirstName: p.first, LastName: p.last, PatientNo: p.number, PComments: p.comment }), d, function () { toast("Saved"); }); } },
+        { label: "New study", run: function () { newStudy(uid); } }, { label: "Delete patient", cls: "danger", run: function () { toBin(name + " with " + p.studies.length + (p.studies.length === 1 ? " study" : " studies"), [uid], function () { if (D.s && D.s.patient.uid === uid) closeStudy(); }); } }, { label: "Cancel" }]);
+    }, function (e) { toast(e.message, true); });
+  }
+  function closeStudy() { D.uid = ""; D.s = null; D.key = ""; $("dvOpen").hidden = true; $("dvHint").hidden = false; $("dvHint").textContent = "Choose a study to see its images in the DS Viewer frames."; $("dv").classList.remove("has"); }
+  function newStudy(patient) {
+    var pic = function (b) { return '<svg viewBox="0 0 1637 811" aria-hidden="true">' + b.map(function (r) { return '<rect x="' + r[0] + '" y="' + r[1] + '" width="' + r[2] + '" height="' + r[3] + '" fill="#808080"/>'; }).join("") + "</svg>"; }, order = [18, 15, 20, 7, 6, 5, 4, 2];
+    ask('<h2>New study</h2><div class="lay">' + order.map(function (n, k) { return '<label><input type="radio" name="lay" value="' + n + '"' + (k ? "" : " checked") + ">" + pic(LAY[n][1]) + "<span>" + esc(LAY[n][0]) + "</span></label>"; }).join("") + '<label><input type="radio" name="lay" value="1">' + pic(one) + '<span>1 picture</span></label></div><label>Comment<input id="stC" maxlength="2000" autocomplete="off"></label>', [{ label: "Add", cls: "primary", keep: true, run: function (d) { saving(api("POST", "/api/sync/studies", { patient: patient, layout: +d.querySelector("[name=lay]:checked").value, comment: $("stC").value, at: stampNow() }), d, function (r) { toast("Study added. Tap a frame to add a photo."); openFrames(r.uid); }); } }, { label: "Cancel" }]);
+  }
+  $("dvStudy").onclick = function () { leaveAdjust(function () {
+    var s = D.s, sec = String(s.date).slice(16) || ":00"; if (!s) return;
+    ask('<h2>Edit study</h2><label>Date and time<input id="stD" type="datetime-local" value="' + esc(String(s.date).slice(0, 16).replace(" ", "T")) + '"></label><label>Comment<textarea id="stC" rows="3" maxlength="2000">' + esc(s.comment) + "</textarea></label>", [{ label: "Save", cls: "primary", keep: true, run: function (d) { var f = { SComments: $("stC").value }, o = { SComments: s.comment }, v = $("stD").value; if (v && v !== String(s.date).slice(0, 16).replace(" ", "T")) { f.StudyDate = v.slice(0, 16).replace("T", " ") + sec; o.StudyDate = s.date; } saving(put(s.uid, f, o), d, function () { toast("Saved"); }); } },
+      { label: "New study", run: function () { newStudy(s.patient.uid); } }, { label: "Delete study", cls: "danger", run: function () { toBin("this study with " + s.images.length + (s.images.length === 1 ? " image" : " images"), [s.uid], closeStudy); } }, { label: "Cancel" }]);
+  }); };
+  function editImage(i) {
+    var on = {}, was = "0" + Array.from({ length: 32 }, function (x, k) { return i.teeth.indexOf(k + 1) >= 0 ? 1 : 0; }).join(""); i.teeth.forEach(function (t) { on[t] = 1; }); var T = []; for (var t = 1; t <= 16; t++) T.push(t); for (t = 32; t >= 17; t--) T.push(t);
+    var n = (LAY[D.s.layout] || [0, one])[1].length, opts = ""; for (var k = 0; k < n; k++) opts += '<option value="' + k + '"' + (k === i.pos ? " selected" : "") + ">Frame " + (k + 1) + (at(k) && k !== i.pos ? " (change places)" : "") + "</option>";
+    ask("<h2>Edit image</h2><label>Comment<textarea id=\"imC\" rows=\"3\" maxlength=\"2000\">" + esc(i.comment) + '</textarea></label><p class="small" style="margin:10px 0 0">Marked teeth</p><div class="teeth">' + T.map(function (t) { return '<button type="button" data-th="' + t + '" aria-pressed="' + !!on[t] + '">' + t + "</button>"; }).join("") + "</div>" + (i.pos >= 0 ? '<label>Place<select id="imP">' + opts + "</select></label>" : ""), [{ label: "Save", cls: "primary", keep: true, run: function (d) {
+      var f = {}, o = {}, now = "0" + Array.from({ length: 32 }, function (x, k) { return on[k + 1] ? 1 : 0; }).join(""), to = $("imP") ? +$("imP").value : i.pos; if ($("imC").value !== i.comment) { f.IComments = $("imC").value; o.IComments = i.comment; } if (now !== was) f.TLocation = now;
+      saving((Object.keys(f).length ? put(i.uid, f, o) : Promise.resolve()).then(function () { if (to !== i.pos) return api("POST", "/api/sync/image/" + i.uid + "/move", { to: to }).then(function () { D.sel = to; }); }), d, function () { toast("Saved"); });
+    } }, { label: "Delete image", cls: "danger", run: function () { toBin("this image", [i.uid]); } }, { label: "Cancel" }]);
+    qa("[data-th]", $("dlg")).forEach(function (b) { b.onclick = function () { var t = b.getAttribute("data-th"); if (on[t]) delete on[t]; else on[t] = 1; b.setAttribute("aria-pressed", String(!!on[t])); }; });
+  }
+
+  // ---- adding photos: the first goes to the chosen frame, the others to the next empty ones
+  var addTo = 0, BIG = 4000;
+  function loadPic(url) { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { no(new Error("This picture cannot be opened here.")); }; i.src = url; }); }
+  function toJpeg(c) { return new Promise(function (ok, no) { c.toBlob(function (b) { if (b && b.type === "image/jpeg") ok(b); else no(new Error("The picture could not be made.")); }, "image/jpeg", 0.95); }); }
+  function photo(file) { // straightened (phones note the turn in the file), without the place where it was taken, and never larger than DS Viewer can handle
+    var u = URL.createObjectURL(file); return loadPic(u).then(function (im) { var k = Math.min(1, BIG / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return toJpeg(c); }).finally(function () { URL.revokeObjectURL(u); });
+  }
+  $("dvFile").onchange = function () {
+    var files = Array.prototype.slice.call(this.files), n = (LAY[D.s.layout] || [0, one])[1].length, free = [], study = D.s.uid, good = 0, bad = []; this.value = ""; if (!files.length) return; for (var k = 0; k < n; k++) { var p = (addTo + k) % n; if (!at(p)) free.push(p); }
+    toast(files.length === 1 ? "Adding the photo…" : "Adding " + files.length + " photos…");
+    files.reduce(function (q, f) { return q.then(function () { if (!free.length) { bad.push("No empty frame left for " + f.name); return; } var pos = free[0]; return photo(f).then(function (b) { return fetch("/api/sync/images?study=" + study + "&pos=" + pos + "&at=" + encodeURIComponent(stampNow()), { method: "POST", headers: Object.assign({ "content-type": "image/jpeg" }, H), body: b }); }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || "Error " + r.status); free.shift(); good++; }); }).catch(function (e) { bad.push(f.name + ": " + e.message); }); }); }, Promise.resolve())
+      .then(function () { if (bad.length) toast((good ? good + " added. " : "") + bad[0] + (bad.length > 1 ? " (and " + (bad.length - 1) + " more)" : ""), true); else toast(good === 1 ? "Photo added" : good + " photos added"); again(); });
+  };
+
+  // ---- adjusting one or more pictures. Everything is always worked out from the original, so nothing gets worse by doing it again.
+  var A = { on: false, sel: {}, ops: {}, pics: {}, busy: false }, PLAIN = { rot: 0, flip: false, inv: false, b: 100, c: 100, s: 0, g: 100 };
+  function opsText(o) { var l = []; if (o.rot) l.push(["", "turned right", "upside down", "turned left"][o.rot]); if (o.flip) l.push("mirrored"); if (o.inv) l.push("inverted"); if (o.b !== 100) l.push("brightness " + o.b + " %"); if (o.c !== 100) l.push("contrast " + o.c + " %"); if (o.g !== 100) l.push("midtones " + o.g + " %"); if (o.s) l.push("sharpness " + o.s + " %"); return "Edited: " + l.join(", "); }
+  function sameOps(a, b) { a = a || PLAIN; b = b || PLAIN; return Object.keys(PLAIN).every(function (k) { return a[k] === b[k]; }); }
+  // the picture with everything done to it, at most `max` pixels wide or high
+  function paint(im, o, max) {
+    var k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k)), c = document.createElement("canvas"), odd = o.rot % 2; c.width = odd ? h : w; c.height = odd ? w : h;
+    var x = c.getContext("2d", { willReadFrequently: true }); x.translate(c.width / 2, c.height / 2); x.rotate(o.rot * Math.PI / 2); x.scale(o.flip ? -1 : 1, 1); x.drawImage(im, -w / 2, -h / 2, w, h); x.setTransform(1, 0, 0, 1, 0, 0);
+    if (!o.inv && o.b === 100 && o.c === 100 && o.g === 100 && !o.s) return c; var d = x.getImageData(0, 0, c.width, c.height), a = d.data, t = new Uint8ClampedArray(256), i, n = a.length;
+    for (i = 0; i < 256; i++) { var v = o.inv ? 255 - i : i; v = 255 * Math.pow(v / 255, 100 / o.g) * o.b / 100; t[i] = (v - 128) * o.c / 100 + 128; }
+    for (i = 0; i < n; i += 4) { a[i] = t[a[i]]; a[i + 1] = t[a[i + 1]]; a[i + 2] = t[a[i + 2]]; }
+    if (o.s) sharpen(a, c.width, c.height, o.s / 100 * 2.2, Math.max(1, Math.round(Math.max(c.width, c.height) / 900))); x.putImageData(d, 0, 0); return c;
+  }
+  // strengthens the difference with the surroundings (r pixels each way), separately for each colour
+  function sharpen(a, W, Ht, amount, r) {
+    var s = new Uint8ClampedArray(a), row = new Float32Array(W * Ht), win = 2 * r + 1; for (var ch = 0; ch < 3; ch++) {
+      for (var y = 0; y < Ht; y++) { var sum = 0, o = y * W; for (var q = -r; q <= r; q++) sum += s[(o + Math.min(W - 1, Math.max(0, q))) * 4 + ch]; for (var x = 0; x < W; x++) { row[o + x] = sum / win; sum += s[(o + Math.min(W - 1, x + r + 1)) * 4 + ch] - s[(o + Math.max(0, x - r)) * 4 + ch]; } }
+      for (x = 0; x < W; x++) { sum = 0; for (q = -r; q <= r; q++) sum += row[Math.min(Ht - 1, Math.max(0, q)) * W + x]; for (y = 0; y < Ht; y++) { var p = (y * W + x) * 4 + ch, v = s[p]; a[p] = v + amount * (v - sum / win); sum += row[Math.min(Ht - 1, y + r + 1) * W + x] - row[Math.max(0, y - r) * W + x]; } }
+    }
+  }
+  function can(i) { return i && i.pos >= 0 && i.kind === "picture" && i.here; }
+  function byUid(u) { return D.s.images.filter(function (i) { return i.uid === u; })[0]; }
+  function changed() { return Object.keys(A.ops).filter(function (u) { var i = byUid(u); return i && !sameOps(A.ops[u], i.ops); }); }
+  function original(i) { return A.pics[i.uid] || (A.pics[i.uid] = loadPic("/api/sync/image/" + i.uid + "?original=1&v=" + i.file)); }
+  var due = {}, asked = false; function redraw(u) { due[u] = 1; if (asked) return; asked = true; requestAnimationFrame(function () { asked = false; var l = Object.keys(due); due = {}; l.forEach(function (u) { var i = byUid(u); original(i).then(function (im) { if (!A.on || !byUid(u)) return; var b = $("dvStage").querySelector('[data-n="' + i.pos + '"]'), old = b && b.querySelector("img,canvas,.say"), o = A.ops[u] || i.ops || PLAIN; if (old) old.replaceWith(paint(im, o, Math.min(900, Math.max(b.clientWidth, b.clientHeight) * (window.devicePixelRatio || 1)))); }, function (e) { toast(e.message, true); }); }); }); }
+  function chosen() { return Object.keys(A.sel); }
+  function showAdjust() {
+    var l = chosen(), last = l.length && (A.ops[l[l.length - 1]] || byUid(l[l.length - 1]).ops) || PLAIN, n = changed().length; $("adN").textContent = l.length ? l.length + (l.length === 1 ? " image selected" : " images selected") : "Tap the images to change"; qa("[data-ad],[data-sl]", $("dvTools")).forEach(function (b) { b.disabled = !l.length || A.busy; }); $("adDel").disabled = !l.length || A.busy; $("adYes").disabled = !n || A.busy; $("adNo").disabled = $("adAll").disabled = $("adNone").disabled = A.busy; $("adYes").textContent = n ? "Save " + n + (n === 1 ? " image" : " images") : "Save";
+    qa("[data-sl]", $("dvTools")).forEach(function (s) { var k = s.getAttribute("data-sl"); s.value = last[k]; s.parentNode.querySelector("output").textContent = last[k] + " %"; }); qa("[data-n]", $("dvStage")).forEach(function (b) { var i = at(+b.getAttribute("data-n")); b.setAttribute("aria-pressed", String(!!A.sel[i.uid])); });
+  }
+  function choose(n) { var i = at(n); if (A.busy) return; if (!can(i) || !/jpg/.test(i.ext)) return toast("This one cannot be adjusted here", true); if (A.sel[i.uid]) delete A.sel[i.uid]; else A.sel[i.uid] = 1; showAdjust(); }
+  function setAdjust(on) { var n = D.sel; A.on = on; A.sel = {}; A.ops = {}; A.pics = {}; A.busy = false; $("dvTools").hidden = !on; $("dvInfo").hidden = on; $("dvStage").classList.toggle("adj", on); $("dvAdj").setAttribute("aria-pressed", String(on)); $("adSay").textContent = ""; if (on) { var i = n >= 0 && at(n); if (can(i) && /jpg/.test(i.ext)) A.sel[i.uid] = 1; showAdjust(); } else again(); }
+  // nothing that was changed but not saved is lost without asking
+  function leaveAdjust(go) { if (!A.on) return go(); if (A.busy) return toast("One moment, the images are being saved", true); if (!changed().length) { setAdjust(false); return go(); } ask("<h2>Leave without saving?</h2><p class=\"small\">The changes to " + changed().length + " image(s) are not saved yet.</p>", [{ label: "Keep editing", cls: "primary" }, { label: "Leave", run: function () { setAdjust(false); go(); } }]); }
+  $("dvAdj").onclick = function () { if (A.on) leaveAdjust(function () {}); else setAdjust(true); }; $("adNo").onclick = function () { leaveAdjust(function () {}); };
+  $("adAll").onclick = function () { D.s.images.forEach(function (i) { if (can(i) && /jpg/.test(i.ext)) A.sel[i.uid] = 1; }); showAdjust(); }; $("adNone").onclick = function () { A.sel = {}; showAdjust(); };
+  function each(f) { chosen().forEach(function (u) { var o = Object.assign({}, A.ops[u] || byUid(u).ops || PLAIN); f(o); A.ops[u] = o; redraw(u); }); showAdjust(); }
+  qa("[data-ad]", $("dvTools")).forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-ad"); each(function (o) { // flips are seen on the picture as it is turned now
+    if (k === "left") o.rot = (o.rot + 3) % 4; else if (k === "right") o.rot = (o.rot + 1) % 4; else if (k === "fh") { o.rot = (4 - o.rot) % 4; o.flip = !o.flip; } else if (k === "fv") { o.rot = (6 - o.rot) % 4; o.flip = !o.flip; } else if (k === "inv") o.inv = !o.inv; else Object.assign(o, PLAIN); }); }; });
+  qa("[data-sl]", $("dvTools")).forEach(function (s) { s.oninput = function () { var k = s.getAttribute("data-sl"), v = +s.value; each(function (o) { o[k] = v; }); }; });
+  $("adDel").onclick = function () { var l = chosen(); toBin(l.length === 1 ? "this image" : "these " + l.length + " images", l, function () { var rest = changed().filter(function (u) { return l.indexOf(u) < 0; }); if (!rest.length) setAdjust(false); else { l.forEach(function (u) { delete A.sel[u]; delete A.ops[u]; D.s.images = D.s.images.filter(function (i) { return i.uid !== u; }); }); drawFrames(); $("dvStage").classList.add("adj"); rest.forEach(redraw); showAdjust(); } }); };
+  $("adYes").onclick = function () {
+    var l = changed(), done = 0, bad = []; A.busy = true; showAdjust();
+    l.reduce(function (q, u) { return q.then(function () { var i = byUid(u), o = A.ops[u]; $("adSay").textContent = "Saving " + (done + bad.length + 1) + " of " + l.length + "…";
+      return (sameOps(o, PLAIN) ? api("POST", "/api/sync/image/" + u + "/original?from=" + i.file) : original(i).then(function (im) { return toJpeg(paint(im, o, 1e9)); }).then(function (b) { return fetch("/api/sync/image/" + u + "/adjust?from=" + i.file + "&ops=" + encodeURIComponent(JSON.stringify(o)), { method: "POST", headers: Object.assign({ "content-type": "image/jpeg" }, H), body: b }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || "Error " + r.status); }); }); })).then(function () { done++; }, function (e) { bad.push("Frame " + (i.pos + 1) + ": " + e.message); }); }); }, Promise.resolve())
+      .then(function () { setAdjust(false); if (bad.length) toast((done ? done + " saved. " : "") + bad[0], true); else toast(done === 1 ? "Image saved. The original is kept." : done + " images saved. The originals are kept."); });
+  };
   $("dvQ").addEventListener("input", function () { clearTimeout(D.t); D.t = setTimeout(loadPeople, 300); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("viewer").open && $("dvMain").classList.contains("fs")) full(false); });
 
@@ -327,11 +428,11 @@
       var line = function (p, name, k, v) { return "<div>" + name + ": <span" + (differs(k) ? ' class="diff"' : "") + ">" + esc(v || "(empty)") + "</span></div>"; };
       var col = function (p, i) {
         var pics = 0;
-        return '<label><input type="radio" name="mk" value="' + p.uid + '"' + (i ? "" : " checked") + "> <b>Keep this record</b>" + line(p, "First name", "first", p.first) + line(p, "Last name", "last", p.last) + line(p, "Number", "number", p.number) + line(p, "Comment", "comment", p.comment) + '<div class="muted">Added ' + esc(day(p.created)) + "</div>" +
+        return '<label><input type="radio" name="mk" value="' + p.uid + '"' + (i ? "" : " checked") + "> <b>" + (i ? "Newer record" : "Oldest record: this one is kept") + "</b>" + line(p, "First name", "first", p.first) + line(p, "Last name", "last", p.last) + line(p, "Number", "number", p.number) + line(p, "Comment", "comment", p.comment) + '<div class="muted">Added ' + esc(day(p.created)) + "</div>" +
           (p.studies.map(function (s) { return '<div class="st"><b>' + esc(day(s.date)) + "</b> " + esc(s.description) + (s.comment ? "<div>" + esc(s.comment) + "</div>" : "") + '<div class="pics">' + s.images.filter(function (x) { return x.picture && pics++ < 12; }).map(function (x) { return '<div><img loading="lazy" alt="X-ray" src="/api/sync/image/' + x.uid + '"><span class="muted small">' + esc([x.teeth.length ? "teeth " + x.teeth.join(", ") : "", x.comment].filter(Boolean).join(" · ")) + "</span></div>"; }).join("") + '</div><div class="muted small">' + s.images.length + (s.images.length === 1 ? " image" : " images") + "</div></div>"; }).join("") || '<div class="st muted">No studies</div>') + "</label>";
       };
       $("dlg").classList.add("wide"); $("dlg").addEventListener("close", function () { this.classList.remove("wide"); }, { once: true });
-      ask('<h2>Same person?</h2><p class="small">Compare the X-rays and details. Differences are marked. All studies move to the record you keep; you can undo this later.</p><div class="cmp small">' + list.map(col).join("") + "</div>", [{ label: "Merge", cls: "primary", run: function (dlg) {
+      ask('<h2>Same person?</h2><p class="small">Compare the X-rays and details. Differences are marked. The oldest record stays the main one, and the studies of the other record move to it with their frames and photos. Tick the other record to keep that one instead. You can undo this later.</p><div class="cmp small">' + list.map(col).join("") + "</div>", [{ label: "Merge", cls: "primary", run: function (dlg) {
         var to = dlg.querySelector("[name=mk]:checked").value, from = d.patients.filter(function (p) { return p.uid !== to; });
         from.reduce(function (q, p) { return q.then(function () { return api("POST", "/api/sync/merge", { from: p.uid, to: to }); }); }, Promise.resolve()).then(function () { toast("Merged"); loadSync(); }, function (e) { toast(e.message, true); loadSync(); });
       } }, { label: "Cancel" }]);
@@ -343,7 +444,20 @@
       ask("<h2>Link " + esc(r.name) + '</h2><p class="small">On that PC, open <b>DS Viewer Sync</b> and fill these in. The code is shown only once and works for one PC. Treat it like a password.</p><div class="kv2"><span class="k">Address</span><span class="v">' + esc(a) + '</span><button class="btn small" data-c="' + esc(a) + '">Copy</button><span class="k">Code</span><span class="v" style="overflow-wrap:anywhere">' + esc(r.code) + '</span><button class="btn small" data-c="' + esc(r.code) + '">Copy</button></div>', [{ label: "Done" }]);
       qa("[data-c]", $("dlg")).forEach(function (b) { b.onclick = function () { copy(b.getAttribute("data-c")); }; }); }, function (e) { toast(e.message, true); });
   } }, { label: "Cancel" }]); };
-  $("syBinGo").onclick = function loadBin() { api("GET", "/api/sync/bin").then(function (r) { $("syBin").innerHTML = r.items.length ? r.items.map(function (x) { return '<div class="item"><span class="chip">' + esc(x.kind) + '</span><div class="grow"><b>' + esc(x.label) + '</b><div class="muted small">' + esc(x.device) + (x.at ? ", " + ago(x.at) : "") + '</div></div><button class="btn small" data-back="' + x.uid + '">Put back</button></div>'; }).join("") : '<span class="muted">Nothing has been deleted.</span>'; qa("[data-back]").forEach(function (b) { b.onclick = function () { api("POST", "/api/sync/restore", { uid: b.getAttribute("data-back") }).then(function () { toast("Put back"); loadSync(); loadBin(); }, function (e) { toast(e.message, true); }); }; }); }).catch(function (e) { $("syBin").textContent = e.message; }); };
+  // ---------- recycle bin ----------
+  var B = { n: 0, sel: {}, t: 0 }, KIND = { patient: "Patient", study: "Study", image: "Image" };
+  function loadBin(first) {
+    if (first) { B.n = 0; B.sel = {}; binActs(); } var q = $("bnQ").value.trim(), k = $("bnK").value, from = B.n;
+    return api("GET", "/api/sync/bin?offset=" + from + "&kind=" + k + "&q=" + encodeURIComponent(q)).then(function (r) {
+      if (q !== $("bnQ").value.trim() || k !== $("bnK").value) return; var h = r.items.map(function (x) { var what = [x.studies ? x.studies + (x.studies === 1 ? " study" : " studies") : "", x.images ? x.images + (x.images === 1 ? " image" : " images") : ""].filter(Boolean).join(", "); return '<label class="bn"><input type="checkbox" data-bn="' + x.uid + '">' + (x.picture ? '<img alt="" loading="lazy" src="/api/sync/image/' + x.uid + '">' : "") + '<span class="grow"><b>' + esc(x.label) + '</b><br><span class="muted">' + KIND[x.kind] + (what ? " with " + what : "") + ". Deleted " + (x.device === "Server" ? "on this page" : "on " + esc(x.device)) + (x.at ? ", " + esc(new Date(x.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })) : "") + "</span></span></label>"; }).join("");
+      if (first) $("bnList").innerHTML = h || '<p class="muted">' + (q || k ? "Nothing found." : "The recycle bin is empty.") + "</p>"; else $("bnList").insertAdjacentHTML("beforeend", h); B.n = from + r.items.length; $("bnMore").hidden = B.n >= r.total;
+      qa("[data-bn]", $("bnList")).forEach(function (c) { c.onchange = function () { var u = c.getAttribute("data-bn"); if (c.checked) B.sel[u] = 1; else delete B.sel[u]; binActs(); }; }); qa("img", $("bnList")).forEach(function (i) { i.onerror = function () { i.remove(); }; });
+    }).catch(function (e) { $("bnList").textContent = e.message; });
+  }
+  function binActs() { var n = Object.keys(B.sel).length; $("bnActs").hidden = !n; $("bnBack").textContent = "Put back " + n + (n === 1 ? " item" : " items"); }
+  $("bnQ").addEventListener("input", function () { clearTimeout(B.t); B.t = setTimeout(function () { loadBin(true); }, 300); }); $("bnK").onchange = function () { loadBin(true); }; $("bnMore").onclick = function () { loadBin(false); };
+  $("bnNone").onclick = function () { B.sel = {}; qa("[data-bn]").forEach(function (c) { c.checked = false; }); binActs(); };
+  $("bnBack").onclick = function () { api("POST", "/api/sync/restore", { uids: Object.keys(B.sel) }).then(function () { toast("Put back on every PC"); D.key = ""; D.list = ""; loadBin(true); }, function (e) { toast(e.message, true); loadBin(true); }); };
 
   // ---------- settings ----------
   function loadSettings() {
@@ -355,5 +469,5 @@
   ["stWatch", "stPics", "stAfter", "stDays"].forEach(function (id) { $(id).onchange = saveSet; });
 
   var first = location.hash.slice(1); show(first && document.querySelector('[data-view="' + first + '"]') ? first : "dash"); loadRecent(); loadActivity();
-  setInterval(function () { if (!document.hidden && view === "sync" && !$("dlg").open) loadSync(); if (!document.hidden && view === "frames" && !$("viewer").open) loadFrames(); if (!document.hidden && view === "dash") { loadDash(); loadRecent(); loadActivity(); } }, 8000);
+  setInterval(function () { if (!document.hidden && view === "sync" && !$("dlg").open) loadSync(); if (!document.hidden && view === "frames" && !$("viewer").open && !$("dlg").open && !A.on) loadFrames(); if (!document.hidden && view === "dash") { loadDash(); loadRecent(); loadActivity(); } }, 8000);
 })();
