@@ -2,7 +2,7 @@
 // DICOM Server: the manager around Orthanc (the DICOM engine in the other container). Umbrel's own login (app_proxy) guards every page,
 // so there is no separate sign-in. Orthanc itself is never published: only the DICOM port 4242 is, for the practice's imaging software.
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
-const makeOrthanc = require("./orthanc"), makeImporter = require("./importer"), makeExporter = require("./exporter"), makeSettings = require("./settings"), makeVersion = require("./version"), makeSync = require("./sync"), makeClaude = require("./claude-read");
+const makeOrthanc = require("./orthanc"), makeImporter = require("./importer"), makeExporter = require("./exporter"), makeSettings = require("./settings"), makeVersion = require("./version"), makeSync = require("./sync"), makeClaude = require("./claude-read"), makeLink = require("./link");
 
 const PORT = +process.env.PORT || 3947, DATA = process.env.DATA_DIR || "/data";
 const ROOT = process.env.UMBREL_HOME || "/umbrel/home";
@@ -26,6 +26,7 @@ const version = makeVersion({ dataDir: DATA, version: VERSION, id: "joolay-dicom
 const SYNC_PORT = +(process.env.SYNC_PORT || 7785);
 const ENGINE = process.env.ORTHANC_URL !== "none";   // a PC can be the server for the PCs without the DICOM engine (see pc.js)
 const sync = makeSync({ dataDir: DATA, orthanc: ENGINE ? orthanc : null, log });   // keeps the practice PCs' DS Viewer databases in step (own encrypted port, one key per PC)
+const linker = makeLink({ sync, orthanc: ENGINE ? orthanc : null });   // BDS Database links these patients to eMD; look-ups only
 if (process.env.NO_WATCH !== "1") { importer.watch(IMPORT_DIR); importer.housekeeping(IMPORT_DIR); setInterval(() => importer.housekeeping(IMPORT_DIR), 6 * 3600e3).unref(); }
 
 const send = (res, code, data, type = "application/json") => { const b = type === "application/json" ? JSON.stringify(data) : data; res.writeHead(code, { "content-type": type + (type.startsWith("text/") || type === "application/json" ? "; charset=utf-8" : ""), "cache-control": "no-store" }); res.end(b); };
@@ -122,6 +123,7 @@ async function api(req, res, u) {
   const p = u.pathname, m = req.method, q = u.searchParams; let r;
   if (m !== "GET" && m !== "HEAD" && req.headers["x-requested-with"] !== "jz") return send(res, 403, { error: "missing header" });
   if (p === "/api/sync" || p.startsWith("/api/sync/")) return sync.api(req, res, u, { send, readJson });
+  if (p.startsWith("/api/link/")) return m === "GET" ? linker.api(res, u, send) : send(res, 405, { error: "look-ups only" });
   if (p === "/api/version") return send(res, 200, version.info());
   if (p === "/api/claude" && claude) {   // the owner's key: only its existence can be asked for, the key itself is shown once
     if (m === "GET") return send(res, 200, claude.status());
