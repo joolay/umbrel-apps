@@ -205,9 +205,14 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
     if (!r.ok) throw fail(502, "eMD did not accept the appointment (" + r.status + "). Nothing was saved.");
     cache.clear(); await sync(c); return { ok: true, name: out.patient_name };
   }
+  // first name and surname as eMD keeps them (the calendar itself only gives the whole name); used once for a patient who is added to DS Viewer
+  async function person(unid) {
+    const c = cfg(); if (!/^[0-9A-F]{32}$/.test(unid)) return null; const p = await get(hostOf(c) + "/api/doctors/patcall/" + encodeURIComponent(dbOf(c)) + "/" + unid, c), t = v => String(v == null || typeof v === "object" ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60);
+    return p && String(p.patunid || "").toUpperCase() === unid ? { first: t(p.firstname), last: t(p.lastname), dep: t(p.patdepnum).slice(0, 4) } : null;
+  }
   const doctorLabel = id => { for (const v of raw.values()) if (v.doc === id && v.x.dr_name && v.x.visdrtype) return String(v.x.dr_name) + " : " + String(v.x.visdrtype); return ""; };
   const config = () => { const c = cfg(); return { host: hostOf(c), db: dbOf(c), origin: originOf(c) }; };
   async function ping() { const c = cfg(); await get(hostOf(c) + "/api/doctors/doctorcal/" + encodeURIComponent(dbOf(c)), c); return true; }   // is eMD's calendar service answering? (the green dot)
   const wallOf = iso => wall(iso, shiftOf(cfg()));      // eMD's UTC time as the practice's clock time ("YYYY-MM-DDTHH:MM")
-  return { wallOf, ping, events, counts, byNumber, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
+  return { person, wallOf, ping, events, counts, byNumber, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
 };
