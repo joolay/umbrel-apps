@@ -461,10 +461,28 @@
 
   // ---------- settings ----------
   function loadSettings() {
+    loadClaude();
     api("GET", "/api/settings").then(function (s) { $("stWatch").checked = s.watch; $("stPics").checked = s.convertImages; $("stAfter").value = s.afterImport; $("stDays").value = s.keepDays; });
     api("GET", "/api/status").then(function (s) { status = s; var o = s.orthanc; $("srv").innerHTML = [["Engine", o.up ? "Orthanc " + o.version : "not running"], ["AE title", s.aet], ["DICOM port", s.dicomPort], ["Plugins", (s.plugins || []).join(", ") || "–"], ["Storage", s.disk ? s.disk.freeGB + " GB free of " + s.disk.totalGB + " GB" : "–"]].map(function (r) { return '<span class="k">' + r[0] + '</span><span class="v">' + esc(r[1]) + "</span><span></span>"; }).join(""); });
     api("GET", "/api/version").then(function (v) { $("hist").innerHTML = (v.history || []).slice().reverse().map(function (h) { return '<div class="item"><b>v' + esc(h.version) + '</b><span class="grow muted">' + esc(h.notes || "") + '</span><span class="muted small">' + new Date(h.since).toLocaleDateString("en-GB") + "</span></div>"; }).join("") || "–"; });
   }
+  function loadClaude() {
+    return api("GET", "/api/claude").then(function (c) {
+      $("clCard").hidden = false; $("clOff").hidden = !c.on; $("clNew").textContent = c.on ? "Make a new key" : "Make a key";
+      $("clState").textContent = c.on ? "On. Key made " + new Date(c.created).toLocaleDateString("en-GB") + (c.used ? ", last used " + ago(c.used) : ", not used yet") + "." : "Off.";
+      $("clLog").innerHTML = c.recent.map(function (r) { return '<div class="item"><span class="grow">' + esc(r.tool) + '</span><span class="muted">' + esc(new Date(r.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })) + "</span></div>"; }).join("");
+    }).catch(function () { $("clCard").hidden = true; });
+  }
+  function newKey() {
+    api("POST", "/api/claude").then(function (k) {
+      loadClaude(); var url = location.origin + "/mcp", cmd = "claude mcp add --transport http --scope user " + k.name + " " + url + ' --header "Authorization: Bearer ' + k.key + '"';
+      var row = function (n, v) { return '<span class="k">' + n + '</span><span class="v" style="overflow-wrap:anywhere">' + esc(v) + '</span><button class="btn small" data-c="' + esc(v) + '">Copy</button>'; };
+      ask('<h2>Your Claude key</h2><p class="small">Shown only once. Treat it like a password: do not send it in a chat. On the computer where you use Claude, run the command in a terminal, then start Claude again.</p><div class="kv2">' + row("Address", url) + row("Key", k.key) + row("Command", cmd) + "</div>" + (location.protocol === "https:" ? "" : '<p class="small"><b>This page is open without https, so names and X-rays would travel unprotected on your network.</b> Open DICOM Server at its https Tailscale address and make the key there.</p>'), [{ label: "Done" }]);
+      qa("[data-c]", $("dlg")).forEach(function (b) { b.onclick = function () { copy(b.getAttribute("data-c")); }; });
+    }, function (e) { toast(e.message, true); });
+  }
+  $("clNew").onclick = function () { if ($("clOff").hidden) return newKey(); ask("<h2>Make a new key?</h2><p>The key you use now stops working at once.</p>", [{ label: "Make a new key", cls: "primary", run: newKey }, { label: "Cancel" }]); };
+  $("clOff").onclick = function () { ask("<h2>Turn the Claude connection off?</h2><p>The key stops working at once. You can make a new one at any time.</p>", [{ label: "Turn off", cls: "danger", run: function () { api("DELETE", "/api/claude").then(function () { toast("Claude connection is off"); loadClaude(); }, function (e) { toast(e.message, true); }); } }, { label: "Cancel" }]); };
   function saveSet() { api("PUT", "/api/settings", { watch: $("stWatch").checked, convertImages: $("stPics").checked, afterImport: $("stAfter").value, keepDays: +$("stDays").value }).then(function () { toast("Saved"); }); }
   ["stWatch", "stPics", "stAfter", "stDays"].forEach(function (id) { $(id).onchange = saveSet; });
 

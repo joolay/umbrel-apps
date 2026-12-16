@@ -9,6 +9,8 @@ services:
       APP_HOST: joolay-dicom-server_web_1
       APP_PORT: 3947
       PROXY_AUTH_ADD: "true"
+      # Claude's read-only connection has its own key (Settings > Claude) instead of Umbrel's login. Only this one address; off until the owner makes a key.
+      PROXY_AUTH_WHITELIST: "/mcp"
 
   orthanc:
     image: orthancteam/orthanc:26.11.1
@@ -37,7 +39,7 @@ services:
       VOLVIEW_PLUGIN_ENABLED: "true"
 
   web:
-    image: ghcr.io/joolay/dicom-server:1.3.0
+    image: ghcr.io/joolay/dicom-server:1.4.0
     restart: on-failure
     ports:
       # DS Viewer sync for the practice PCs only: its own TLS certificate and one key per PC. The manager page (3947) stays unpublished.

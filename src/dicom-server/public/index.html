@@ -179,6 +179,11 @@
       <label>Keep moved and failed copies for (days)<input type="number" id="stDays" min="1" max="3650"></label>
     </section>
     <section class="card"><h2>Server</h2><div class="kv2" id="srv"></div><p class="muted small">Images live in this app's data folder on the Umbrel, so Umbrel backups include them. Change the AE title or port in the app's compose file.</p></section>
+    <section class="card" id="clCard" hidden><h2>Claude</h2>
+      <p class="muted small">A private connection that lets your own Claude look up patients and X-rays on this server. It can only look, never change or delete. It is off until you make a key, and it works with one key at a time. What Claude opens is sent to Anthropic so it can read it.</p>
+      <div id="clState" class="small"></div>
+      <div class="acts"><button class="btn primary" id="clNew">Make a key</button><button class="btn" id="clOff" hidden>Turn off</button></div>
+      <div id="clLog" class="small"></div></section>
     <section class="card"><h2>Version history</h2><div id="hist" class="small"></div></section>
   </section>
 </main>

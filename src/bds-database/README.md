@@ -10,3 +10,7 @@ Patient details are **read live from eMD** (read-only search, never copied). Thi
 - Calendar (all roles) and Visits (admin and assistant only, it holds diagnoses) are read-only views of eMD services: `cal.js` (node.e-md.co.za:3011, no sign-in) and `visits.js` (:3031 timeline with a server-side read token). DOB, age and gender come from the SA ID number (`idinfo.js`).
 - Tests: `node test-server.js` (fake eMD, no real system contacted).
 - Calendar colours and icons (10/12/2026): `public/calcolors.js` is the one list of colour sets, the Custom palette and the status icons, used by the page, the calendar inside it (`window.parent.BDS_CC`) and the server (`calColors` pref check: no two statuses may share a colour). `bds-cal.js` `paint()` colours each appointment and draws BDS's icons in place of eMD's; the Legend button opens BDS's own legend (`calLegend()`). The appointment window's Create new patient / Auto Member / Self registration open eMD's create forms over the calendar (`BDS_CALNEW`).
+
+## Claude (read-only, owner only)
+
+Settings > Claude makes one key. With it the owner's own Claude can connect to `https://<this app's Tailscale name>/mcp` (MCP over HTTP, `claude-read.js`, the same file in `src/dicom-server` and `src/bds-database`). It offers look-ups only, is off until a key is made, keeps only the key's hash and notes every look-up by record ID in `claude-log.jsonl`. Test: `node test-claude.js`.

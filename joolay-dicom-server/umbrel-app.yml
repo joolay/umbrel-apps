@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-dicom-server
 category: productivity
 name: DICOM Server
-version: "1.3.0"
+version: "1.4.0"
 tagline: Receive, store and view dental X-rays on your own Umbrel
 description: >-
   A private DICOM server (PACS) for the practice, built on Orthanc. Imaging software such as Handy Dentist sends X-rays and photos to it over the network
@@ -23,25 +23,7 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  The DS Viewer page can now edit. Change names, numbers, dates, comments and marked teeth, add patients and studies, add photos to empty frames, and move images to
-  another frame. Select one or more images to rotate, flip, invert, or change brightness, contrast, midtones and sharpness in one go. The original image is always kept
-  and can be put back.
-  Deleted patients, studies and images go to the new Recycle bin, also when they were deleted in DS Viewer on a PC, and can be put back from there.
-  Merging duplicate patients keeps the oldest record and moves the studies of the newer one to it, with their frames and photos.
-
-
-  1.2.0: New DS Viewer page: studies from the practice PCs in the same frame layouts as DS Viewer (18 pictures, 15 pictures, 4-BWW and the others), with marked teeth
-  and comments, on a computer, iPad or phone. Tap an image twice to enlarge it.
-  Fixed: the From and To date boxes covered the next field on iPad and iPhone.
-
-
-  1.1.0: PC Sync: DS Viewer on several PCs now shares one set of patients and images through this server. PCs keep working when the server is off; changes made on two PCs
-  are kept and shown for you to decide, and deleted items can be put back.
-  Possible duplicate patients can be compared side by side, merged, and separated again. Files are checked regularly and repaired from a good copy.
-  Patients without activity for 10 years or more can be archived, also to a file on a USB drive.
-
-
-  1.0.0: First release: DICOM server (Orthanc) with a manager app: overview and connection details, studies with search and viewer, batch import (files, folders, zips, watched folder, repair, pictures), export, DICOM devices and settings.
+  New for the owner: Settings > Claude makes a private key with which your own Claude can look up patients, studies and X-rays on this server. It can only look, never change or delete. It is off until you make a key, works with one key at a time, and can be turned off there. Every look-up is noted.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-dicom-server/icon.svg
