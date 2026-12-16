@@ -1,6 +1,6 @@
 {
   "name": "dicom-server",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "DICOM Server: Orthanc PACS manager for the practice with tolerant batch import, watched folder, flat export and viewers.",
   "main": "server.js",

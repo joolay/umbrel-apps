@@ -27,6 +27,7 @@
 <nav class="menubar" role="tablist" aria-label="Sections" id="tabs">
   <button type="button" class="mb-btn" role="tab" data-v="dash" aria-selected="true">Overview</button>
   <button type="button" class="mb-btn" role="tab" data-v="studies" aria-selected="false">Studies</button>
+  <button type="button" class="mb-btn" role="tab" data-v="frames" aria-selected="false">DS Viewer</button>
   <button type="button" class="mb-btn" role="tab" data-v="import" aria-selected="false">Import</button>
   <button type="button" class="mb-btn" role="tab" data-v="export" aria-selected="false">Export</button>
   <button type="button" class="mb-btn" role="tab" data-v="devices" aria-selected="false">Devices</button>
@@ -61,6 +62,20 @@
     <div id="bulk" class="card bulk" hidden><b id="bulkN"></b><span class="grow"></span><button class="btn small" id="bulkExp">Export to folder</button><button class="btn small" id="bulkSend">Send to device</button><button class="btn small" id="bulkClr">Clear</button></div>
     <div id="list" class="studies"></div>
     <div class="center"><button class="btn" id="more" hidden>Show more</button><p class="muted small" id="listNote"></p></div>
+  </section>
+
+  <!-- DS Viewer: the same frames as on the practice PCs -->
+  <section data-view="frames" hidden>
+    <div class="dv" id="dv">
+      <aside class="card dv-side"><input id="dvQ" type="search" placeholder="Search name or number" aria-label="Search patients" autocomplete="off"><div id="dvList" class="dv-list"></div></aside>
+      <div class="dv-main" id="dvMain"><div class="card dv-hint muted" id="dvHint">Choose a study to see its images in the DS Viewer frames.</div>
+        <div id="dvOpen" hidden>
+          <div class="dv-bar"><button class="btn small" id="dvBack">Patients</button><div class="grow"><b id="dvName"></b><div class="small" id="dvSub"></div></div><button class="btn small" id="dvBig" aria-pressed="false">Larger</button><button class="btn small" id="dvFull" aria-pressed="false">Full screen</button></div>
+          <div class="dv-scroll" id="dvScroll"><div class="dv-stage" id="dvStage"></div></div>
+          <div class="dv-info" id="dvInfo"></div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- Import -->
