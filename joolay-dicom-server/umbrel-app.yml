@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-dicom-server
 category: productivity
 name: DICOM Server
-version: "1.6.0"
+version: "1.7.0"
 tagline: Receive, store and view dental X-rays on your own Umbrel
 description: >-
   A private DICOM server (PACS) for the practice, built on Orthanc. Imaging software such as Handy Dentist sends X-rays and photos to it over the network
@@ -23,7 +23,7 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  When you link a person in BDS Database 0.17.0 whose name is spelled differently, the name here is corrected to the spelling in eMD, also on the DS Viewer PCs. Removing the link puts the old name back. Patients booked today are added to DS Viewer by BDS Database, already linked. New on the PC Sync page: Patients without images shows everyone in DS Viewer who has no X-ray or photo, and clears the ones you tick. They go to the recycle bin, where they can be put back.
+  Possibly the same patient, on the PC Sync page, now also finds records whose names differ by a few letters, or with first name and surname the other way round. Compare the X-rays and details, then merge or choose Different people. A merge can be undone. Family members on one account and people with different ID numbers are left out. Nothing is merged by itself. DS Viewer Sync 1.4.0 shows the same list on a PC.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-dicom-server/icon.svg
