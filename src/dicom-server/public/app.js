@@ -26,7 +26,7 @@
     qa("#tabs .mb-btn").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-v") === v)); });
     var g = document.querySelector("[data-settings]"); if (g) g.setAttribute("aria-pressed", String(v === "settings"));
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
-    ({ dash: loadDash, studies: function () { if (!studiesLoaded) loadStudies(true); }, import: loadImport, export: loadExport, devices: loadDevices, sync: loadSync, settings: loadSettings })[v]();
+    ({ dash: loadDash, studies: function () { if (!studiesLoaded) loadStudies(true); }, frames: loadFrames, import: loadImport, export: loadExport, devices: loadDevices, sync: loadSync, settings: loadSettings })[v]();
     window.scrollTo(0, 0);
   }
   qa("#tabs .mb-btn").forEach(function (b) { b.onclick = function () { show(b.getAttribute("data-v")); }; });
@@ -77,10 +77,10 @@
       var cbct = d.series.some(function (x) { return x.instances.length > 60; });
       sh.innerHTML = '<h2>' + esc(s.patientName || "(no name)") + '</h2><div class="muted small">' + esc(s.patientId) + (s.birth ? " · born " + date(s.birth) : "") + " · " + date(s.date) + (s.description ? " · " + esc(s.description) : "") + '</div>' +
         '<div class="series">' + d.series.map(function (x, i) { return '<button data-ser="' + i + '"><img loading="lazy" src="/api/instances/' + x.instances[Math.floor(x.instances.length / 2)] + '/preview" alt="" onerror="this.style.visibility=\'hidden\'"><span>' + esc(x.modality) + " " + esc(x.number) + " " + esc(x.description) + "<br>" + x.instances.length + " image" + (x.instances.length === 1 ? "" : "s") + "</span></button>"; }).join("") + "</div>" +
-        '<div class="acts"><button class="btn primary" data-a="view">View</button>' + '<a class="btn" target="_blank" rel="noopener" href="stone-webviewer/index.html?study=' + encodeURIComponent(s.uid) + '">Stone viewer</a>' + '<a class="btn" target="_blank" rel="noopener" href="ohif/viewer?StudyInstanceUIDs=' + encodeURIComponent(s.uid) + '">OHIF</a>' + (cbct ? '<a class="btn" target="_blank" rel="noopener" href="volview/index.html?names=[archive.zip]&urls=[../studies/' + s.id + '/archive]">3D (VolView)</a>' : "") + "</div>" +
+        '<div class="acts">' + (d.frames ? '<button class="btn primary" data-a="frames">DS Viewer frames</button><button class="btn" data-a="view">View</button>' : '<button class="btn primary" data-a="view">View</button>') + '<a class="btn" target="_blank" rel="noopener" href="stone-webviewer/index.html?study=' + encodeURIComponent(s.uid) + '">Stone viewer</a>' + '<a class="btn" target="_blank" rel="noopener" href="ohif/viewer?StudyInstanceUIDs=' + encodeURIComponent(s.uid) + '">OHIF</a>' + (cbct ? '<a class="btn" target="_blank" rel="noopener" href="volview/index.html?names=[archive.zip]&urls=[../studies/' + s.id + '/archive]">3D (VolView)</a>' : "") + "</div>" +
         '<div class="acts"><a class="btn small" href="/api/studies/' + id + '/archive">Download zip</a><a class="btn small" href="/api/studies/' + id + '/media">Download CD (DICOMDIR)</a><button class="btn small" data-a="exp">Export to folder</button><button class="btn small" data-a="send">Send to device</button><button class="btn small" data-a="assign">Move to another patient</button><button class="btn small" data-a="anon">Anonymised copy</button><button class="btn small danger" data-a="del">Delete</button><button class="btn small" data-a="close">Close</button></div>';
       sh.showModal();
-      var act = { view: function () { openViewer(d, 0); }, exp: function () { chooseLayout([id]); }, send: function () { sendDialog([id]); }, assign: function () { assignDialog(s); }, anon: function () { api("POST", "/api/studies/" + id + "/anonymize").then(function () { toast("Anonymised copy created"); loadDash(); }).catch(function (e) { toast(e.message, true); }); }, del: function () { confirmDelete(s); }, close: function () { sh.close(); } };
+      var act = { view: function () { openViewer(d, 0); }, frames: function () { sh.close(); show("frames"); openFrames(d.frames); }, exp: function () { chooseLayout([id]); }, send: function () { sendDialog([id]); }, assign: function () { assignDialog(s); }, anon: function () { api("POST", "/api/studies/" + id + "/anonymize").then(function () { toast("Anonymised copy created"); loadDash(); }).catch(function (e) { toast(e.message, true); }); }, del: function () { confirmDelete(s); }, close: function () { sh.close(); } };
       qa("[data-a]", sh).forEach(function (b) { b.onclick = function () { act[b.getAttribute("data-a")](); }; });
       qa("[data-ser]", sh).forEach(function (b) { b.onclick = function () { openViewer(d, +b.getAttribute("data-ser")); }; });
     }).catch(function (e) { toast(e.message, true); });
@@ -103,14 +103,15 @@
 
   // ---------- viewer ----------
   var V = { d: null, si: 0, ii: 0, z: 1, x: 0, y: 0, inv: false, flip: false, rot: 0, b: 100, c: 100, ruler: false, pts: [], sp: null, cols: 0 };
-  function openViewer(d, si) { V.d = d; $("vwSeries").innerHTML = d.series.map(function (s, i) { return '<option value="' + i + '">' + esc(s.modality + " " + s.number + " " + s.description) + " (" + s.instances.length + ")</option>"; }).join(""); try { $("sheet").close(); } catch (e) {} $("viewer").showModal(); setSeries(si); }
-  function setSeries(si) { V.si = si; V.ii = 0; $("vwSeries").value = si; var n = V.d.series[si].instances.length; $("vwSlice").max = Math.max(0, n - 1); $("vwSlice").value = 0; $("vwSlice").hidden = n < 2; resetView(); loadImage(); }
+  function openViewer(d, si, ii) { V.d = d; V.fitted = false; $("vwSeries").innerHTML = d.series.map(function (s, i) { return '<option value="' + i + '">' + esc(s.modality + " " + s.number + " " + s.description) + " (" + s.instances.length + ")</option>"; }).join(""); try { $("sheet").close(); } catch (e) {} $("viewer").showModal(); setSeries(si, ii); }
+  function setSeries(si, ii) { V.si = si; V.ii = ii || 0; $("vwSeries").value = si; var n = V.d.series[si].instances.length; $("vwSlice").max = Math.max(0, n - 1); $("vwSlice").value = V.ii; $("vwSlice").hidden = n < 2; resetView(); loadImage(); }
   function resetView() { V.z = 1; V.x = 0; V.y = 0; V.inv = false; V.flip = false; V.rot = 0; V.b = 100; V.c = 100; V.pts = []; $("vwB").value = 100; $("vwC").value = 100; applyT(); }
   function applyT() { var w = $("vwWrap"); w.style.transform = "translate(-50%,-50%) translate(" + V.x + "px," + V.y + "px) scale(" + V.z + ") rotate(" + V.rot + "deg) scaleX(" + (V.flip ? -1 : 1) + ")"; $("vwImg").style.filter = "invert(" + (V.inv ? 1 : 0) + ") brightness(" + V.b / 100 + ") contrast(" + V.c / 100 + ")"; $("vwRuler").classList.toggle("on", V.ruler); $("vwStage").style.cursor = V.ruler ? "crosshair" : "grab"; drawRuler(); }
   function fit() { var im = $("vwImg"), st = $("vwStage"); if (!im.naturalWidth) return; var r = V.rot % 180 ? [im.naturalHeight, im.naturalWidth] : [im.naturalWidth, im.naturalHeight]; V.z = Math.min(st.clientWidth / r[0], st.clientHeight / r[1], 4) * 0.98; V.x = 0; V.y = 0; applyT(); }
   function loadImage() {
-    var s = V.d.series[V.si], id = s.instances[V.ii], im = $("vwImg"); $("vwPos").textContent = (V.ii + 1) + " / " + s.instances.length; V.pts = [];
-    im.onload = function () { $("vwSvg").setAttribute("viewBox", "0 0 " + im.naturalWidth + " " + im.naturalHeight); if (!V.fitted || V.fitFor !== V.si) { fit(); V.fitted = true; V.fitFor = V.si; } else applyT(); };
+    var s = V.d.series[V.si], id = s.instances[V.ii], im = $("vwImg"), it = s.items && s.items[V.ii]; $("vwPos").textContent = (V.ii + 1) + " / " + s.instances.length; V.pts = [];
+    im.onload = function () { $("vwSvg").setAttribute("viewBox", "0 0 " + im.naturalWidth + " " + im.naturalHeight); if (!V.fitted || V.fitFor !== V.si || it) { fit(); V.fitted = true; V.fitFor = V.si; } else applyT(); };
+    if (it) { V.sp = null; V.cols = 0; im.src = it.src; $("vwInfo").textContent = it.info; return; }
     im.src = "/api/instances/" + id + "/preview"; if (s.instances[V.ii + 1]) (new Image()).src = "/api/instances/" + s.instances[V.ii + 1] + "/preview";
     api("GET", "/api/instances/" + id + "/tags").then(function (t) { var ps = String(t.PixelSpacing || t.ImagerPixelSpacing || "").split("\\").map(Number); V.sp = ps[0] > 0 ? ps[0] : null; V.cols = +t.Columns || 0; $("vwInfo").textContent = [t.PatientName && String(t.PatientName).replace(/\^/g, " "), t.PatientID, t.StudyDate && date(t.StudyDate), (t.Modality || "") + (t.BodyPartExamined ? " · " + t.BodyPartExamined : ""), t.Columns && t.Rows ? t.Columns + " × " + t.Rows : "", V.sp ? V.sp + " mm/pixel" : "no scale in this image"].filter(Boolean).join("\n"); drawRuler(); }).catch(function () {});
   }
@@ -133,6 +134,71 @@
   st.addEventListener("wheel", function (e) { e.preventDefault(); var n = V.d.series[V.si].instances.length; if (n > 1 && !e.ctrlKey) step(e.deltaY > 0 ? 1 : -1); else { V.z *= e.deltaY < 0 ? 1.1 : 1 / 1.1; applyT(); } }, { passive: false });
   $("vwWrap").addEventListener("click", function (e) { if (!V.ruler) return; var im = $("vwImg"), r = im.getBoundingClientRect(); var k = im.naturalWidth / im.offsetWidth; var x = e.offsetX * k, y = e.offsetY * k; if (e.target !== im) return; if (V.pts.length >= 2) V.pts = []; V.pts.push([x, y]); drawRuler(); });
   document.addEventListener("keydown", function (e) { if (!$("viewer").open) return; if (e.key === "ArrowRight" || e.key === "ArrowDown") step(1); else if (e.key === "ArrowLeft" || e.key === "ArrowUp") step(-1); else if (e.key === "i") { V.inv = !V.inv; applyT(); } });
+
+  // ---------- DS Viewer frames ----------
+  // Positions measured in DS Viewer 3.31 itself (image area 1637 x 811). Entry n is the frame of the image saved at place n, which is not the reading order.
+  var LAY = {
+    18: ["18 pictures", [[543,176,149,198],[743,176,149,198],[943,176,149,198],[543,436,149,198],[743,436,149,198],[943,436,149,198],[54,100,193,170],[298,100,193,170],[1144,100,193,170],[1388,100,193,170],[54,540,193,170],[298,540,193,170],[1144,540,193,170],[1388,540,193,170],[54,320,193,170],[298,320,193,170],[1144,320,193,170],[1388,320,193,170]]],
+    15: ["15 pictures", [[408,262,247,286],[694,262,247,286],[980,262,247,286],[733,15,170,209],[733,587,170,203],[161,301,170,209],[1305,301,171,209],[161,15,170,209],[447,15,170,209],[161,587,170,203],[447,587,170,203],[1019,15,170,209],[1305,15,171,209],[1019,587,170,203],[1305,587,171,203]]],
+    4: ["2 x 2", [[318,30,449,337],[869,30,450,337],[318,443,449,338],[869,443,450,338]]],
+    2: ["1 x 2", [[204,194,563,423],[869,194,564,423]]],
+    20: ["4 x 5", [[161,15,222,166],[434,15,222,166],[707,15,222,166],[980,15,222,166],[1253,15,223,166],[161,219,222,167],[434,219,222,167],[707,219,222,167],[980,219,222,167],[1253,219,223,167],[161,424,222,167],[434,424,222,167],[707,424,222,167],[980,424,222,167],[1253,424,223,167],[161,629,222,161],[434,629,222,161],[707,629,222,161],[980,629,222,161],[1253,629,223,161]]],
+    5: ["4 + 1", [[295,20,1047,578],[295,618,223,172],[569,618,223,172],[843,618,223,172],[1117,618,223,172]]],
+    7: ["Edo-FMX", [[102,341,205,205],[409,341,205,205],[1023,341,205,205],[1330,341,205,205],[716,156,205,236],[716,494,205,236]]],
+    6: ["4-BWW", [[102,341,205,205],[409,341,205,205],[1023,341,205,205],[1330,341,205,205]]]
+  };
+  var D = { uid: "", s: null, key: "", sel: -1, list: "", t: 0 };
+  var one = [[294, 20, 1049, 770]], dsDate = function (s) { s = String(s || ""); return day(s) + (s.length > 15 ? " " + s.slice(11, 16) : ""); }, MODE = { 1: "X-ray", 2: "Camera photo" };
+  function layName(n, d) { return LAY[n] ? LAY[n][0] : String(d || "").replace(/^[\s+]+$/, "") || "1 picture"; }
+  function loadFrames() { loadPeople(); if (D.uid) refreshFrames(); }
+  function loadPeople() {
+    var q = $("dvQ").value.trim();
+    return api("GET", "/api/sync/patients?q=" + encodeURIComponent(q)).then(function (r) {
+      if (q !== $("dvQ").value.trim()) return; var key = JSON.stringify(r); if (key === D.list) return; D.list = key;
+      $("dvList").innerHTML = r.items.map(function (p) { return '<div class="dv-p"><div><b>' + esc([p.last, p.first].filter(Boolean).join(", ") || "(no name)") + "</b>" + (p.archived ? ' <span class="chip">archived</span>' : "") + '<div class="muted small">' + esc(p.number) + "</div></div>" + (p.studies.map(function (s) { return '<button type="button" data-fr="' + s.uid + '"><span>' + esc(dsDate(s.date)) + '</span><span class="muted">' + esc(layName(s.layout, s.description)) + " · " + s.images + "</span></button>"; }).join("") || '<div class="muted small">No studies</div>') + "</div>"; }).join("") + (r.total > r.items.length ? '<p class="muted small">' + r.total + " patients. Search to see others.</p>" : "") || '<p class="muted small">' + (q ? "Nobody found." : "No patients yet. Link a practice PC under PC Sync, and its DS Viewer patients appear here.") + "</p>";
+      qa("[data-fr]", $("dvList")).forEach(function (b) { b.onclick = function () { openFrames(b.getAttribute("data-fr")); }; }); mark();
+    }).catch(function (e) { D.list = ""; $("dvList").textContent = e.message; });
+  }
+  function mark() { qa("[data-fr]", $("dvList")).forEach(function (b) { b.setAttribute("aria-current", String(b.getAttribute("data-fr") === D.uid)); }); }
+  function openFrames(uid) { D.uid = uid; D.key = ""; D.sel = -1; $("dv").classList.add("has"); mark(); return refreshFrames(); }
+  function refreshFrames() {
+    var uid = D.uid; return api("GET", "/api/sync/frames/" + uid).then(function (s) { if (uid !== D.uid) return; var key = JSON.stringify(s); if (key === D.key) return; D.key = key; D.s = s; drawFrames(); })
+      .catch(function (e) { if (uid !== D.uid) return; D.key = ""; $("dvHint").hidden = false; $("dvOpen").hidden = true; $("dvHint").textContent = e.message === "no such study" ? "This study was deleted in DS Viewer." : e.message; });
+  }
+  function drawFrames() {
+    var s = D.s, p = s.patient, box = (LAY[s.layout] || [0, one])[1], g = 16, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; $("dvHint").hidden = true; $("dvOpen").hidden = false;
+    box.forEach(function (b) { x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[0] + b[2]); y1 = Math.max(y1, b[1] + b[3]); }); x0 -= g; y0 -= g; var w = x1 + g - x0, h = y1 + g - y0;   // only the empty edge is left out
+    $("dvName").textContent = [p.last, p.first].filter(Boolean).join(", ") || "(no name)"; $("dvSub").textContent = [p.number, dsDate(s.date), layName(s.layout, s.description), s.comment].filter(Boolean).join(" · ") + (p.archived ? " · archived" : "");
+    var st = $("dvStage"); st.style.setProperty("--ar", w / h); var by = {}; s.images.forEach(function (i) { if (i.pos >= 0) by[i.pos] = i; });
+    st.innerHTML = box.map(function (b, n) {
+      var i = by[n], pos = "left:" + (b[0] - x0) / w * 100 + "%;top:" + (b[1] - y0) / h * 100 + "%;width:" + b[2] / w * 100 + "%;height:" + b[3] / h * 100 + "%", no = '<span class="no">' + (n + 1) + "</span>";
+      if (!i) return '<div class="fr" style="' + pos + '">' + no + "</div>";
+      var what = i.kind === "picture" ? (i.here ? '<img alt="" draggable="false" src="' + src(i) + '">' : '<span class="say">' + (p.archived === 3 ? "in the archive file" : "not here yet") + "</span>") : '<span class="say">' + (i.kind === "video" ? "Video" : "Other file") + ": open in DS Viewer</span>";
+      return '<button type="button" class="fr full" data-n="' + n + '" style="' + pos + '" aria-label="Image in frame ' + (n + 1) + '">' + what + no + "</button>";
+    }).join("");
+    qa("img", st).forEach(function (i) { i.onerror = function () { i.replaceWith(Object.assign(document.createElement("span"), { className: "say", textContent: "cannot be shown" })); }; });
+    qa("[data-n]", st).forEach(function (b) { b.onclick = function () { var n = +b.getAttribute("data-n"); if (D.sel === n) return enlarge(n); pick(n); }; });
+    pick(by[D.sel] ? D.sel : -1);
+  }
+  function src(i) { return "/api/sync/image/" + i.uid + "?v=" + i.file; }
+  function at(n) { return D.s.images.filter(function (i) { return i.pos === n; })[0]; }
+  function pick(n) {
+    D.sel = n; qa("[data-n]", $("dvStage")).forEach(function (b) { b.setAttribute("aria-pressed", String(+b.getAttribute("data-n") === n)); }); var i = n < 0 ? null : at(n), on = {}; if (i) i.teeth.forEach(function (t) { on[t] = 1; });
+    var row = function (a, b) { var h = ""; for (var t = a; a < b ? t <= b : t >= b; t += a < b ? 1 : -1) h += '<span class="' + (on[t] ? "on" : "") + '">' + t + "</span>"; return h; }, over = D.s.images.filter(function (x) { return x.pos < 0; }).length;
+    $("dvInfo").innerHTML = '<div class="dv-teeth" role="img" aria-label="' + esc(i && i.teeth.length ? "Marked teeth " + i.teeth.join(", ") : "No teeth marked") + '"><i>R</i><div>' + row(1, 16) + row(32, 17) + "</div><i>L</i></div>" +
+      '<div class="grow small">' + (i ? "<b>Frame " + (n + 1) + "</b> · " + esc(MODE[i.mode] || "Imported image") + " · " + esc(dsDate(i.date)) + (i.comment ? "<div>" + esc(i.comment) + "</div>" : "") + (i.voice ? '<div class="muted">Has a voice note. Listen to it in DS Viewer.</div>' : "") : '<span class="muted">Tap an image for its details, tap it again to enlarge it.</span>') + (over ? '<div class="warn-t">' + over + (over === 1 ? " image does" : " images do") + " not fit in this layout. DS Viewer Sync moves such images to an extra study.</div>" : "") + "</div>" + (i && i.kind === "picture" && i.here ? '<button class="btn small primary" id="dvZoom">Enlarge</button>' : "");
+    if ($("dvZoom")) $("dvZoom").onclick = function () { enlarge(n); };
+  }
+  function enlarge(n) {
+    var s = D.s, l = s.images.filter(function (i) { return i.pos >= 0 && i.kind === "picture" && i.here; }), k = l.indexOf(at(n)); if (k < 0) return; var p = s.patient, name = [p.first, p.last].filter(Boolean).join(" ");
+    openViewer({ series: [{ modality: layName(s.layout, s.description), number: "", description: dsDate(s.date), instances: l.map(function (i) { return i.uid; }), items: l.map(function (i) { return { src: src(i), info: [name, p.number, "Frame " + (i.pos + 1) + " · " + (MODE[i.mode] || "Imported image") + " · " + dsDate(i.date), i.teeth.length ? "Teeth " + i.teeth.join(", ") : "", i.comment].filter(Boolean).join("\n") }; }) }] }, 0, k);
+  }
+  function full(on) { $("dvMain").classList.toggle("fs", on); document.documentElement.classList.toggle("dv-lock", on); $("dvFull").setAttribute("aria-pressed", String(on)); $("dvFull").textContent = on ? "Leave full screen" : "Full screen"; }
+  $("dvFull").onclick = function () { full(!$("dvMain").classList.contains("fs")); };
+  $("dvBig").onclick = function () { var on = $("dvStage").classList.toggle("big"); this.setAttribute("aria-pressed", String(on)); this.textContent = on ? "Fit" : "Larger"; };
+  $("dvBack").onclick = function () { full(false); $("dv").classList.remove("has"); };
+  $("dvQ").addEventListener("input", function () { clearTimeout(D.t); D.t = setTimeout(loadPeople, 300); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("viewer").open && $("dvMain").classList.contains("fs")) full(false); });
 
   // ---------- import ----------
   var curJob = null, importBusy = false;
@@ -289,5 +355,5 @@
   ["stWatch", "stPics", "stAfter", "stDays"].forEach(function (id) { $(id).onchange = saveSet; });
 
   var first = location.hash.slice(1); show(first && document.querySelector('[data-view="' + first + '"]') ? first : "dash"); loadRecent(); loadActivity();
-  setInterval(function () { if (!document.hidden && view === "sync" && !$("dlg").open) loadSync(); if (!document.hidden && view === "dash") { loadDash(); loadRecent(); loadActivity(); } }, 8000);
+  setInterval(function () { if (!document.hidden && view === "sync" && !$("dlg").open) loadSync(); if (!document.hidden && view === "frames" && !$("viewer").open) loadFrames(); if (!document.hidden && view === "dash") { loadDash(); loadRecent(); loadActivity(); } }, 8000);
 })();
