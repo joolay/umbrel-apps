@@ -1,6 +1,6 @@
 "use strict";
-// How alike are two people's names? Used to link image patients to eMD patients (imglink.js). Nothing here decides alone: only `exact` may be linked
-// without a person looking, everything else is an option to check.
+// How alike are two people's names? Used to link image patients to eMD patients (imglink.js), and by DICOM Server (a copy of this file) to find records that
+// may be one person. Nothing here decides alone: what may be linked without a person looking is decided in imglink.js.
 const TITLES = new Set(["mr", "mrs", "ms", "miss", "master", "mstr", "dr", "prof", "rev", "adv", "mnr", "mev", "mej"]);
 const plain = s => String(s || "").normalize("NFKD").replace(/[̀-ͯ'’`]/g, "").toLowerCase();
 const words = s => plain(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(w => w && !/^\d+$/.test(w));
@@ -22,7 +22,8 @@ function alike(a, b) {
 }
 function given(a, b) {      // two lists of first names: a full name against an initial or a short form counts, but never as certain
   if (!a.length || !b.length) return 0; let best = alike(a.join(""), b.join(""));
-  for (const x of a) for (const y of b) { const short = Math.min(x.length, y.length), v = short === 1 ? (x[0] === y[0] ? 0.72 : 0) : x !== y && short >= 3 && (x.startsWith(y) || y.startsWith(x)) ? 0.88 : alike(x, y) * 0.97; if (v > best) best = v; }
+  const others = (x, y) => { const p = a.filter(z => z !== x), q = b.filter(z => z !== y); if (!p.length || !q.length) return x === a[0] && y === b[0] ? 0.97 : 0.92; return p.some(m => q.some(n => m === n || Math.min(m.length, n.length) === 1 && m[0] === n[0])) ? 0.97 : 0.88; };      // Anna / Anna Beth is nearly sure; Anna Beth / Anna Carol is somebody else more often than not
+  for (const x of a) for (const y of b) { const short = Math.min(x.length, y.length), v = short === 1 ? (x[0] === y[0] ? 0.72 : 0) : x !== y && short >= 3 && (x.startsWith(y) || y.startsWith(x)) ? 0.88 : alike(x, y) * others(x, y); if (v > best) best = v; }
   return best;
 }
 // person: { first, last } from the images; other: one written name from eMD, whose word order is not fixed
@@ -49,4 +50,4 @@ function spell(person, other) {
   const fewer = w(best.g).every(x => f.some(y => x === y || x.length === 1 && y[0] === x)), same = keyOf(w(best.s)) === keyOf(l);      // eMD has only an initial or fewer first names: that is less, not a better spelling
   const r = { first: fewer ? person.first : j(best.g), last: same ? person.last : j(best.s) }; return r.first === person.first && r.last === person.last || r.first.length > 60 || r.last.length > 60 ? null : r;
 }
-module.exports = { compare, name, keyOf, alike, spell, split };
+module.exports = { compare, name, keyOf, alike, spell, split, distance, sounds: s => squeeze(sound(s)) };

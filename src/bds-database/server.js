@@ -210,9 +210,10 @@ const claude = require("./claude-read")({ dataDir: DATA_DIR, name: "bds-emd", ti
   } });
 
 /* ---------- images on the DICOM Server app, linked to the eMD patient (imglink.js). Only an admin makes or removes links; whoever may view imaging sees the linked X-rays. ---------- */
-const links = require("./imglink")({ dataDir: DATA_DIR, search: q => emd.search(q), isDown: () => off.isDown(), booked: () => bookedToday(), personOf: u => cal.person(u), clock: () => cal.wallOf(new Date().toISOString()) });
-async function bookedToday() {      // today's appointments and the visit queue, each patient once
-  const day = cal.wallOf(new Date().toISOString()).slice(0, 10), ev = ((await cal.events(day, day)).events || []).filter(e => e.unid && !/cancel|declin|pending|not\s*kept|no.?show/i.test(e.status)).map(e => ({ unid: e.unid, name: e.title, id: e.id13, acc: e.acc, dep: e.dep, plan: e.plan, file: "" }));
+const links = require("./imglink")({ dataDir: DATA_DIR, search: q => emd.search(q), isDown: () => off.isDown(), booked: now => bookedToday(now), personOf: u => cal.person(u), clock: () => cal.wallOf(new Date().toISOString()) });
+wait.onChange((rev, added) => { if (added.length) links.arrived(); });      // marked Present: in DS Viewer within seconds instead of at the next round
+async function bookedToday(now) {      // today's appointments and the visit queue, each patient once
+  const day = cal.wallOf(new Date().toISOString()).slice(0, 10), ev = ((await cal.events(day, day, now)).events || []).filter(e => e.unid && !/cancel|declin|pending|not\s*kept|no.?show/i.test(e.status)).map(e => ({ unid: e.unid, name: e.title, id: e.id13, acc: e.acc, dep: e.dep, plan: e.plan, file: "" }));
   let q = []; try { q = await visitQueue(); } catch (e) { if (e.status === 401 || e.status === 409) throw e; } return ev.concat(q.filter(r => r.date === day).map(r => ({ unid: r.unid, name: r.name, id: r.id, acc: r.acc, dep: "", plan: r.plan, file: "" })));
 }
 const visitQueue = async () => { if (!QUEUE.rows || Date.now() - QUEUE.t > 60e3) { if (!QUEUE.job) QUEUE.job = emd.queue().then(r => { QUEUE.rows = r; QUEUE.t = Date.now(); }).finally(() => { QUEUE.job = null; }); await QUEUE.job; } return QUEUE.rows; };      // one eMD request a minute at most, shared by every screen
@@ -639,4 +640,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); bUpd.start(); links.boot(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
-module.exports = { server, accounts, store, emd, wa, links };
+module.exports = { server, accounts, store, emd, wa, links, wait };
