@@ -63,4 +63,4 @@ Settings > Claude makes one key. With it the owner's own Claude can connect to `
 
 ## Link with eMD
 
-`/api/link/people`, `/api/link/person` and `/api/link/image` (`link.js`, look-ups only) give BDS Database the people who have images here. BDS links them to eMD and keeps the links. Test: `node test-link.js`.
+`/api/link/people`, `/api/link/person` and `/api/link/image` (`link.js`) give BDS Database the people who have images here. BDS links them to eMD and keeps the links. `POST /api/link/name` corrects a name to the spelling in eMD: a DS Viewer patient through the normal edit (so the PCs get it), other studies by a corrected copy in the engine that replaces the originals once every image is there. `POST /api/link/new` adds a patient who is booked in eMD to DS Viewer; BDS picks the id, so asking twice makes one patient. `/api/sync/blank` (PC Sync page, *Patients without images*) lists DS Viewer patients without a live image and moves the chosen ones to the recycle bin after checking again. Test: `node test-link.js`.
