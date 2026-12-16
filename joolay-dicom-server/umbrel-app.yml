@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-dicom-server
 category: productivity
 name: DICOM Server
-version: "1.2.0"
+version: "1.3.0"
 tagline: Receive, store and view dental X-rays on your own Umbrel
 description: >-
   A private DICOM server (PACS) for the practice, built on Orthanc. Imaging software such as Handy Dentist sends X-rays and photos to it over the network
@@ -23,7 +23,14 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  New DS Viewer page: studies from the practice PCs in the same frame layouts as DS Viewer (18 pictures, 15 pictures, 4-BWW and the others), with marked teeth
+  The DS Viewer page can now edit. Change names, numbers, dates, comments and marked teeth, add patients and studies, add photos to empty frames, and move images to
+  another frame. Select one or more images to rotate, flip, invert, or change brightness, contrast, midtones and sharpness in one go. The original image is always kept
+  and can be put back.
+  Deleted patients, studies and images go to the new Recycle bin, also when they were deleted in DS Viewer on a PC, and can be put back from there.
+  Merging duplicate patients keeps the oldest record and moves the studies of the newer one to it, with their frames and photos.
+
+
+  1.2.0: New DS Viewer page: studies from the practice PCs in the same frame layouts as DS Viewer (18 pictures, 15 pictures, 4-BWW and the others), with marked teeth
   and comments, on a computer, iPad or phone. Tap an image twice to enlarge it.
   Fixed: the From and To date boxes covered the next field on iPad and iPhone.
 
