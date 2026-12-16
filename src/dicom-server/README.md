@@ -56,3 +56,7 @@ DS Viewer is a rebranded Handy Dentist. On each PC the "DS Viewer Sync" program 
 - Built for `linux/amd64` only (`platforms`): the image installs python/pydicom, which the arm64 emulator build would have to run.
 - The Orthanc env names and plugins were checked against the image's own startup scripts (`ORTHANC_PASSWORD` creates the `orthanc` user; `DICOM_WEB`, `STONE_WEB_VIEWER`, `OHIF`, `VOLVIEW` plugin switches). A plugin that cannot be installed makes Orthanc refuse to start.
 - Moving a study to another patient (`/studies/<id>/modify`) gives the images new UIDs.
+
+## Claude (read-only, owner only)
+
+Settings > Claude makes one key. With it the owner's own Claude can connect to `https://<this app's Tailscale name>/mcp` (MCP over HTTP, `claude-read.js`, the same file in `src/dicom-server` and `src/bds-database`). It offers look-ups only, is off until a key is made, keeps only the key's hash and notes every look-up by record ID in `claude-log.jsonl`. Test: `node test-claude.js`.
