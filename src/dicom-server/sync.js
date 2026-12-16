@@ -253,6 +253,15 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     tx(() => { for (const n of mine) P("INSERT INTO stored(name,archive,at,done) VALUES(?,?,?,0) ON CONFLICT(name) DO UPDATE SET archive=excluded.archive,at=excluded.at,done=0").run(n, name, now()); });
     if (done.length) { own(done.map(uid => ({ kind: "patient", uid, fields: { Archived: 3, ArchivedIn: name } }))); log("sync", done.length + " patient(s) moved to " + name); } return { archived: done.length, skipped };
   }
+  // ---- patients without a single image. Cleared ones go to the recycle bin. fresh: added in the last 14 days, so probably still waiting for a first X-ray; binned: images that are in the recycle bin
+  function blank() {
+    const c = new Date(now() - 14 * 864e5).toISOString().slice(0, 10), gone = new Set(P("SELECT uid FROM rec WHERE kind='study' AND deleted=1").all().map(r => r.uid)), live = new Set(), binned = new Map(), studies = new Map(P("SELECT patientUid u, COUNT(*) n FROM rec WHERE kind='study' AND deleted=0 GROUP BY patientUid").all().map(r => [r.u, r.n]));
+    for (const r of P("SELECT patientUid u, studyUid s, deleted d FROM rec WHERE kind='image'").all()) if (r.d || gone.has(r.s)) binned.set(r.u, (binned.get(r.u) || 0) + 1); else live.add(r.u);
+    return P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0").all().filter(r => !live.has(r.uid)).map(r => { const f = JSON.parse(r.fields), created = day(f.PCreatedOn); return { uid: r.uid, label: label({ kind: "patient", fields: f }), created, fresh: created >= c, note: String(f.PComments || "").trim().slice(0, 200), studies: studies.get(r.uid) || 0, binned: binned.get(r.uid) || 0 }; }).sort((a, b) => a.created.localeCompare(b.created) || a.label.localeCompare(b.label));
+  }
+  function clearBlank(uids) {      // whoever got an image since the list was made stays
+    const can = new Set(blank().map(x => x.uid)), list = [...new Set(Array.isArray(uids) ? uids : [])]; if (!list.length || list.length > 5000) throw bad("no patients chosen"); const go = list.filter(u => can.has(u)); if (go.length) { own(go.map(uid => ({ kind: "patient", uid, fields: { Deleted: 1 } }))); log("sync", go.length + " patient(s) without images moved to the recycle bin"); } return { cleared: go.length, kept: list.length - go.length };
+  }
   // are images of this patient only in the archive file?
   const away = uid => P("SELECT fields FROM rec WHERE kind='image' AND patientUid=? AND deleted=0").all(uid).some(r => { const f = JSON.parse(r.fields); return [f.File, f.Wav].some(n => n && !fileRow(n)); });
   const recall = () => P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0 AND json_extract(fields,'$.ArchivedIn') IS NOT NULL AND COALESCE(json_extract(fields,'$.Archived'),0)=0").all().filter(r => away(r.uid)).map(r => { const f = JSON.parse(r.fields); return { label: label({ kind: "patient", fields: f }), file: f.ArchivedIn }; });
@@ -309,10 +318,10 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     return { total: list.length, items: list.slice(0, Math.max(1, Math.min(200, limit))).map(p => Object.assign(p, { studies: P("SELECT uid,fields,(SELECT COUNT(*) FROM rec i WHERE i.kind='image' AND i.deleted=0 AND i.studyUid=rec.uid) n FROM rec WHERE kind='study' AND deleted=0 AND patientUid=?").all(p.uid).map(s => { const f = JSON.parse(s.fields); return { uid: s.uid, date: f.StudyDate || "", layout: f.SAlignment || 0, description: f.SDescription || "", images: s.n }; }).sort((a, b) => b.date.localeCompare(a.date)) })) };
   }
   // everyone with images, also the archived ones, for the link with eMD in BDS Database (link.js)
-  function linkPeople() {
+  function linkPeople(all) {
     const n = new Map(), add = (u, k, d) => { let o = n.get(u); if (!o) n.set(u, o = { studies: 0, images: 0, at: "" }); o[k]++; if (d > o.at) o.at = d; };
     for (const r of P("SELECT patientUid u, kind k, json_extract(fields,'$.StudyDate') d FROM rec WHERE kind IN ('study','image') AND deleted=0 AND COALESCE(studyUid,'') NOT IN (SELECT uid FROM rec WHERE deleted=1)").all()) add(r.u, r.k === "study" ? "studies" : "images", day(r.d));
-    return P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0").all().filter(r => n.has(r.uid) && n.get(r.uid).images).map(r => { const f = JSON.parse(r.fields); return { key: r.uid, first: f.FirstName || "", last: f.LastName || "", number: f.PatientNo || "", birth: "", ...n.get(r.uid) }; });
+    return P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0").all().filter(r => all || n.has(r.uid) && n.get(r.uid).images).map(r => { const f = JSON.parse(r.fields); return { key: r.uid, first: f.FirstName || "", last: f.LastName || "", number: f.PatientNo || "", birth: "", created: day(f.PCreatedOn), studies: 0, images: 0, at: "", ...n.get(r.uid) }; });
   }
   function placed(uid, count) {
     const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0, list = P("SELECT uid FROM rec WHERE studyUid=? AND kind='image' AND deleted=0").all(uid).map(r => load(r.uid)).filter(i => i.fields.File).sort((a, b) => cmp(a.fields.ImageDate || "", b.fields.ImageDate || "") || cmp(a.uid, b.uid));
@@ -375,6 +384,8 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
       if ((r = /^\/api\/sync\/frames\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return send(res, 200, frames(r[1]));
       if ((r = /^\/api\/sync\/image\/([0-9a-f]{32})$/.exec(p)) && m === "GET") return await picture(r[1], res, u.searchParams.get("original") === "1");
       if (p === "/api/sync/quiet" && m === "GET") { const l = quiet(u.searchParams.get("years")); return send(res, 200, { total: l.length, images: l.reduce((n, x) => n + x.images, 0), size: l.reduce((n, x) => n + x.size, 0), items: l }); }
+      if (p === "/api/sync/blank" && m === "GET") { const l = blank(); return send(res, 200, { total: l.length, items: l.slice(0, 1000) }); }
+      if (p === "/api/sync/blank" && m === "POST") return send(res, 200, clearBlank((await readJson(req)).uids));
       if (p === "/api/sync/archive" && m === "POST") { const b = await readJson(req); return send(res, 200, archive(b.years, b.uids, b.free === true)); }
       if (p === "/api/sync/archived" && m === "GET") { const l = archived(u.searchParams.get("q")); return send(res, 200, { total: l.length, items: l.slice(0, 200) }); }
       if (p === "/api/sync/unarchive" && m === "POST") { unarchive((await readJson(req)).uid); return send(res, 200, { ok: true }); }
@@ -384,5 +395,5 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
       return send(res, 404, { error: "not found" });
     } catch (e) { if (e.expose) return send(res, e.status, { error: e.message }); throw e; }
   }
-  return { editing, push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, linkPeople, picture, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
+  return { blank, clearBlank, editing, push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, linkPeople, picture, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
 };

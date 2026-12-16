@@ -210,7 +210,12 @@ const claude = require("./claude-read")({ dataDir: DATA_DIR, name: "bds-emd", ti
   } });
 
 /* ---------- images on the DICOM Server app, linked to the eMD patient (imglink.js). Only an admin makes or removes links; whoever may view imaging sees the linked X-rays. ---------- */
-const links = require("./imglink")({ dataDir: DATA_DIR, search: q => emd.search(q), isDown: () => off.isDown() });
+const links = require("./imglink")({ dataDir: DATA_DIR, search: q => emd.search(q), isDown: () => off.isDown(), booked: () => bookedToday(), personOf: u => cal.person(u), clock: () => cal.wallOf(new Date().toISOString()) });
+async function bookedToday() {      // today's appointments and the visit queue, each patient once
+  const day = cal.wallOf(new Date().toISOString()).slice(0, 10), ev = ((await cal.events(day, day)).events || []).filter(e => e.unid && !/cancel|declin|pending|not\s*kept|no.?show/i.test(e.status)).map(e => ({ unid: e.unid, name: e.title, id: e.id13, acc: e.acc, dep: e.dep, plan: e.plan, file: "" }));
+  let q = []; try { q = await visitQueue(); } catch (e) { if (e.status === 401 || e.status === 409) throw e; } return ev.concat(q.filter(r => r.date === day).map(r => ({ unid: r.unid, name: r.name, id: r.id, acc: r.acc, dep: "", plan: r.plan, file: "" })));
+}
+const visitQueue = async () => { if (!QUEUE.rows || Date.now() - QUEUE.t > 60e3) { if (!QUEUE.job) QUEUE.job = emd.queue().then(r => { QUEUE.rows = r; QUEUE.t = Date.now(); }).finally(() => { QUEUE.job = null; }); await QUEUE.job; } return QUEUE.rows; };      // one eMD request a minute at most, shared by every screen
 const picture = (res, g) => { res.writeHead(200, { "content-type": g.type, "content-length": g.body.length, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" }); res.end(g.body); };
 async function linkRoutes(req, res, p, user, q, J) {
   need(user, "settings"); const m = req.method, act = p.slice(13), key = String(q.get("key") || "");
@@ -220,8 +225,10 @@ async function linkRoutes(req, res, p, user, q, J) {
   if (m !== "POST") return send(res, 404, { code: "not_found" }); if (String(req.headers["content-type"] || "").split(";")[0] !== "application/json") return send(res, 400, { code: "bad_request", message: "Not allowed." });      // a form on another website cannot send this
   const b = await J(), k = String(b.key || ""), id = String(b.unid || "");
   if (act === "/start") { links.start(); audit(user, "xray.match.on"); } else if (act === "/stop") { links.halt(); audit(user, "xray.match.off"); }
+  else if (act === "/fresh") { links.fresh(b.on === true); audit(user, b.on === true ? "xray.new.on" : "xray.new.off"); }
   else if (act === "/link") { const seen = lastSeen.get(id); links.link(k, links.option(k, id) || (seen && seen.r), user); audit(user, "xray.link", id, { key: k }); }      // the name and ID always come from eMD, never from the browser
-  else if (act === "/unlink") { links.unlink(k); audit(user, "xray.unlink", undefined, { key: k }); } else if (act === "/skip") { links.skip(k); audit(user, "xray.skip", undefined, { key: k }); } else return send(res, 404, { code: "not_found" });
+  else if (act === "/unlink") { links.unlink(k); audit(user, "xray.unlink", undefined, { key: k }); } else if (act === "/name") { links.correct(k); audit(user, "xray.name", undefined, { key: k }); } else if (act === "/skip") { links.skip(k); audit(user, "xray.skip", undefined, { key: k }); } else return send(res, 404, { code: "not_found" });
+  if (["/link", "/unlink", "/name"].includes(act)) await Promise.race([links.named(), new Promise(r => setTimeout(r, 4000))]);      // a corrected name is usually done at once; a big DICOM study goes on by itself
   return send(res, 200, { ok: true });
 }
 
@@ -362,8 +369,7 @@ async function api(req, res, p, user, url) {
   if (p.startsWith("/api/offline/queue/") && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.resolve(p.slice(19), b.action); audit(user, "offline." + String(b.action).slice(0, 10), p.slice(19, 40)); return send(res, 200, r); }
   if (p === "/api/emd/top" && m === "GET") { need(user, "search"); let rows = [], warn = "", stale = false; try { if (off.isDown()) throw new Error("eMD is offline."); rows = await emd.top(); } catch (e) { warn = e.message || "eMD did not answer."; const t = off.top(); if (t.rows.length) { rows = t.rows; stale = true; } } return send(res, 200, { rows, warn, stale, at: Date.now() }); }   // eMD's Patients tab "Top 10 Last created / modified"
   if (p === "/api/queue" && m === "GET") { need(user, "queue");   // one eMD request a minute at most, shared by every screen
-    if (!QUEUE.rows || Date.now() - QUEUE.t > 60e3) { if (!QUEUE.job) QUEUE.job = emd.queue().then(r => { QUEUE.rows = r; QUEUE.t = Date.now(); }).finally(() => { QUEUE.job = null; }); await QUEUE.job; }
-    remember(QUEUE.rows); audit(user, "queue"); return send(res, 200, { rows: QUEUE.rows, at: QUEUE.t }); }
+    await visitQueue(); remember(QUEUE.rows); audit(user, "queue"); return send(res, 200, { rows: QUEUE.rows, at: QUEUE.t }); }
   if (p === "/api/automember/schemes" && m === "GET") { need(user, "patients.create"); return send(res, 200, { schemes: await emd.autoSchemes(url.searchParams.get("q") || "") }); }
   if (p === "/api/automember/lookup" && m === "POST") {      // ask the scheme: the members are kept here and the page only sends back which ones to create
     need(user, "patients.create"); const b = await J(), r = await emd.autoLookup(b, cal.doctorLabel(String(b.doctorId || ""))), token = require("crypto").randomBytes(12).toString("hex");

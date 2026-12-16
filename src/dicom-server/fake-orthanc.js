@@ -7,6 +7,7 @@ module.exports = function fakeOrthanc() {
   const sid = n => (n.repeat(8).slice(0, 8) + "-").repeat(4) + n.repeat(8).slice(0, 8);
   const mkStudy = (n, name, pid, date, desc, mod, count) => ({ study: { ID: sid(n), ParentPatient: sid(n === "a" ? "e" : "f"), LastUpdate: "20261215T101500", MainDicomTags: { StudyDate: date, StudyDescription: desc, StudyInstanceUID: "1.2.3." + n, AccessionNumber: "" }, PatientMainDicomTags: { PatientName: name, PatientID: pid, PatientBirthDate: "19800101" }, Series: [sid(n === "a" ? "c" : "d")] }, series: [{ ID: sid(n === "a" ? "c" : "d"), Instances: Array.from({ length: count }, (_, i) => sid(String(i + 1))), MainDicomTags: { Modality: mod, SeriesNumber: "1", SeriesDescription: desc } }] });
   const demo = [mkStudy("a", "Smith^John", "12345", "20261201", "Bitewing right", "IO", 4), mkStudy("b", "Naidoo^Priya", "20988", "20261128", "Panoramic", "PX", 1)];
+  const names = new Map(), from = new Map(), state = { short: false };      // what the files of a study say (the engine's list can lag behind), copies, and a copy that misses an image
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   const mk = () => [1, 2, 3, 4, 5].map(() => crypto.randomBytes(4).toString("hex")).join("-");
   const server = http.createServer((req, res) => {
@@ -29,11 +30,18 @@ module.exports = function fakeOrthanc() {
       if (req.method === "GET" && /^\/instances\/[\w-]+$/.test(u)) return j(200, { ParentSeries: "00000000-00000000-00000000-00000000-0000000p", ParentStudy: "00000000-00000000-00000000-00000000-0000000p" });
       if (req.url === "/studies?expand") return j(200, demo.map(d => d.study));
       if (/^\/instances\/[\w-]+\/patient$/.test(u)) return j(200, { ID: sid(u.includes("11111111") ? "e" : "f") });
+      let k; if ((k = /^\/patients\/([\w-]+)\/(studies|modify|reconstruct)$/.exec(u))) {
+        const own = demo.filter(d => d.study.ParentPatient === k[1]); if (!own.length) return j(404, {}); if (k[2] === "studies") return j(200, own.map(d => d.study));
+        if (k[2] === "reconstruct") { for (const d of own) d.study.PatientMainDicomTags.PatientName = names.get(own[0].study.ID) || d.study.PatientMainDicomTags.PatientName; return j(200, {}); }
+        const b = JSON.parse(body); if (!b.KeepSource || !b.Force || b.Replace.PatientID !== own[0].study.PatientMainDicomTags.PatientID) return j(400, {}); for (const d of own) { const id = mk(), s = JSON.parse(JSON.stringify(d)); s.study.ID = id; s.study.MainDicomTags.StudyInstanceUID = "2.25." + id.replace(/\D/g, ""); names.set(id, b.Replace.PatientName); from.set(id, d.study.ID); s.count = (d.count || 6) - (state.short ? 1 : 0); demo.push(s); } return j(200, { ID: k[1] });
+      }
+      if ((k = /^\/studies\/([\w-]+)\/(shared-tags|metadata\/ModifiedFrom)$/.exec(u))) { const d = demo.find(x => x.study.ID === k[1]); if (!d) return j(404, {}); if (k[2] === "shared-tags") return j(200, { PatientName: names.get(k[1]) || d.study.PatientMainDicomTags.PatientName }); if (!from.has(k[1])) return j(404, {}); res.writeHead(200, { "content-type": "text/plain" }); return res.end(from.get(k[1])); }
+      if (req.method === "DELETE" && (k = /^\/studies\/([\w-]+)$/.exec(u))) { const i = demo.findIndex(x => x.study.ID === k[1]); if (i < 0) return j(404, {}); demo.splice(i, 1); return j(200, {}); }
       if (u === "/studies") return j(200, [...studies.keys()]);
       if (req.method === "POST" && u === "/tools/find") return j(200, demo.map(d => d.study));
       let m;
       if ((m = /^\/studies\/([\w-]+)\/series$/.exec(u))) { const d = demo.find(x => x.study.ID === m[1]); return d ? j(200, d.series) : j(404, {}); }
-      if ((m = /^\/studies\/([\w-]+)\/statistics$/.exec(u))) return j(200, { CountInstances: 6, DiskSize: 5242880 });
+      if ((m = /^\/studies\/([\w-]+)\/statistics$/.exec(u))) { const d = demo.find(x => x.study.ID === m[1]); return j(200, { CountInstances: d && d.count || 6, DiskSize: 5242880 }); }
       if ((m = /^\/studies\/([\w-]+)$/.exec(u))) { const d = demo.find(x => x.study.ID === m[1]); return d ? j(200, d.study) : j(404, {}); }
       if (/^\/instances\/[\w-]+\/preview$/.test(u)) { res.writeHead(200, { "content-type": "image/png" }); return res.end(PNG); }
       if (/^\/instances\/[\w-]+\/simplified-tags$/.test(u)) return j(200, { PatientName: "Smith^John", PatientID: "12345", StudyDate: "20261201", Modality: "IO", Columns: "1200", Rows: "800", PixelSpacing: "0.03\\0.03" });
@@ -43,5 +51,5 @@ module.exports = function fakeOrthanc() {
       return j(404, { Message: "unknown" });
     });
   });
-  return { server, instances, studies, calls, listen: () => new Promise(r => server.listen(0, "127.0.0.1", () => r(server.address().port))), close: () => server.close() };
+  return { server, instances, studies, calls, demo, names, from, state, listen: () => new Promise(r => server.listen(0, "127.0.0.1", () => r(server.address().port))), close: () => server.close() };
 };

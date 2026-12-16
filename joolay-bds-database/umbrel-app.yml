@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.16.0"
+version: "0.17.0"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "X-ray links (Settings, admin only): connects the people who have images on the DICOM Server app to their eMD patient. A name written the same that belongs to only one eMD patient is linked by itself; everyone else waits on a list with the closest spellings, so you can check the X-rays and the ID number and press Link. Linked X-rays show on the patient under Imaging. Press Start looking up names to begin. Needs DICOM Server 1.5.0."
+releaseNotes: "X-ray links: when you link a name that is spelled differently, the DICOM Server and the DS Viewer PCs now get the spelling in eMD. The list shows what the name becomes before you press Link. Removing the link puts the old name back. For people you linked earlier, press Correct the name under Linked. New patients: whoever is on today's calendar or in the visit queue and is not in DS Viewer yet is added there by itself, already linked, with the spelling and account number in eMD. If somebody there has nearly the same name, that person goes under To check instead. A patient made in DS Viewer first is looked up every hour for the first days. Switch it off under Settings, X-ray links. Needs DICOM Server 1.6.0."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
