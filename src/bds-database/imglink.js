@@ -1,15 +1,18 @@
 "use strict";
 // Links the people who have images on the DICOM Server app to their eMD patient. <data>/image-links.json keeps, per image patient, the link or the options to check.
-// A link is made without asking only when the name is written the same, exactly one eMD patient and one image patient have that name, and nothing else disagrees.
-// Everything else waits on a list for the admin. Nothing is written to eMD; it is only asked through BDS's own patient search, slowly.
+// A link is made without asking when the name is at least 98% sure and one eMD patient fits best. It waits only for a contradiction (HOLD): equally good eMD patients, somebody
+// else's number, other dates of birth or ID numbers. Two image records of one person are both linked. Everything else waits on a list for the admin. Nothing is written to eMD; it is only asked through BDS's own patient search, slowly.
 // eMD's spelling counts: when the admin links somebody whose name is written differently, the DICOM Server gets eMD's spelling. Taking the link away puts the old name back.
 // New patients: whoever is booked today and not in DS Viewer yet is added there, already linked (by: "new"). If somebody there has nearly the same name, that person goes on the list instead.
+// One person can have more than one account in eMD: u is the first, more: [{ u, l, at, by }] the others, ask: [{ u, l }] accounts with the same name of which nobody knows yet whether it is the same person.
+// Whoever is opened in BDS or booked is compared with the linked patients (relate), so a second account is found as it is used.
 // nm on a record: { was, now, want, s: "wait" | "ok" | "no", e }.
 const fs = require("fs"), path = require("path"), { compare, name, keyOf, spell, split } = require("./namematch"), idInfo = require("./idinfo"), crypto = require("crypto");
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const KEY = /^(v[0-9a-f]{32}|d[0-9a-f]{8}(-[0-9a-f]{8}){4})$/, IMG = /^[0-9a-f-]{32,44}$/, UNID = /^[0-9A-F]{32}$/;
-const FULL = 50, OPTIONS = 6, NEAR = 0.72, AGAIN = 7 * 86400e3, YOUNG = 4 * 86400e3, HOUR = 3600e3, SAME = 0.85, SURE = 98, RULE = 2;      // SURE: per cent, as shown on the page. RULE: raised when the rule for linking changes, so that everyone on the list is looked at again      // eMD's search gives at most 50 rows
+const FULL = 50, OPTIONS = 6, NEAR = 0.72, AGAIN = 7 * 86400e3, YOUNG = 4 * 86400e3, HOUR = 3600e3, SAME = 0.85, SURE = 98, RULE = 3;      // SURE: per cent, as shown on the page. RULE: raised when the rule for linking changes, so that everyone on the list is looked at again      // eMD's search gives at most 50 rows
 const OWN = /^\s*(19|20)\d{6}_\d{6}\s*$/;      // the number DS Viewer makes itself, from the date and time: eMD does not know it
+const HOLD = { two: "More than one eMD patient fits equally well", number: "The number belongs to another eMD patient", differ: "Two image records with a different date of birth or ID number", names: "Two image records with different first names fit the same eMD patient", many: "Too many eMD patients with this name to be certain", apart: "Taken apart by hand before" };
 const code = s => String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
 const iso = dmy => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(dmy || ""); return m ? m[3] + "-" + m[2] + "-" + m[1] : ""; };
 
@@ -36,39 +39,66 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
     const person = same && /^\d{13}$/.test(num) && num === code(row.id); if (person && c.score >= SAME && !against) score = Math.max(score, 0.99);      // an ID number is one person; an account number is a family
     return { row, exact: c.exact, same, person, against, score, why };
   }
+  // two eMD accounts: "sure" the same person, "ask" when only the name says so, "" when they are not
+  function twins2(a, b) {
+    const A = code(a.id), B = code(b.id), full13 = x => /^\d{13}$/.test(x), six = x => /^(\d{6}|\d{13})$/.test(x) ? x.slice(0, 6) : "", alike = Math.round(Math.max(compare(split(a.name), b.name).score, compare(split(b.name), a.name).score) * 100);
+    if (full13(A) && A === B) return alike >= 85 ? "sure" : "ask"; if (full13(A) && full13(B) && idInfo(A) && idInfo(B) || alike < SURE || six(A) && six(B) && six(A) !== six(B)) return "";
+    return six(A) && six(B) && !(full13(A) && full13(B)) ? "sure" : "ask";      // two long numbers that differ, one of them mistyped: somebody has to look
+  }
+  const unids = r => [r.u, ...(r.more || []).map(x => x.u)], has = (r, u) => r.s === "linked" && unids(r).includes(u);
+  // adds this eMD account to a linked person when it is theirs. Returns "sure", "ask" or ""
+  function also(r, row, p) {
+    if (has(r, row.unid)) return "sure"; if ((r.no || []).includes(row.unid) || p && weigh(p, row).against) return ""; const v = [r.l, ...(r.more || []).map(x => x.l)].map(l => twins2(l, row)); const w = v.includes("sure") ? "sure" : v.includes("ask") ? "ask" : "";
+    const rest = (r.ask || []).filter(x => x.u !== row.unid); if (w === "sure") (r.more = r.more || []).push({ u: row.unid, l: label(row), at: Date.now(), by: "auto" }); if (w === "ask") rest.push({ u: row.unid, l: label(row) }); if (w) { if (rest.length) r.ask = rest; else delete r.ask; } return w;
+  }
+  async function relate(row) {
+    let found = ""; if (!row || !UNID.test(row.unid || "") || !name(row.name).length) return found; const list = Object.entries(load().people).filter(([, r]) => r.s === "linked"), by = new Map(people.map(p => [p.key, p])); let changed = false;
+    for (let i = 0; i < list.length; i += 200) { for (const [k] of list.slice(i, i + 200)) { const r = db.people[k]; if (!r || r.s !== "linked" || peopleAt && !by.has(k)) continue; const had = has(r, row.unid), asked = (r.ask || []).some(x => x.u === row.unid), v = also(r, row, by.get(k)); if (v === "sure" && !had || v === "ask" && !asked) changed = true; if (v === "sure" || v && !found) found = v; } await new Promise(r => setImmediate(r)); }
+    if (changed) save(); return found;
+  }
   const options = list => list.filter(x => x.score >= NEAR).sort((a, b) => b.score - a.score || a.row.name.localeCompare(b.row.name)).slice(0, OPTIONS).map(x => ({ ...label(x.row), score: Math.round(x.score * 100), why: x.why }));
 
   const pct = x => Math.round(x.score * 100);
-  // the one eMD patient this must be although the name is written differently. null: somebody has to look
-  async function only(p, all, whole, no) {
-    const x = [...all].sort((a, b) => b.score - a.score)[0]; if (!x || pct(x) < SURE || x.against || no.includes(x.row.unid) || !x.person && !whole.has(x.row.unid)) return null;      // whole: every eMD patient with this surname was seen, so nobody was missed
-    if (all.some(y => y !== x && (y.score >= SAME || y.same))) return null;
-    for (let i = 0; i < people.length; i += 200) { for (const q of people.slice(i, i + 200)) { if (q.key === p.key) continue; const r = db.people[q.key] || {}; if (r.s === "linked" ? r.u === x.row.unid : weigh(q, x.row).score >= SAME) return null; } await new Promise(r => setImmediate(r)); }      // two image records for one eMD patient: merge them first, or tell them apart
-    return x;
+  const id13 = p => { const c = code(p.number); return /^\d{13}$/.test(c) ? c : ""; }, clash = (p, q) => !!(p.birth && q.birth && p.birth !== q.birth || id13(p) && id13(q) && id13(p) !== id13(q));
+  // the one eMD patient this must be: { x }, or { x, hold } when somebody has to look, or {} when nobody is sure enough
+  async function decide(p, all, seen, no) {
+    const good = all.filter(y => !y.against && pct(y) >= SURE); if (!good.length) return {}; const exact = good.filter(y => y.exact), top = Math.max(...good.map(pct));
+    let best = exact.length ? exact : good.filter(y => pct(y) >= top - 1); if (best.length > 1) { const more = best.filter(y => y.same || y.why.includes("same date of birth")); if (more.length === 1) best = more; }      // equally good names: the number or the date of birth may tell them apart
+    const x = best[0]; if (best.some(y => no.includes(y.row.unid))) return { x, hold: "apart" }; if (best.length > 1 && !best.every(y => y === x || twins2(x.row, y.row) === "sure")) return { x, hold: "two" }; if (!x.same && all.some(y => y.same && twins2(x.row, y.row) !== "sure")) return { x, hold: "number" }; if (!x.person && !seen(x)) return { x, hold: "many" };
+    for (let i = 0; i < people.length; i += 200) { for (const q of people.slice(i, i + 200)) { if (q.key === p.key) continue; const c = clash(p, q), r = db.people[q.key] || {}; if (!c && (x.exact || x.person)) continue; const w = weigh(q, x.row); if (c && (r.s === "linked" ? has(r, x.row.unid) : w.score >= SAME)) return { x, hold: "differ" }; if (!c && r.s !== "skip" && (r.s === "linked" ? has(r, x.row.unid) : pct(w) >= SURE) && Math.round(compare(p, full(q)).score * 100) < SURE) return { x, hold: "names" }; } await new Promise(r => setImmediate(r)); }
+    return { x };
   }
   async function run() {
     const pool = new Map(), asked = new Map(), wait = ms => new Promise(r => { const t = setTimeout(r, ms); if (t.unref) t.unref(); });
     const find = async q => { q = q.trim().slice(0, 60); if (q.length < 3) return []; const k = q.toLowerCase(); if (asked.has(k)) return asked.get(k); if (stop) throw fail(0, ""); if (isDown()) throw fail(502, "eMD is offline right now."); const rows = (await search(q)).filter(r => UNID.test(r.unid)); rows.forEach(r => pool.set(r.unid, r)); asked.set(k, rows); await wait(pause); return rows; };
-    await refresh(true); load(); const twins = new Map(); for (const p of people) if (hasImages(p)) twins.set(nameKey(p), (twins.get(nameKey(p)) || 0) + 1);
+    await refresh(true); load(); const written = s => String(s || "").replace(/[^\p{L}'\u2019 -]/gu, " ").replace(/\s+/g, " ").trim(), twins = new Map(); for (const p of people) if (hasImages(p)) twins.set(nameKey(p), (twins.get(nameKey(p)) || 0) + 1);
     const due = p => { const r = db.people[p.key]; if (!r) return true; if (r.s === "linked") return r.by === "auto" && r.n !== sign(p); if (r.s === "skip") return false; return db.rule !== RULE || r.n !== sign(p) || Date.now() - r.t > (young(p) ? HOUR : AGAIN); }, alone = p => (twins.get(nameKey(p)) || 0) + (hasImages(p) ? 0 : 1) === 1, todo = people.filter(p => matters(p) && due(p)); state.done = 0; state.total = todo.length; const open = []; let wishes = false;
+    // writes down what was found; true: it waits for somebody to look
+    const put = (p, all, { x, hold }) => {
+      const now = db.people[p.key] || {}; if (now.s === "skip" || now.s === "linked" && now.by !== "auto") return false;      // decided by hand while eMD was answering
+      if (x && (now.no || []).includes(x.row.unid)) hold = "apart"; const base = { n: sign(p), t: Date.now(), ...(now.no ? { no: now.no } : {}) };
+      if (x && !hold) { const nm = x.exact ? now.nm : wish(p, now.nm, x.row); db.people[p.key] = { s: "linked", u: x.row.unid, l: label(x.row), by: "auto", ...(x.exact ? {} : { sure: pct(x) }), at: Date.now(), ...base, ...(nm ? { nm } : {}), ...(now.s === "linked" && now.u === x.row.unid ? { ...(now.more ? { more: now.more } : {}), ...(now.ask ? { ask: now.ask } : {}) } : {}) }; for (const y of all) also(db.people[p.key], y.row, p); if (nm && !x.exact) wishes = true; return false; }
+      db.people[p.key] = { s: "check", c: options(all), ...base, ...(now.nm ? { nm: now.nm } : {}), ...(now.b ? { b: now.b } : {}), ...(hold ? { hold } : {}), ...(alone(p) ? {} : { twin: true }) }; return true;
+    };
     for (const p of todo) {
       if (Date.now() - preparedAt > every) await prepareSafe();
-      const last = name(p.last).join(" "), first = name(p.first), old = db.people[p.key] || {}, mine = new Map(), judge = () => [...mine.values()].map(r => weigh(p, r)), written = s => String(s || "").replace(/[^\p{L}'\u2019 -]/gu, " ").replace(/\s+/g, " ").trim(); let cut = false;
-      let whole = new Set(); const see = async q => { const rows = await find(q); rows.forEach(r => mine.set(r.unid, r)); return rows.length; };
-      if (last) { cut = await see(written(p.last)) >= FULL; if (!cut) whole = new Set(mine.keys()); } if (cut && first.length) { const n = await see(written(p.first) + " " + written(p.last)); cut = !n || n >= FULL; }      // a cut-off answer cannot prove that the name is the only one
-      if (code(p.number).length >= 4 && /\d/.test(p.number) && !OWN.test(p.number)) await see(p.number.replace(/[^\w\/ -]/g, ""));
-      let all = judge(), hit = all.filter(x => x.exact);
-      if (!hit.length) { if (last.length >= 6) await see(last.slice(0, 4)); if (first.length) await see(first[0]); if (last.length >= 4 && !judge().some(x => x.score >= 0.85)) await see(last.slice(0, 3)); all = judge(); hit = all.filter(x => x.exact); }
-      const now = db.people[p.key] || {}; if (now.s === "skip" || now.s === "linked" && now.by !== "auto") { state.done++; continue; }      // decided by hand while eMD was answering
-      const sure = hit.length === 1 && !cut && alone(p) && !hit[0].against && !all.some(x => x.same && !x.exact) && !(old.no || []).includes(hit[0].row.unid);
-      const near = !hit.length && alone(p) ? await only(p, all, whole, old.no || []) : null, again = db.people[p.key] || {}; if (near && (again.s === "skip" || again.s === "linked" && again.by !== "auto")) { state.done++; continue; }
-      if (sure) db.people[p.key] = { s: "linked", u: hit[0].row.unid, l: label(hit[0].row), by: "auto", at: Date.now(), n: sign(p), t: Date.now(), ...(now.nm ? { nm: now.nm } : {}) };
-      else if (near) { const nm = wish(p, now.nm, near.row); db.people[p.key] = { s: "linked", u: near.row.unid, l: label(near.row), by: "auto", sure: pct(near), at: Date.now(), n: sign(p), t: Date.now(), ...(nm ? { nm } : {}) }; if (nm) wishes = true; }
-      else { db.people[p.key] = { s: "check", c: options(all), n: sign(p), t: Date.now(), ...(now.nm ? { nm: now.nm } : {}), ...(old.no ? { no: old.no } : {}), ...(alone(p) ? {} : { twin: true }) }; open.push(p); }
-      state.done++; save();
+      const last = name(p.last).join(" "), first = name(p.first), old = db.people[p.key] || {}, mine = new Map(), judge = () => [...mine.values()].map(r => weigh(p, r)); for (const o of old.c || []) if ((o.why || []).includes("booked today")) mine.set(o.unid, o);
+      const whole = new Set(), named = new Set(), see = async (q, full) => { const rows = await find(q); rows.forEach(r => mine.set(r.unid, r)); if (rows.length < FULL) rows.forEach(r => (full ? named : whole).add(r.unid)); return rows.length; };      // whole: everybody with this first name or surname was seen. named: everybody with the whole name. A cut-off answer proves nothing
+      if (last && await see(written(p.last)) >= FULL && first.length) await see(written(p.first) + " " + written(p.last), true);
+      if (code(p.number).length >= 4 && /\d/.test(p.number) && !OWN.test(p.number)) for (const r of await find(p.number.replace(/[^\w\/ -]/g, ""))) mine.set(r.unid, r);
+      if (!judge().some(x => x.exact)) { if (last.length >= 6) await see(last.slice(0, 4)); if (first.length) await see(first[0]); if (last.length >= 4 && !judge().some(x => x.score >= 0.85)) await see(last.slice(0, 3)); }
+      const settle = async () => {      // when it is not certain that everybody was seen, eMD is asked in its own spelling
+        const seen = x => whole.has(x.row.unid) || x.exact && named.has(x.row.unid), ask = () => decide(p, judge(), seen, old.no || []); let d = await ask(); const tried = new Set();
+        while (d.hold === "many" && !tried.has(d.x.row.unid)) { tried.add(d.x.row.unid); const e = split(d.x.row.name), f = written(e.first), s = written(e.last); for (const [q, full] of [[s], [f.split(" ")[0]], [f + " " + s, true]]) { if (!seen(d.x)) await see(q, full); } d = await ask(); }
+        return d;
+      };
+      if (put(p, judge(), await settle())) open.push({ p, mine, settle, judge }); state.done++; save();
     }
     const rows = [...pool.values()];      // a name found later for someone else may fit too; compared in small steps so that BDS keeps answering
-    for (const p of open) { const near = []; for (let i = 0; i < rows.length; i += 200) { for (const x of rows.slice(i, i + 200)) { const w = weigh(p, x); if (w.score >= NEAR) near.push(w); } await new Promise(r => setImmediate(r)); } if (stop) throw fail(0, ""); const r = db.people[p.key], c = options(near); if (r && r.s === "check" && c.length) r.c = c; }
+    for (const { p, mine, settle, judge } of open) {
+      const near = []; for (let i = 0; i < rows.length; i += 200) { for (const x of rows.slice(i, i + 200)) { const w = weigh(p, x); if (w.score >= NEAR) near.push(w); } await new Promise(r => setImmediate(r)); } if (stop) throw fail(0, ""); const more = near.some(w => pct(w) >= SURE && !mine.has(w.row.unid));
+      if (more) { near.forEach(w => mine.set(w.row.unid, w.row)); const d = await settle(); if (!put(p, judge(), d)) continue; } const r = db.people[p.key], c = options(near); if (r && r.s === "check" && c.length && !more) r.c = c;
+    }
     db.rule = RULE; save(); if (wishes) fix();
   }
   // a number as DS Viewer makes it: the date and time, one second later when somebody has it already
@@ -79,8 +109,9 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
     await refresh(true); const made = db.made || (db.made = {}), have = new Set(people.map(p => p.key));
     for (const row of rows.values()) {
       if (stop || db.fresh === false) return; const m = made[row.unid]; if (keysOf(row.unid).some(k => have.has(k)) || m && (have.has(m.key) || m.ok && m.day === day)) continue;      // there already, taken apart by hand, or cleared today
+      if (await relate(row)) continue;      // another account of somebody who is there already, or perhaps: then it is asked first
       const near = []; for (let i = 0; i < people.length; i += 200) { for (const p of people.slice(i, i + 200)) { const r = db.people[p.key] || {}; if (r.s === "linked" || r.s === "skip" || (r.no || []).includes(row.unid)) continue; const w = weigh(p, row); if (w.exact || w.score >= SAME) near.push({ p, w }); } await new Promise(r => setImmediate(r)); }
-      if (near.length) { for (const { p, w } of near) { const o = { ...label(row), score: Math.round(w.score * 100), why: [...w.why, "booked today"] }, r = db.people[p.key]; if (!r) db.people[p.key] = { s: "check", c: [o], n: "", t: 0 }; else if (!(r.c || []).some(x => x.unid === row.unid)) r.c = [o, ...(r.c || [])].slice(0, OPTIONS); } save(); continue; }
+      if (near.length) { for (const { p, w } of near) { const o = { ...label(row), score: Math.round(w.score * 100), why: [...w.why, "booked today"] }, r = db.people[p.key]; if (!r) db.people[p.key] = { s: "check", c: [o], n: "", t: 0 }; else if (!(r.c || []).some(x => x.unid === row.unid)) { r.c = [o, ...(r.c || [])].slice(0, OPTIONS); if (o.score >= SURE && r.b !== day + row.unid) { r.b = day + row.unid; r.t = 0; } } } save(); continue; }
       const id = m && !m.ok ? m.id : crypto.randomBytes(16).toString("hex"), key = "v" + id; made[row.unid] = { id, key, day, ok: false, ...(m && !m.ok && m.no ? { no: m.no } : {}) }; save(); let n = null; try { n = await personOf(row.unid); } catch { /* the whole name is divided here */ } if (!n || !n.first && !n.last) n = split(row.name);
       const mine = made[row.unid]; if (!mine.no) { mine.no = ownNumber(now); save(); } const number = mine.no;
       let r; try { r = await get(url + "/api/link/new", { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "jz" }, body: JSON.stringify({ id, first: n.first, last: n.last, number, at: number.replace(/^(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)$/, "$1-$2-$3 $4:$5:$6") }), signal: AbortSignal.timeout(30000) }); } catch { throw fail(502, "The DICOM Server app did not answer. Check that it is installed and running."); }
@@ -118,28 +149,35 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
   function wish(p, old, row) { if (old && old.s === "no") old = null; const base = old ? old.was : p && who(p), want = base && spell(base, row.name); if (want) return { was: base, now: old ? old.now : base, want, s: "wait", e: "" }; return undo(old); }
   const undo = old => !old || old.s === "no" || eq(old.now, old.was) && old.s !== "wait" ? null : { ...old, want: old.was, s: "wait", e: "" };
   function correct(key) { const { r, p } = rec(key); if (r.s !== "linked") throw fail(409, "Link this person first."); const nm = wish(p, r.nm, r.l); if (!nm) throw fail(409, "The name is already written as in eMD."); r.nm = nm; save(); return fix(); }
-  function link(key, row, user) { const { r, p } = rec(key); if (!row || !UNID.test(row.unid || "")) throw fail(409, "Search for the patient again, then link them."); db.people[key] = { s: "linked", u: row.unid, l: label(row), by: user.id, byName: user.name || user.email || "", at: Date.now(), n: p ? sign(p) : r.n, t: Date.now(), ...(r.no ? { no: r.no } : {}) }; const nm = wish(p, r.nm, row); if (nm) db.people[key].nm = nm; save(); if (nm) fix(); }
+  function link(key, row, user) { const { r, p } = rec(key); if (!row || !UNID.test(row.unid || "")) throw fail(409, "Search for the patient again, then link them."); db.people[key] = { s: "linked", u: row.unid, l: label(row), by: user.id, byName: user.name || user.email || "", at: Date.now(), n: p ? sign(p) : r.n, t: Date.now() }; for (const o of r.c || []) if (o.unid !== row.unid) also(db.people[key], o, p); const nm = wish(p, r.nm, row); if (nm) db.people[key].nm = nm; save(); if (nm) fix(); }
   // taken apart by hand: back on the list, and never put together again by itself
-  function unlink(key) { const { r } = rec(key); if (r.s === "check") return; const c = r.s === "linked" ? [{ ...r.l, score: 0, why: ["was linked before"] }] : r.c || []; db.people[key] = { s: "check", c, n: r.n, t: Date.now(), no: [...new Set([...(r.no || []), ...(r.u ? [r.u] : [])])] }; const nm = undo(r.nm); if (nm) db.people[key].nm = nm; save(); if (nm) fix(); }
+  function unlink(key) { const { r } = rec(key); if (r.s === "check") return; const c = r.s === "linked" ? [{ ...r.l, score: 0, why: ["was linked before"] }] : r.c || []; db.people[key] = { s: "check", c, n: r.n, t: Date.now(), no: [...new Set([...(r.no || []), ...(r.u ? unids(r) : [])])] }; const nm = undo(r.nm); if (nm) db.people[key].nm = nm; save(); if (nm) fix(); }
+  // one eMD account of a person with several. yes: the same person; otherwise taken off, and not added again by itself
+  function account(key, unid, yes, user) {
+    const { r } = rec(key); if (r.s !== "linked") throw fail(409, "Link this person first."); const asked = (r.ask || []).find(x => x.u === unid); if (!asked && !has(r, unid)) throw fail(404, "That eMD account is not on this person any more."); if (yes && !asked) return;
+    const left = (r.ask || []).filter(x => x.u !== unid); if (left.length) r.ask = left; else delete r.ask;
+    if (yes) (r.more = r.more || []).push({ ...asked, at: Date.now(), by: user.id, byName: user.name || user.email || "" });
+    else { if (!asked && unids(r).length === 1) return unlink(key); r.no = [...new Set([...(r.no || []), unid])]; if (r.u === unid) { const n = r.more.shift(); Object.assign(r, { u: n.u, l: n.l, at: n.at, by: n.by, byName: n.byName }); delete r.sure; } else if (r.more) r.more = r.more.filter(x => x.u !== unid); if (r.more && !r.more.length) delete r.more; } save();
+  }
   function skip(key) { const { r, p } = rec(key); if (r.s === "linked") throw fail(409, "Take the link away first."); db.people[key] = { ...r, s: "skip", n: p ? sign(p) : r.n, at: Date.now() }; save(); }
   const option = (key, unid) => (rec(key).r.c || []).find(x => x.unid === unid) || null;
 
   const more = r => { const i = idInfo(r.id) || {}; return { ...r, dob: i.dob, age: i.age, gender: i.gender }; };
   async function list({ kind = "check", q = "", from = 0 }) {
-    load(); let error = ""; try { await refresh(); } catch (e) { error = e.message; } const n = { check: 0, linked: 0, auto: 0, skip: 0, waiting: 0 }, out = [], w = name(q);
-    for (const p of people) { const r = db.people[p.key]; if (!r) { if (matters(p)) n.waiting++; continue; } n[r.s]++; if (r.s === "linked" && r.by === "auto") n.auto++; if (r.s !== kind) continue; const text = name(full(p) + " " + (r.l ? r.l.name : "")).join(" ") + " " + String(p.number || "").toLowerCase(); if (w.length && !w.every(x => text.includes(x)) && !(q.trim() && text.includes(q.trim().toLowerCase()))) continue;
-      out.push({ key: p.key, name: full(p) || "(no name)", number: p.number || "", birth: p.birth || "", from: p.from, studies: p.studies, images: p.images, at: p.at, twin: !!r.twin, options: (r.s === "check" ? r.c || [] : []).map(o => { const to = spell(r.nm ? r.nm.was : who(p), o.name); return { ...more(o), to: to ? full(to) : "" }; }), link: r.l ? { ...more(r.l), by: r.by === "auto" ? "" : r.byName || "someone", auto: r.by === "auto", sure: r.sure || 0, made: r.by === "new", at: r.at, can: (!r.nm || r.nm.s === "no") && !!spell(who(p), r.l.name) } : null, fix: r.nm ? { s: r.nm.s, e: r.nm.e || "", was: full(r.nm.was), want: full(r.nm.want) } : null }); }
-    const best = x => x.options.length ? x.options[0].score : -1; out.sort((a, b) => (kind === "check" ? best(b) - best(a) : 0) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)); from = Math.max(0, Math.floor(+from) || 0);
+    load(); let error = ""; try { await refresh(); } catch (e) { error = e.message; } const n = { check: 0, linked: 0, auto: 0, skip: 0, waiting: 0, double: 0 }, out = [], w = name(q);
+    for (const p of people) { const r = db.people[p.key]; if (!r) { if (matters(p)) n.waiting++; continue; } n[r.s]++; if (r.s === "linked" && r.by === "auto") n.auto++; if (r.ask) n.check++; if (r.more) n.double++; if (kind === "double" ? !r.more : kind === "check" ? r.s !== "check" && !r.ask : r.s !== kind) continue; const ls = r.l ? [r, ...(r.more || []), ...(r.ask || [])].map(x => x.l) : [], text = name(full(p) + " " + ls.map(x => x.name).join(" ")).join(" ") + " " + [p.number, ...ls.map(x => x.acc)].map(x => String(x || "").toLowerCase()).join(" "); if (w.length && !w.every(x => text.includes(x)) && !(q.trim() && text.includes(q.trim().toLowerCase()))) continue;
+      out.push({ key: p.key, name: full(p) || "(no name)", number: p.number || "", birth: p.birth || "", from: p.from, studies: p.studies, images: p.images, at: p.at, twin: !!r.twin, hold: r.s === "check" && HOLD[r.hold] || "", options: (r.s === "check" ? r.c || [] : []).map(o => { const to = spell(r.nm ? r.nm.was : who(p), o.name); return { ...more(o), to: to ? full(to) : "" }; }), link: r.l ? { ...more(r.l), by: r.by === "auto" ? "" : r.byName || "someone", auto: r.by === "auto", sure: r.sure || 0, made: r.by === "new", at: r.at, unid: r.u, more: (r.more || []).map(x => ({ ...more(x.l), auto: x.by === "auto", by: x.by === "auto" ? "" : x.byName || "someone", at: x.at })), ask: (r.ask || []).map(x => more(x.l)), can: (!r.nm || r.nm.s === "no") && !!spell(who(p), r.l.name) } : null, fix: r.nm ? { s: r.nm.s, e: r.nm.e || "", was: full(r.nm.was), want: full(r.nm.want) } : null }); }
+    const best = x => x.link ? 101 : x.options.length ? x.options[0].score : -1; out.sort((a, b) => (kind === "check" ? best(b) - best(a) : 0) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)); from = Math.max(0, Math.floor(+from) || 0);
     return { on: !!db.on, fresh: db.fresh !== false, freshError: state.fresh, running: !!job, done: state.done, total: state.total, error: error || state.error, warning: state.warning, counts: n, found: out.length, from, items: out.slice(from, from + 30) };
   }
   const person = async key => { rec(key); return (await ask("/api/link/person?key=" + key)).json(); };
   async function image(key, id) {
     if (!KEY.test(key || "") || !IMG.test(id || "")) throw fail(400, "That image is not valid."); const r = await ask("/api/link/image?key=" + key + "&id=" + id), type = String(r.headers.get("content-type") || "").split(";")[0]; if (!/^image\/(jpeg|png|bmp)$/.test(type)) throw fail(415, "That image cannot be shown as a picture."); return { type, body: Buffer.from(await r.arrayBuffer()) };
   }
-  const keysOf = unid => Object.entries(load().people).filter(([, r]) => r.s === "linked" && r.u === unid).map(([k]) => k), belongs = (unid, key) => { const r = load().people[key]; return !!r && r.s === "linked" && r.u === unid; };
+  const keysOf = unid => Object.entries(load().people).filter(([, r]) => has(r, unid)).map(([k]) => k), belongs = (unid, key) => { const r = load().people[key]; return !!r && has(r, unid); };
   async function ofPatient(unid) {
-    const out = [], gone = []; for (const key of keysOf(unid)) { try { const p = await person(key); if (p.studies.length) out.push({ key, name: full(p), studies: p.studies }); } catch (e) { if (e.status !== 404) throw e; gone.push(key); } }
-    return { people: out, gone: gone.length };
+    const out = [], gone = []; for (const key of keysOf(unid)) { try { const p = await person(key); if (p.studies.length) out.push({ key, name: full(p), studies: p.studies, others: [db.people[key], ...(db.people[key].more || [])].filter(x => x.u !== unid).map(x => ({ name: x.l.name, acc: x.l.acc })) }); } catch (e) { if (e.status !== 404) throw e; gone.push(key); } }
+    const ask = Object.entries(db.people).filter(([, r]) => r.s === "linked" && (r.ask || []).some(x => x.u === unid)).map(([key, r]) => ({ key, unid, name: r.l.name, acc: r.l.acc, id: r.l.id })); return { people: out, gone: gone.length, ask };
   }
-  return { boot: () => { if (load().on) later(2 * 60e3); fixTimer = setTimeout(fix, 60e3); if (fixTimer.unref) fixTimer.unref(); }, correct, fresh, arrived, named: () => fixing || Promise.resolve(), start, halt, list, link, unlink, skip, option, person, image, ofPatient, belongs, idle: () => job || Promise.resolve(), running: () => !!job };
+  return { boot: () => { if (load().on) later(2 * 60e3); fixTimer = setTimeout(fix, 60e3); if (fixTimer.unref) fixTimer.unref(); }, correct, fresh, arrived, opened: relate, account, named: () => fixing || Promise.resolve(), start, halt, list, link, unlink, skip, option, person, image, ofPatient, belongs, idle: () => job || Promise.resolve(), running: () => !!job };
 };
