@@ -6,7 +6,7 @@
 //  - Files are named by their SHA-256. JPEG images are wrapped as DICOM and live in Orthanc only; they are read back and checked before the hub drops its own copy.
 const fs = require("fs"), path = require("path"), crypto = require("crypto"), https = require("https");
 const { DatabaseSync } = require("node:sqlite");
-const wrap = require("./dicomwrap"), selfCert = require("./selfcert"), makeEdit = require("./edit");
+const wrap = require("./dicomwrap"), selfCert = require("./selfcert"), makeEdit = require("./edit"), names = require("./namematch");
 const FIELDS = {
   patient: { PatientNo: "s", FirstName: "s", LastName: "s", PComments: "s", PinYin: "s", PCreatedOn: "s", Deleted: "n", Archived: "n", ArchivedIn: "s" },
   study: { PatientUid: "u", StudyDate: "s", SAlignment: "n", SDescription: "s", SComments: "s", Deleted: "n" },
@@ -223,11 +223,47 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
   const devName = id => id === "hub" ? "Server" : ((P("SELECT name FROM device WHERE id=?").get(id || "") || {}).name || "a PC");
   const norm = s => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const age = p => day(p.created) ? String(p.created) : "9999";   // without a readable date a record never counts as the oldest
+  const card = p => ({ uid: p.uid, label: label(p), created: p.fields.PCreatedOn || "", archived: !!p.fields.Archived, studies: P("SELECT COUNT(*) c FROM rec WHERE kind='study' AND patientUid=? AND deleted=0").get(p.uid).c }), older = (a, b) => age(a).localeCompare(age(b)) || a.uid.localeCompare(b.uid);
   function duplicates() {
     const g = new Map(), dismissed = new Set(P("SELECT k FROM meta WHERE k LIKE 'notdup:%'").all().map(r => r.k.slice(7))), out = [];
     for (const r of P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0").all()) { const f = JSON.parse(r.fields); const key = [norm(f.FirstName), norm(f.LastName)].sort().join("|"); for (const k of new Set([key.length > 1 ? "n" + key : "", f.PatientNo ? "i" + norm(f.PatientNo) : ""])) if (k) { if (!g.has(k)) g.set(k, []); g.get(k).push(r.uid); } }
-    const seen = new Set(); for (const [k, u] of g) if (u.length > 1) { const key = [...u].sort().join(","); if (seen.has(key) || dismissed.has(sha(key))) continue; seen.add(key); out.push({ key: sha(key), reason: k[0] === "i" ? "same patient number" : "same name", patients: u.map(x => { const p = load(x); return { uid: x, label: label(p), created: p.fields.PCreatedOn || "", archived: !!p.fields.Archived, studies: P("SELECT COUNT(*) c FROM rec WHERE kind='study' AND patientUid=? AND deleted=0").get(x).c }; }).sort((a, b) => age(a).localeCompare(age(b)) || a.uid.localeCompare(b.uid)) }); }
+    const seen = new Set(); for (const [k, u] of g) if (u.length > 1) { const key = [...u].sort().join(","); if (seen.has(key) || dismissed.has(sha(key))) continue; seen.add(key); out.push({ key: sha(key), reason: k[0] === "i" ? "same patient number" : "same name", patients: u.map(x => card(load(x))).sort(older) }); }
     return out.slice(0, 100);
+  }
+  // ---- records whose names differ by a few letters. Compared in small steps beside the other work, and again only for names that changed.
+  const LIKE = 0.9, known = new Map(), byKey = new Map(), pairs = new Map(); let comparing = null, nextRound = null;      // known: uid -> name; byKey: start or sound of a word -> uids; pairs: "a,b" -> score
+  const starts = w => [...new Set(w.flatMap(x => x.length < 2 ? [] : ["s" + x.slice(0, 2), "e" + x.slice(-3), "l" + x.slice(1, 4)]))];
+  const forget = uid => { const o = known.get(uid); if (!o) return; for (const k of o.keys) { const s = byKey.get(k); if (s) { s.delete(uid); if (!s.size) byKey.delete(k); } } for (const k of o.pairs) { pairs.delete(k); const q = known.get(k.startsWith(uid) ? k.slice(33) : k.slice(0, 32)); if (q) q.pairs.delete(k); } known.delete(uid); };
+  // two numbers that say these are two people: different ID numbers, or two members of one family account (ZJ70 and ZJ70-02)
+  const apart = (a, b) => { a = String(a || "").trim(); b = String(b || "").trim(); if (a === b) return false; const x = /^(.*\w)-(\d{1,2})$/.exec(a), y = /^(.*\w)-(\d{1,2})$/.exec(b); const main = (m, d) => !!d && norm(m) === norm(d[1]); return main(a, y) || main(b, x) || /^\d{13}$/.test(a) && /^\d{13}$/.test(b) || !!x && !!y && norm(x[1]) === norm(y[1]) && +x[2] !== +y[2]; };
+  // a quick look first: the full comparison costs far more, and most names that start alike are nothing alike
+  const part = s => { const n = new Uint8Array(26); for (const c of s) { const i = c.charCodeAt(0) - 97; if (i >= 0 && i < 26) n[i]++; } return { s, n, v: names.sounds(s) }; };
+  const close = (x, y, min) => { const m = Math.max(x.s.length, y.s.length), most = m * (1 - min) + 1e-9; if (!m || !x.s || !y.s) return false; if (x.s === y.s || x.v === y.v) return true; if (Math.abs(x.s.length - y.s.length) > most) return false; let d = 0; for (let i = 0; i < 26; i++) d += Math.abs(x.n[i] - y.n[i]); return d <= 2 * most && names.distance(x.s, y.s) <= most; };
+  const maybe = (a, b) => close(a.l, b.l, 0.8) || close(a.l, b.f, 0.8) || close(a.f, b.l, 0.8) || close(a.w, b.w, 0.85);
+  function compareNames() {
+    if (comparing) return nextRound || (nextRound = comparing.then(() => { nextRound = null; return closed ? undefined : compareNames(); }));      // what changed meanwhile must be seen too
+    return comparing = (async () => {
+      const alive = new Set(), todo = []; for (const r of P("SELECT uid,fields FROM rec WHERE kind='patient' AND deleted=0").all()) { const f = JSON.parse(r.fields), o = { first: f.FirstName || "", last: f.LastName || "", number: f.PatientNo || "" }; alive.add(r.uid); o.sig = JSON.stringify(o); const was = known.get(r.uid); if (!was || was.sig !== o.sig) todo.push([r.uid, o]); }
+      for (const uid of [...known.keys()]) if (!alive.has(uid)) forget(uid); let t = Date.now();
+      for (const [uid, o] of todo) {
+        forget(uid); const w = [...names.name(o.first), ...names.name(o.last)], near = new Set(); o.pairs = new Set(); const fj = names.name(o.first).join(""), lj = names.name(o.last).join(""); o.f = part(fj); o.l = part(lj); o.w = part(fj + lj); o.keys = w.length < 2 ? [] : starts(w); known.set(uid, o);      // one word alone says too little
+        for (const k of o.keys) { let s = byKey.get(k); if (!s) byKey.set(k, s = new Set()); for (const q of s) near.add(q); s.add(uid); }
+        for (const q of near) { const b = known.get(q); if (!b || q === uid) continue; if (maybe(o, b) && !apart(o.number, b.number)) { const c = names.compare(o, b.first + " " + b.last); if (c.score >= LIKE) { const k = [uid, q].sort().join(","); pairs.set(k, c.score); o.pairs.add(k); b.pairs.add(k); } } if (Date.now() - t > 15) { await new Promise(r => setImmediate(r)); if (closed) return; t = Date.now(); if (!known.has(uid)) break; } }
+      }
+    })().catch(e => log("sync", "Comparing names: " + e.message)).finally(() => { comparing = null; });
+  }
+  function similar() {
+    compareNames(); const dismissed = new Set(P("SELECT k FROM meta WHERE k LIKE 'notdup:%'").all().map(r => r.k.slice(7))), out = [], whole = f => [norm(f.FirstName), norm(f.LastName)].sort().join("|");
+    for (const [k, score] of [...pairs].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+      if (out.length >= 200) break; if (dismissed.has(sha(k))) continue; const l = k.split(",").map(load); if (l.some(p => !p || p.fields.Deleted)) continue; const [a, b] = l.map(p => p.fields); if (whole(a) === whole(b) || a.PatientNo && norm(a.PatientNo) === norm(b.PatientNo)) continue;      // those are on the other list
+      out.push({ key: sha(k), reason: "nearly the same name", score: Math.round(score * 100), patients: l.map(card).sort(older) });
+    }
+    return out;
+  }
+  // both lists for DS Viewer Sync, with what helps to tell people apart
+  async function doubles() {
+    await compareNames(); return [...duplicates(), ...similar()].slice(0, 300).map(d => ({ ...d, patients: d.patients.map(c => { const f = load(c.uid).fields, r = P("SELECT json_extract(fields,'$.File') f, json_extract(fields,'$.ImageDate') d FROM rec WHERE kind='image' AND patientUid=? AND deleted=0").all(c.uid).filter(x => x.f), when = s => day(s) ? String(s) : ""; r.sort((x, y) => when(y.d).localeCompare(when(x.d)));
+      return { ...c, first: f.FirstName || "", last: f.LastName || "", number: f.PatientNo || "", comment: f.PComments || "", images: r.length, latest: r.length ? when(r[0].d).slice(0, 10) : "", pictures: r.filter(x => /\.(jpg|bmp)$/.test(x.f)).slice(0, 4).map(x => x.f) }; }) }));
   }
   const count = kind => P("SELECT COUNT(*) c FROM rec WHERE kind=? AND deleted=0").get(kind).c, archivedCount = () => P("SELECT COUNT(*) c FROM rec WHERE kind='patient' AND deleted=0 AND json_extract(fields,'$.Archived')>0").get().c;
   // ---- archive: patients without any new work for at least ten years. Hidden in DS Viewer, never deleted; everything stays here.
@@ -271,7 +307,7 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
   const shown = kind => P("SELECT COUNT(*) c FROM rec WHERE deleted=0 AND kind=? AND COALESCE(patientUid,'') NOT IN (SELECT uid FROM rec WHERE deleted=1) AND COALESCE(studyUid,'') NOT IN (SELECT uid FROM rec WHERE deleted=1)").get(kind).c;
   const overview = () => ({ port: +process.env.SYNC_PORT || 7785, patients: count("patient") - archivedCount(), archived: archivedCount(), studies: shown("study"), images: shown("image"), missing: needed().length, waiting: !orthanc ? 0 : P("SELECT COUNT(*) c FROM rec WHERE kind='image' AND deleted=0 AND COALESCE(patientUid,'') NOT IN (" + IN3 + ") AND uid NOT IN (SELECT image FROM dicom WHERE sig IS NOT NULL)").get().c, recall: recall(), asFiles: P("SELECT COUNT(*) c FROM dicom WHERE note IS NOT NULL").get().c, error: feedError,
     devices: P("SELECT id,name,created,lastSeen,pulled,status FROM device WHERE revoked=0 ORDER BY created").all().map(d => Object.assign({}, d, { behind: P("SELECT COUNT(*) c FROM rec WHERE seq>?").get(d.pulled).c, status: d.status ? JSON.parse(d.status) : null })),
-    conflicts: P("SELECT * FROM conflict WHERE done=0 ORDER BY n DESC LIMIT 200").all().map(c => Object.assign({}, c, { label: label(load(c.uid)), device: devName(c.device), otherDevice: c.otherDevice ? devName(c.otherDevice) : "" })), duplicates: duplicates(), merges: merges(), disk: disk(), health: health() });
+    conflicts: P("SELECT * FROM conflict WHERE done=0 ORDER BY n DESC LIMIT 200").all().map(c => Object.assign({}, c, { label: label(load(c.uid)), device: devName(c.device), otherDevice: c.otherDevice ? devName(c.otherDevice) : "" })), duplicates: duplicates(), similar: similar(), merges: merges(), disk: disk(), health: health() });
   // a change made by the owner on this page
   const own = (list, also) => { tx(() => { for (const c of list) applyOne("hub", clean({ id: crypto.randomBytes(16).toString("hex"), kind: c.kind, uid: c.uid, fields: c.fields, seen: seq, at: now() })); if (also) also(); }); news(); };
   function addDevice(name) {
@@ -361,6 +397,9 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
     if (u.pathname === "/sync/need" && m === "GET") return json(res, 200, { files: needed() });
     const v = /^\/sync\/verify\/([0-9a-f]{64}\.[a-z0-9]{2,4})$/.exec(u.pathname); if (v && m === "GET") return json(res, 200, { good: !!P("SELECT 1 FROM stored WHERE name=? AND done=1").get(v[1]) || !!(await readFile(v[1])) });
     if (u.pathname === "/sync/quiet" && m === "GET") return json(res, 200, { items: quiet(u.searchParams.get("years"), true) });
+    if (u.pathname === "/sync/doubles" && m === "GET") return json(res, 200, { items: await doubles() });
+    if (u.pathname === "/sync/merge" && m === "POST") { const b = await body(req, 10000); return json(res, 200, b.undo ? unmerge(b.undo) : merge(String(b.from || ""), String(b.to || ""))); }
+    if (u.pathname === "/sync/notduplicate" && m === "POST") { notDuplicate((await body(req, 10000)).key); return json(res, 200, { ok: true }); }
     if (u.pathname === "/sync/stored" && m === "POST") return json(res, 200, stored(await body(req, 32e6)));
     const f = /^\/sync\/files\/([0-9a-f]{64}\.[a-z0-9]{2,4})$/.exec(u.pathname);
     if (f && m === "PUT") { await putFile(f[1], req); return json(res, 200, { ok: true }); }
@@ -395,5 +434,5 @@ module.exports = function makeSync({ dataDir, orthanc, log = () => {}, now = () 
       return send(res, 404, { error: "not found" });
     } catch (e) { if (e.expose) return send(res, e.status, { error: e.message }); throw e; }
   }
-  return { blank, clearBlank, editing, push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, linkPeople, picture, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
+  return { similar, doubles, compareNames, blank, clearBlank, editing, push, pull, wait, putFile, readFile, needed, feedSoon, audit, overview, addDevice, removeDevice, settle, merge, unmerge, look, quiet, archive, stored, archived, unarchive, check, backup, health, bin, restore, notDuplicate, managesStudy, studyOf, patients, linkPeople, picture, frames, server, api, load, fileRow, close: () => { closed = true; timers.forEach(clearInterval); db.close(); } };
 };
