@@ -1,0 +1,42 @@
+"use strict";
+// The owner's read-only Claude connection to eMD (claude-read.js): runs against a fake eMD, no real eMD is ever contacted.
+const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bdscl-")); process.env.DATA_DIR = path.join(tmp, "data"); process.env.JAB_DIR = path.join(tmp, "jab");
+const U = "A".repeat(32), V = "C".repeat(32), DR = "D".repeat(32), real = globalThis.fetch, asked = [], other = [];
+const row = `<a href="#" onclick="softDeleteFile('${U}')"><i class="material-icons" title="Patient">person</i> Test Patient</a></p><p>ID: 8001015009087</p><p>Discovery</p><p>Med Aid#: 123</p><p>ZJ000001</p><p>F-77</p>`;
+const answer = (b, h = {}) => new Response(typeof b === "string" ? b : JSON.stringify(b), { status: 200, headers: h });
+globalThis.fetch = async (url, o = {}) => {
+  url = String(url); if (url.startsWith("http://127.0.0.1")) return real(url, o);
+  const m = (o.method || "GET"), u = decodeURIComponent(url); asked.push(m + " " + u);
+  if (u.includes("names.nsf?Login")) return new Response("", { status: 302, headers: { "set-cookie": "DomAuthSessId=abc; Path=/", location: "/" } });
+  if (u.includes("lookuptype=LoadSearchPatient")) return answer(row);
+  if (u.includes("lookuptype=LoadVisitPatByUnid")) return answer(`visitDateContainer_1$~$<p>2026-12-01</p>$|$visitNotesContainer_1$~$Notes: made up$|$ClaimsGridContainer_1$~$<div id='keyContainer_1'><input id="type_1" value="Procedure"><input id="Claimdesc_1" value="Composite filling - two surfaces"><input id="ClaimQTY_1" value="1"><input id="ClaimCode_1" value="8342"><input id="ClaimICD_1" value="K02.1"><input id="ClaimPRICE_1" value="900.00"><input id="ToothNo_1" value="26"></div>`);
+  if (u.includes("/api/auth/token/")) return answer({ token: "SECRET-TOKEN" });
+  if (u.includes("/api/patients/timeline/")) return answer([{ date: "2026-Dec-01", entries: [{ enttype: "Visit", unid: V, patDr: "Dr Test" }] }]);
+  if (u.includes("/api/doctors/doctorcal/")) return answer([{ refunid: DR, dr_namefull: "Dr Test" }]);
+  if (u.includes("/api/doctors/calevents/")) return answer([{ id: 7, start: "2026-12-01T07:00:00Z", end: "2026-12-01T07:30:00Z", patient_name: "Test Patient", pat_refunid: U, appointment_status: "Booked", sms_cell_num: "0820000000" }]);
+  if (u.includes("lookuptype=LoadVisitQueue") || u.includes("lookuptype=LoadLastModifiedPatients")) return answer("x$~$");
+  other.push(u); return answer("{}");
+};
+(async () => {
+  const { server, accounts, emd } = require("./server"); await new Promise(r => server.listen(0, "127.0.0.1", r)); const base = "http://127.0.0.1:" + server.address().port; let n = 0; const ok = (v, m) => { assert.ok(v, m); n++; }, eq = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; };
+  emd.setSettings({ username: "Dr Test", password: "eMD-password" });
+  const boss = accounts.create({ email: "a@x.co", name: "Owner", role: "admin", password: "longenough1" }); accounts.create({ email: "b@x.co", name: "Other", role: "admin", password: "longenough1" }); accounts.create({ email: "r@x.co", name: "Rec", role: "receptionist", password: "longenough1" });
+  const call = async (m, p, body, h = {}) => { const r = await real(base + p, { method: m, headers: Object.assign(body === undefined ? {} : { "content-type": "application/json" }, h), body: body === undefined ? undefined : JSON.stringify(body) }), t = await r.text(); let j = null; try { j = JSON.parse(t); } catch { /* none */ } return { s: r.status, j, t }; };
+  const tok = async e => ({ "x-gd-token": (await call("POST", "/api/account/login", { email: e, password: "longenough1" })).j.token }), A = await tok("a@x.co"), R = await tok("r@x.co");
+  const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }, mcp = (b, k, h) => call("POST", "/mcp", b, Object.assign(k ? { authorization: "Bearer " + k } : {}, h));
+  eq((await mcp(init, "read_" + "0".repeat(64))).s, 401, "off until a key is made"); eq((await call("POST", "/api/claude", {})).s, 401); eq((await call("POST", "/api/claude", {}, R)).s, 403, "admins only"); eq((await call("GET", "/api/claude", undefined, R)).s, 403);
+  eq((await call("POST", "/api/claude", undefined, A)).s, 400, "a plain form cannot make a key"); const key = (await call("POST", "/api/claude", {}, A)).j.key; ok(/^read_[0-9a-f]{64}$/.test(key));
+  eq((await mcp(init)).s, 401); eq((await call("POST", "/mcp", init, A)).s, 401, "a BDS sign-in is not the key"); eq((await call("GET", "/api/search?q=test", undefined, { authorization: "Bearer " + key })).s, 401, "the key opens nothing else in BDS"); eq((await mcp(init, key, { origin: "https://example.com" })).s, 403); eq((await mcp(init, key)).j.result.protocolVersion, "2025-03-26");
+  const list = (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" }, key)).j.result.tools; eq(list.map(t => t.name), ["find_patients", "recent_patients", "visit_history", "visit_queue", "calendar"]); ok(list.every(t => t.annotations.readOnlyHint));
+  const use = async (name, args) => { const x = (await mcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: args } }, key)).j; return x.result ? { err: !!x.result.isError, t: x.result.content[0].text, o: x.result.isError ? null : JSON.parse(x.result.content[0].text) } : { rpc: x.error }; }; asked.length = 0;
+  let r = await use("find_patients", { search: "test" }); eq(r.o.patients, [{ id: U, name: "Test Patient", idNumber: "8001015009087", plan: "Discovery", member: "123", account: "ZJ000001", file: "F-77" }]); ok((await use("find_patients", { search: "ab" })).err);
+  r = await use("visit_history", { id: U }); eq(r.o.total, 1); eq(r.o.visits[0].entries[0].teeth, ["26"], r.t); ok(!r.t.includes("SECRET-TOKEN"));
+  r = await use("calendar", { from: "2026-12-01" }); eq(r.o.total, 1, r.t); eq(r.o.appointments[0].name, "Test Patient"); ok((await use("calendar", { from: "2026-01-01", to: "2026-12-01" })).err);
+  eq((await use("visit_queue", {})).o.visits, []); eq((await use("recent_patients", {})).o.patients, []); for (const x of ["createPatient", "cancel", "setSettings", "__proto__"]) eq((await use(x, {})).rpc.code, -32602);
+  const posts = asked.filter(x => !x.startsWith("GET ")); ok(posts.every(x => x.includes("names.nsf?Login")), "the only thing ever sent to eMD is the sign-in: " + posts.join(" | ")); ok(!asked.some(x => /CRUD=|DASshorty|calendarActions|MemberValidation|PatientBenifit|LoadInclusivePatientMain/i.test(x)), "no saving, no full record, no scheme checks"); eq(other, []);
+  const log = fs.readFileSync(path.join(process.env.DATA_DIR, "audit.log"), "utf8"); ok(log.includes('"claude.visit_history"') && log.includes(U)); ok(!/Test Patient|8001015009087/.test(log + fs.readFileSync(path.join(process.env.DATA_DIR, "claude-log.jsonl"), "utf8")), "no names in the logs");
+  ok(!JSON.stringify((await call("GET", "/api/claude", undefined, A)).j).includes(key)); ok(!fs.readFileSync(path.join(process.env.DATA_DIR, "claude.json"), "utf8").includes(key));
+  accounts.update(boss.id, { disabled: true }); eq((await mcp(init, key)).s, 401, "the key ends with its owner's account"); accounts.update(boss.id, { disabled: false }); eq((await mcp(init, key)).s, 200); const A2 = await tok("a@x.co"); eq((await call("DELETE", "/api/claude", {}, A2)).s, 200); eq((await mcp(init, key)).s, 401);
+  console.log("claude connection tests passed (" + n + " checks)"); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
