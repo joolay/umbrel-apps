@@ -508,6 +508,40 @@
     });
     host.insertAdjacentElement("afterend", box);
   }
+  /* phones and tablets (owner, 17/12/2026): eMD starts moving an appointment the moment it is touched, so the calendar could not be swiped from one.
+     eMD's own touch handling is kept away from appointments: a swipe scrolls, a tap opens, and only press and hold picks one up, which is then moved with the
+     mouse events eMD's drag also understands */
+  var HOLD = null;
+  function mouse(type, el, t) { el.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, view: window, button: 0, buttons: type === "mouseup" ? 0 : 1, clientX: t.clientX, clientY: t.clientY })); }
+  function drop(ask) { if (!HOLD) return; var h = HOLD; HOLD = null; clearTimeout(h.timer); h.el.removeEventListener("touchmove", held); h.el.removeEventListener("touchend", let_go); h.el.removeEventListener("touchcancel", let_go); h.box.classList.remove("bds-held"); if (!h.on) return;
+    /* dropped somewhere else: always ask first (owner, 17/12/2026). Anything but OK puts it back where it was picked up, so eMD sees no change */
+    var el = h.el.isConnected ? h.el : doc.body, at = { clientX: h.x, clientY: h.y }, who = (h.box.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (ask && (Math.abs(h.last.clientX - h.x) > 8 || Math.abs(h.last.clientY - h.y) > 8) && window.confirm("Move this appointment to where you dropped it?" + (who ? "\n\n" + who : ""))) at = h.last;
+    else mouse("mousemove", el, at);
+    mouse("mouseup", el, at); }
+  function held(e) {
+    if (!HOLD || e.touches.length !== 1) return drop(); var t = e.touches[0]; HOLD.last = t;
+    if (!HOLD.on) { if (Math.abs(t.clientX - HOLD.x) > 8 || Math.abs(t.clientY - HOLD.y) > 8) drop(); return; }      /* moved before the hold was up: a swipe */
+    if (e.cancelable) e.preventDefault(); mouse("mousemove", HOLD.el.isConnected ? HOLD.el : doc.body, t);
+  }
+  function let_go(e) { if (HOLD && HOLD.on && e.cancelable) e.preventDefault(); drop(e.type === "touchend"); }
+  doc.addEventListener("touchstart", function (e) {
+    var el = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement, box = el && el.closest(".cal-event-container,.cal-event");
+    drop(); if (!box) return;
+    e.stopPropagation(); if (e.touches.length !== 1) return;
+    var t = e.touches[0]; HOLD = { el: el, box: box, x: t.clientX, y: t.clientY, last: t, on: false, timer: 0 };
+    el.addEventListener("touchmove", held, { passive: false }); el.addEventListener("touchend", let_go); el.addEventListener("touchcancel", let_go);
+    HOLD.timer = setTimeout(function () { if (!HOLD) return; HOLD.on = true; HOLD.box.classList.add("bds-held"); if (window.navigator.vibrate) try { window.navigator.vibrate(20); } catch (x) { /* not allowed */ } mouse("mousedown", HOLD.el, HOLD.last); }, 500);
+  }, { capture: true, passive: true });
+  /* day view: the full date of the day shown, above the hours (owner, 17/12/2026) */
+  var WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  function daydate() {
+    var dv = doc.querySelector(".cal-day-view"), d = dv && viewDate(); if (!d) { var gone = doc.querySelector(".bds-date"); if (gone) gone.remove(); return; }
+    var text = WEEKDAY[d.getDay()] + ", " + d.getDate() + " " + MON[d.getMonth()] + " " + d.getFullYear(), bar = dv.querySelector(".bds-date");
+    if (!bar) { bar = doc.createElement("div"); bar.className = "bds-date"; }
+    if (dv.firstChild !== bar) dv.insertBefore(bar, dv.firstChild);
+    if (bar.textContent !== text) bar.textContent = text;      /* only on a change: every change here is seen by the page watcher again */
+  }
   /* day view: eMD draws every appointment 150px wide at the left; here they grow with the page (overlapping ones share the width) */
   function dayfit() {
     var rows = doc.querySelector(".cal-day-view .cal-hour-rows"); if (!rows) return;
@@ -720,7 +754,7 @@
     [].forEach.call(body.querySelectorAll(".bds-half"), function (h) { if (h.textContent.trim().length > 24) h.classList.add("bds-wide"); });
     squeeze();
   }
-  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); growgrid(); weekscroll(); monthscroll(); daymini(); dayfit(); widen(); sheet(); emdcol(); }, 60); }
+  var t = 0; function soon() { clearTimeout(t); t = setTimeout(function () { fix(); nowline(); month(); daydate(); growgrid(); weekscroll(); monthscroll(); daymini(); dayfit(); widen(); sheet(); emdcol(); }, 60); }
   try { new MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   root.classList.add("bds-nobk");
   window.BDSCal = { refresh: function () { setTimeout(function () { redraw(); }, 2000); }, look: look, close: closeall, openBookings: function () { setmin(false); }, bookings: function (n, items, may) { if (items) { PENDING = items; MAYBOOK = !!may; } if (P) { if (n > (P.BDS_OBN || 0)) setmin(false); P.BDS_OBN = n; } root.classList.toggle("bds-nobk", !(n > 0)); soon(); }, fix: fix, theme: theme, mode: vmode, view: vset, nav: nav, extra: extra, docs: docs, doctor: doctor, act: act };

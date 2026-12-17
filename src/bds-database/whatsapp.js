@@ -129,10 +129,11 @@ module.exports = function whatsapp(opts) {
   }
   async function flushReceipts() { for (const c of Object.values(data().chats)) { const l = c.msgs.filter(m => m.d === "in" && m.rq && m.id); if (l.length) await sendReceipts(c, l); } }
   function markRead(num, user) {      // a staff member opened this chat: note who read each incoming message, and send blue ticks only for a receptionist
-    const c = data().chats[num]; if (!c || !user || !user.id) return; const t = Date.now(), role = String(user.role || ""), name = String(user.name || user.email || "").slice(0, 60), fresh = [];
-    for (const m of c.msgs) { if (m.d !== "in") continue; m.rb = Array.isArray(m.rb) ? m.rb : []; if (!m.rb.some(r => r.u === user.id)) { m.rb.push({ u: user.id, n: name, r: role, at: t }); if (m.rb.length > 20) m.rb.splice(0, m.rb.length - 20); }
+    const c = data().chats[num]; if (!c || !user || !user.id) return; const t = Date.now(), role = String(user.role || ""), name = String(user.name || user.email || "").slice(0, 60), fresh = []; let ch = false;
+    for (const m of c.msgs) { if (m.d !== "in") continue; m.rb = Array.isArray(m.rb) ? m.rb : []; if (!m.rb.some(r => r.u === user.id)) { m.rb.push({ u: user.id, n: name, r: role, at: t }); ch = true; if (m.rb.length > 20) m.rb.splice(0, m.rb.length - 20); }
       if (SENDS_RECEIPT.has(role) && !m.rs && !m.rq && m.id && !/^l\d/.test(m.id)) fresh.push(m); }
-    if (c.unread) c.unread = 0; save(); if (fresh.length) sendReceipts(c, fresh).catch(() => {});
+    if (c.unread) { c.unread = 0; ch = true; } if (ch) save();      /* only when something changed: saving tells open screens to reload the chat, which opens it again */
+    if (fresh.length) sendReceipts(c, fresh).catch(() => {});
   }
 
   /* ---------- the live link ---------- */
