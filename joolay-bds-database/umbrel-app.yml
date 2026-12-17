@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.20.1"
+version: "0.21.0"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,8 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "The calendar day view shows the full date at the top. On phones and tablets you can swipe the calendar from an appointment; press and hold an appointment to move it; BDS asks before the move is made. WhatsApp: chats no longer flash or jump while open, a new message stays in view, and the Send button shows Sending. You can choose Mother, Father or Guardian when a patient's age is not known."
+releaseNotes: >-
+  WhatsApp voice notes: tap Voice note in a chat, record, then Send or Cancel. BDS must be opened over https so the browser can use the microphone.
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
