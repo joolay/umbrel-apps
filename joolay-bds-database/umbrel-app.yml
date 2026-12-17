@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.20.0"
+version: "0.20.1"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Names of linked patients stay the same in eMD and DS Viewer: a name changed in eMD is changed in DS Viewer by itself, and a name changed in DS Viewer is listed under Settings, X-ray links, Name changes until it is typed in eMD. A name that the medical aid verified is kept, and DS Viewer gets it back. Phones and tablets: pull any page down and hold it for 2 seconds to refresh (the refresh button is now only on computers), and slide a finger over a dock to see the name of each icon. Dock icons can no longer be dragged around by touch. The dock lock button is gone: the docks always stay on the left, also when a phone is turned sideways."
+releaseNotes: "The calendar day view shows the full date at the top. On phones and tablets you can swipe the calendar from an appointment; press and hold an appointment to move it; BDS asks before the move is made. WhatsApp: chats no longer flash or jump while open, a new message stays in view, and the Send button shows Sending. You can choose Mother, Father or Guardian when a patient's age is not known."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg

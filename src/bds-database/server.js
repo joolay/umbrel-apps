@@ -497,7 +497,7 @@ async function api(req, res, p, user, url) {
    2. for chats still unmatched (then the others), eMD's calendar search by cell number, 10 years back: at most 6 numbers a run, each at most once a day.
    Only patients whose own cell number is this number count; adults are preferred over children (age from the ID number), then the latest visit. */
 let waMatchAt = 0; const waSearched = new Map();
-const adultOf = id => { const i = idInfo(id); return i && typeof i.age === "number" ? i.age >= 18 : null; };
+const adultOf = id => { const s = String(id || "").replace(/\s+/g, ""), i = idInfo(s) || (/^\d{13}$/.test(s) ? idInfo(s.slice(0, 6)) : null); return i && typeof i.age === "number" ? i.age >= 18 : null; };      // a mistyped ID number still starts with the date of birth
 /* the medical-aid family of the people whose record has this number (owner, 11/12/2026): each one's eMD row gives the membership number, and the membership
    number gives everyone on it, main member included even with no appointments. They are offered in the chat's list only; the automatic choice still
    comes from people whose own record has the number. Best effort: eMD not connected or not answering just leaves the list as it is. */
