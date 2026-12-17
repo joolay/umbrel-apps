@@ -1,0 +1,10 @@
+{
+  "name": "bds-whatsapp-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BDS WhatsApp Gateway: holds the practice's WhatsApp link for BDS Database and declines incoming calls.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "license": "MIT",
+  "dependencies": { "@whiskeysockets/baileys": "7.2.0", "pino": "^9.6.0" }
+}

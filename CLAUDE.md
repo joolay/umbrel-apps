@@ -228,3 +228,9 @@ JoolzApp-account app (everyone), source `src/newsroom`, store entry `joolay-news
 - Every address a page or person supplies goes through `safe.js` (no home-network or tailnet fetches); `/api/img` is behind sign-in. `server.js` `latest`/`writePrefs` stop quick saves overwriting each other.
 - Check changes against the live sources, not only fixtures (needs the publishers' domains allowed in Claude's settings).
 - Tests (`npm test`): modules must also construct with NO injections (regression rule from Spotify Sync), and nothing may hit the network in them.
+
+## BDS WhatsApp Gateway (`src/bds-whatsapp-gateway`, store app `joolay-bds-whatsapp-gateway`, port 3949, private API 3950 unpublished)
+Holds the practice's WhatsApp (Baileys) link; BDS drives it through `gateway-lib.js`, which looks to `whatsapp.js` like Baileys, so chat logic stays in BDS. `wire.js` is the same file in both apps.
+It mounts BDS's data folder: it writes `whatsapp-gateway.json` (address and key) there and takes over `whatsapp-auth` (BDS stops its own link first; BDS Settings > WhatsApp can hand it back).
+Declines every incoming call and asks for a voice note (owner, 17/12/2026), one reply per caller per hour. Plan: stage 2 automatic Baileys updates (tested patch/minor merge without asking), stage 3 hosted WhatsApp Web that runs only while open.
+Test: `cd src/bds-whatsapp-gateway && npm test` (needs BDS's `node_modules` not at all; it drives BDS's `whatsapp.js` with a stand-in Baileys).
