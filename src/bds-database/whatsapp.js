@@ -3,6 +3,7 @@
 // restrict numbers that send unsolicited or bulk messages, so the app only sends one message at a time, typed by a person, never in bulk and never automatically.
 // Everything lives in the data folder: whatsapp.json (settings), whatsapp-auth/ (the linked session: treat like a password), whatsapp-chats.json (messages and patient links).
 "use strict";
+const os = require("node:os"), { execFile } = require("node:child_process");
 const fs = require("fs");
 const path = require("path");
 
@@ -214,15 +215,40 @@ module.exports = function whatsapp(opts) {
   async function setEnabled(on) { const c = setConfig({ enabled: on }); if (on) await start(); else await stop(false); return c; }
   const attemptTimes = new Map();
   function rate(userId) { const now = Date.now(), a = (attemptTimes.get(userId) || []).filter(t => now - t < 60e3); a.push(now); attemptTimes.set(userId, a); if (a.length > 20) throw fail(429, "Slow down: WhatsApp can restrict a number that sends too fast."); }
-  async function sendText(phone, text, user, unid, cell) {      // unid: the patient whose screen it was sent from; cell: sent to the cell number on file (so not saved as an alternative number)
-    if (st.state !== "connected" || !sock) throw fail(409, "WhatsApp is not connected. Ask the admin to link it in Settings, WhatsApp.");
-    const num = normalise(phone), t = String(text || "").replace(/\r\n/g, "\n").trim(); if (!t) throw fail(400, "Write a message first."); if (t.length > MAX_TEXT) throw fail(400, "That message is too long.");
-    rate(user.id);
+  /* the chat a new message goes to; a number with no chat yet is looked up on WhatsApp first */
+  async function target(phone, user) {
+    const num = normalise(phone); rate(user.id);
     const c = data().chats[num]; let jid = c ? c.jid : num + "@s.whatsapp.net";
     if (!c) { try { const r = await sock.onWhatsApp(num); if (r && r[0] && r[0].exists === false) throw fail(404, "That number is not on WhatsApp."); if (r && r[0] && r[0].jid) jid = r[0].jid; } catch (e) { if (e.status) throw e; } }
-    let r; try { r = await sock.sendMessage(jid, { text: t }); } catch (e) { throw fail(502, "WhatsApp did not accept the message (" + String(e.message || e).slice(0, 80) + ")."); }
+    return { num, jid };
+  }
+  async function deliver(jid, content) { try { return await sock.sendMessage(jid, content); } catch (e) { throw fail(502, "WhatsApp did not accept the message (" + String(e.message || e).slice(0, 80) + ")."); } }
+  function sent(r, num, jid, t, user, unid, cell) {
     const m = { id: String((r && r.key && r.key.id) || "l" + Date.now()), d: "out", t, at: Date.now(), by: user.id, byName: String(user.name || user.email || "").slice(0, 60), st: 1 }; if (r && r.status) outStatus(m, r.status);
-    addMsg(num, m, jid); if (unid) { data().pats[num] = unid; if (!cell) data().links[unid] = num; save(); } return { message: m, phone: num };
+    addMsg(num, m, jid); if (unid) { data().pats[num] = unid; if (!cell) data().links[unid] = num; save(); } return m;
+  }
+  const ready = () => { if (st.state !== "connected" || !sock) throw fail(409, "WhatsApp is not connected. Ask the admin to link it in Settings, WhatsApp."); };
+  async function sendText(phone, text, user, unid, cell) {      // unid: the patient whose screen it was sent from; cell: sent to the cell number on file (so not saved as an alternative number)
+    ready(); normalise(phone); const t = String(text || "").replace(/\r\n/g, "\n").trim(); if (!t) throw fail(400, "Write a message first."); if (t.length > MAX_TEXT) throw fail(400, "That message is too long.");
+    const { num, jid } = await target(phone, user), r = await deliver(jid, { text: t });
+    return { message: sent(r, num, jid, t, user, unid, cell), phone: num };
+  }
+  /* voice notes (owner, 17/12/2026): whatever the browser recorded is turned into Ogg Opus, the only form WhatsApp plays as a voice note */
+  const toVoice = buf => new Promise((ok, bad) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bds-voice-")), src = path.join(tmp, "in"), out = path.join(tmp, "out.ogg"); fs.writeFileSync(src, buf);
+    execFile("ffmpeg", ["-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", src, "-vn", "-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-t", "600", "-f", "ogg", out], { timeout: 60000 }, e => {
+      let o = null; try { if (!e) o = fs.readFileSync(out); } catch {} fs.rmSync(tmp, { recursive: true, force: true });
+      if (o && o.length) ok(o); else bad(fail(400, "That recording could not be read. Please record it again."));
+    });
+  });
+  async function sendVoice(phone, buf, seconds, user, unid, cell) {
+    ready(); normalise(phone); if (!buf || !buf.length) throw fail(400, "Record a voice note first.");
+    const audio = await toVoice(buf), secs = Math.min(600, Math.max(1, Math.round(Number(seconds) || 1)));
+    const { num, jid } = await target(phone, user), r = await deliver(jid, { audio, mimetype: "audio/ogg; codecs=opus", ptt: true, seconds: secs });
+    const m = sent(r, num, jid, "[Voice message]", user, unid, cell);
+    if (SAFE_ID.test(m.id)) { try { fs.mkdirSync(MEDIA, { recursive: true }); fs.writeFileSync(path.join(MEDIA, m.id), audio);
+      const k = data().chats[num].msgs.find(x => x.id === m.id); if (k) { k.f = { k: "audio", mime: "audio/ogg", name: "voice-note.ogg", size: audio.length }; if (!k.by) { k.by = m.by; k.byName = m.byName; } save(); } } catch (e) { console.error("whatsapp voice", String(e.message || e).slice(0, 100)); } }
+    return { message: m, phone: num };
   }
   /* whose number is this: an alternative number linked to a patient, else the patient whose cell number on file it is (learnt when their screen is opened or a message is sent from it) */
   function patientOf(num) { for (const [u, n] of Object.entries(data().links)) if (n === num) return u; return data().pats[num] || ""; }
@@ -296,5 +322,5 @@ module.exports = function whatsapp(opts) {
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); if (config().enabled && linkedBefore()) start().catch(() => {}); };
-  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
+  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, sendVoice, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
 };

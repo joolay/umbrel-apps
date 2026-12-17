@@ -7,6 +7,8 @@ RUN CPU=$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) && npm ci --omi
 
 FROM node:22-alpine
 LABEL org.opencontainers.image.source=https://github.com/joolay/umbrel-apps
+# ffmpeg turns recorded voice notes into the form WhatsApp plays
+RUN apk add --no-cache ffmpeg
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY --from=deps /app/node_modules ./node_modules

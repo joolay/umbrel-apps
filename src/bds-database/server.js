@@ -23,7 +23,7 @@ const AGE_FILE = () => path.join(DATA_DIR, "ages.json");
 let agesRead = false;
 function ages() { if (agesRead) return; agesRead = true; try { for (const [k, x] of Object.entries(JSON.parse(fs.readFileSync(AGE_FILE(), "utf8")))) AGE.set(k, x); } catch { /* none saved yet */ } }
 function keepAge(unid, v, ttl) { AGE.set(unid, { t: Date.now(), ttl, v }); if (AGE.size > 5000) AGE.clear(); try { fs.writeFileSync(AGE_FILE(), JSON.stringify(Object.fromEntries(AGE)), { mode: 0o600 }); } catch { /* memory only */ } }
-const MAX_BODY = 256 * 1024, MAX_IMAGE = 40 * 1024 * 1024;
+const MAX_BODY = 256 * 1024, MAX_IMAGE = 40 * 1024 * 1024, MAX_VOICE = 8 * 1024 * 1024;
 
 /* ---------- sessions: a signed token, sent as a header by the page and kept as a cookie too ---------- */
 function tokensOf(req) {
@@ -302,8 +302,11 @@ async function api(req, res, p, user, url) {
     if (mm && m === "GET") {      // a photo, PDF or other file a patient sent (or was sent from the phone)
       need(user, "search"); const f = wa.media(mm[1]); if (!f) return send(res, 404, { code: "not_found" }); audit(user, "whatsapp.file");
       const inl = /^(image\/(png|jpe?g|gif|webp)|application\/pdf|audio\/|video\/(mp4|webm|3gpp))/.test(f.mime), nm = (f.name || "file").replace(/["\\\r\n]/g, "_");
-      res.writeHead(200, { "content-type": inl ? f.mime : "application/octet-stream", "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "content-disposition": (inl ? "inline" : "attachment") + '; filename="' + nm + '"' });
-      return fs.createReadStream(f.path).pipe(res);
+      const size = fs.statSync(f.path).size, rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ""); let from = 0, to = size - 1;
+      if (rg && (rg[1] || rg[2])) { if (rg[1]) { from = +rg[1]; if (rg[2]) to = Math.min(+rg[2], to); } else from = Math.max(0, size - +rg[2]); if (from > to) { res.writeHead(416, { "content-range": "bytes */" + size }); return res.end(); } }
+      const part = from > 0 || to < size - 1 || !!(rg && (rg[1] || rg[2]));
+      res.writeHead(part ? 206 : 200, { "accept-ranges": "bytes", "content-length": to - from + 1, ...(part ? { "content-range": "bytes " + from + "-" + to + "/" + size } : {}), "content-type": inl ? f.mime : "application/octet-stream", "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "content-disposition": (inl ? "inline" : "attachment") + '; filename="' + nm + '"' });
+      return fs.createReadStream(f.path, size ? { start: from, end: to } : {}).pipe(res);
     }
     let wm = /^\/api\/whatsapp\/patient\/([0-9A-F]{32})$/.exec(p);
     if (wm && m === "GET") {      // the patient's chat: their alternative number if one is set, else the cell number on file (sent by the page from eMD as ?cell=)
@@ -318,6 +321,7 @@ async function api(req, res, p, user, url) {
       const n = wa.choose(String(b.phone || ""), unid, String(b.rel || ""), found); audit(user, "whatsapp.pick", unid + (b.rel ? " " + String(b.rel) : "")); return send(res, 200, wa.thread(n, null, nameOf));
     }      // staff pick who a number belongs to, from the list of linked people
     if (p === "/api/whatsapp/link" && m === "PUT") { need(user, "search"); const b = await J2(); if (!store.patient(String(b.unid || ""))) return send(res, 404, { code: "not_found" }); const n = wa.linkPatient(String(b.unid), b.phone ? String(b.phone) : ""); audit(user, "whatsapp.link", String(b.unid)); return send(res, 200, { phone: n || "" }); }
+    if (p === "/api/whatsapp/voice" && m === "POST") { need(user, "search"); const q = url.searchParams, u = String(q.get("unid") || ""), unid = /^[0-9A-F]{32}$/.test(u) && store.patient(u) ? u : ""; const buf = await readBody(req, MAX_VOICE); const r = await wa.sendVoice(String(q.get("phone") || ""), buf, q.get("secs"), user, unid, q.get("cell") === "1"); audit(user, "whatsapp.voice", unid || undefined); return send(res, 201, r); }
     if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, unid, !!b.cell); /* sending to the saved cell number does not make it an alternative number, but does tie the number to the patient's name */ audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
     return send(res, 404, { code: "not_found" });
   }

@@ -256,7 +256,8 @@ const fake = http.createServer((req, res) => {
       useMultiFileAuthState: async d => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "creds.json"), "{}"); return { state: {}, saveCreds() {} }; },
       DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
       downloadMediaMessage: async () => Buffer.from("FILEDATA"),
-      makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); return { key: { id: "M" + sent.length } }; }, readMessages: async keys => { readSent.push(...keys); }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
+      makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); if (c.audio) voices.push(c); if (c.audio) return { key: { id: "VOICE" + sent.length } }; return { key: { id: "M" + sent.length } }; }, readMessages: async keys => { readSent.push(...keys); }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
+    const voices = [];
     const UA = (await call("GET", "/api/account/me", null, T.assistant)).j.user.id, UR = (await call("GET", "/api/account/me", null, T.rec)).j.user.id;
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.allowed, false);
     const g0 = await call("GET", "/api/whatsapp", null, T.admin); assert.ok(g0.j.users.length >= 3 && g0.j.cc === "27" && !g0.j.qrSvg);
@@ -281,6 +282,16 @@ const fake = http.createServer((req, res) => {
     assert.ok((await call("GET", "/api/whatsapp/patient/" + UNID, null, T.assistant)).j.thread.messages.some(x => x.id === "IMG12345" && x.f && x.f.k === "image"), "a shared photo is kept");
     const mf = await call("GET", "/api/whatsapp/media/IMG12345", null, T.assistant); assert.strictEqual(mf.s, 200); assert.strictEqual(mf.t, "FILEDATA");
     assert.strictEqual((await call("GET", "/api/whatsapp/media/NOPE1234", null, T.assistant)).s, 404); assert.strictEqual((await call("GET", "/api/whatsapp/media/IMG12345", null, T.rec)).s, 403, "only people with WhatsApp access");
+    { // voice notes: a real browser-style recording is converted and sent as a WhatsApp voice note
+      const f = path.join(os.tmpdir(), "bds-voice-test.webm"); require("child_process").execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "sine=duration=2", "-c:a", "libopus", f]);
+      const raw = { buf: fs.readFileSync(f), mime: "audio/webm" }, q = "/api/whatsapp/voice?phone=0821234567&secs=2&unid=" + UNID;
+      assert.strictEqual((await call("POST", q, null, T.rec, raw)).s, 403, "only people with WhatsApp access");
+      assert.strictEqual((await call("POST", q, null, T.assistant, { buf: Buffer.from("not audio"), mime: "audio/webm" })).s, 400);
+      const v = await call("POST", q, null, T.assistant, raw); assert.strictEqual(v.s, 201, v.t);
+      assert.ok(voices[0].ptt && voices[0].seconds === 2 && voices[0].audio.slice(0, 4).toString() === "OggS", "sent as an Ogg voice note");
+      const g = await fetch(`http://127.0.0.1:${port}/api/whatsapp/media/${v.j.message.id}`, { headers: { "x-gd-token": T.assistant, range: "bytes=0-3" } });
+      assert.strictEqual(g.status, 206); assert.strictEqual(await g.text(), "OggS"); assert.strictEqual(g.headers.get("content-type"), "audio/ogg");
+    }
     const sv = await call("POST", "/api/whatsapp/save-image", { id: "DOC12345", unid: UNID }, T.assistant); assert.ok([415, 403].includes(sv.s), "a file that is not a photo or PDF is not saved to the patient: " + sv.s);
     const sv2 = await call("POST", "/api/whatsapp/save-image", { id: "IMG12345", unid: UNID }, T.assistant); console.log("save-image", sv2.s); assert.ok([201, 403].includes(sv2.s));
     assert.ok(wa.sweep(Date.now() + 400 * 864e5) >= 2, "old shared files are removed after the keep period"); assert.strictEqual((await call("GET", "/api/whatsapp/media/IMG12345", null, T.assistant)).s, 404);
