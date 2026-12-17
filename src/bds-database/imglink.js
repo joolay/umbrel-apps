@@ -16,7 +16,7 @@ const HOLD = { two: "More than one eMD patient fits equally well", number: "The 
 const code = s => String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
 const iso = dmy => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(dmy || ""); return m ? m[3] + "-" + m[2] + "-" + m[1] : ""; };
 
-module.exports = function makeImgLink({ dataDir, search, isDown = () => false, url = process.env.DICOM_URL || "http://joolay-dicom-server_web_1:3947", pause = 2500, retry = 10 * 60e3, every = 5 * 60e3, fetchImpl, booked = null, personOf = async () => null, clock = () => new Date().toISOString().slice(0, 16) }) {
+module.exports = function makeImgLink({ dataDir, search, isDown = () => false, url = process.env.DICOM_URL || "http://joolay-dicom-server_web_1:3947", pause = 2500, retry = 10 * 60e3, every = 5 * 60e3, fetchImpl, booked = null, personOf = async () => null, recent = null, aidNames = null, clock = () => new Date().toISOString().slice(0, 16) }) {
   const FILE = path.join(dataDir, "image-links.json"), get = fetchImpl || ((...a) => fetch(...a));
   let db = null, people = [], peopleAt = 0, job = null, stop = false, timer = null, fixing = null, fixTimer = null, preparedAt = 0; const state = { done: 0, total: 0, error: "", warning: "", fresh: "" };
   const load = () => { if (!db) { try { db = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch (e) { if (e.code !== "ENOENT") { try { fs.copyFileSync(FILE, FILE + ".damaged"); } catch { /* keep going */ } } db = { v: 1, on: false, people: {} }; } } return db; };
@@ -70,14 +70,14 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
   }
   async function run() {
     const pool = new Map(), asked = new Map(), wait = ms => new Promise(r => { const t = setTimeout(r, ms); if (t.unref) t.unref(); });
-    const find = async q => { q = q.trim().slice(0, 60); if (q.length < 3) return []; const k = q.toLowerCase(); if (asked.has(k)) return asked.get(k); if (stop) throw fail(0, ""); if (isDown()) throw fail(502, "eMD is offline right now."); const rows = (await search(q)).filter(r => UNID.test(r.unid)); rows.forEach(r => pool.set(r.unid, r)); asked.set(k, rows); await wait(pause); return rows; };
+    const find = async q => { q = q.trim().slice(0, 60); if (q.length < 3) return []; const k = q.toLowerCase(); if (asked.has(k)) return asked.get(k); if (stop) throw fail(0, ""); if (isDown()) throw fail(502, "eMD is offline right now."); const rows = (await search(q)).filter(r => UNID.test(r.unid)); seen(rows); rows.forEach(r => pool.set(r.unid, r)); asked.set(k, rows); await wait(pause); return rows; };
     await refresh(true); load(); const written = s => String(s || "").replace(/[^\p{L}'\u2019 -]/gu, " ").replace(/\s+/g, " ").trim(), twins = new Map(); for (const p of people) if (hasImages(p)) twins.set(nameKey(p), (twins.get(nameKey(p)) || 0) + 1);
-    const due = p => { const r = db.people[p.key]; if (!r) return true; if (r.s === "linked") return r.by === "auto" && r.n !== sign(p); if (r.s === "skip") return false; return db.rule !== RULE || r.n !== sign(p) || Date.now() - r.t > (young(p) ? HOUR : AGAIN); }, alone = p => (twins.get(nameKey(p)) || 0) + (hasImages(p) ? 0 : 1) === 1, todo = people.filter(p => matters(p) && due(p)); state.done = 0; state.total = todo.length; const open = []; let wishes = false;
+    const due = p => { const r = db.people[p.key]; if (!r) return true; if (r.s === "linked") return r.by === "auto" && r.n !== sign(p) && !late.has(p.key); if (r.s === "skip") return false; return db.rule !== RULE || r.n !== sign(p) || Date.now() - r.t > (young(p) ? HOUR : AGAIN); }, alone = p => (twins.get(nameKey(p)) || 0) + (hasImages(p) ? 0 : 1) === 1, todo = people.filter(p => matters(p) && due(p)); state.done = 0; state.total = todo.length; const open = []; let wishes = false;
     // writes down what was found; true: it waits for somebody to look
     const put = (p, all, { x, hold }) => {
       const now = db.people[p.key] || {}; if (now.s === "skip" || now.s === "linked" && now.by !== "auto") return false;      // decided by hand while eMD was answering
       if (x && (now.no || []).includes(x.row.unid)) hold = "apart"; const base = { n: sign(p), t: Date.now(), ...(now.no ? { no: now.no } : {}) };
-      if (x && !hold) { const nm = x.exact ? now.nm : wish(p, now.nm, x.row); db.people[p.key] = { s: "linked", u: x.row.unid, l: label(x.row), by: "auto", ...(x.exact ? {} : { sure: pct(x) }), at: Date.now(), ...base, ...(nm ? { nm } : {}), ...(now.s === "linked" && now.u === x.row.unid ? { ...(now.more ? { more: now.more } : {}), ...(now.ask ? { ask: now.ask } : {}) } : {}) }; for (const y of all) also(db.people[p.key], y.row, p); if (nm && !x.exact) wishes = true; return false; }
+      if (x && !hold) { const nm = x.exact || now.back && now.u === x.row.unid ? now.nm : wish(p, now.nm, x.row); db.people[p.key] = { s: "linked", u: x.row.unid, l: label(x.row), by: "auto", ...(x.exact ? {} : { sure: pct(x) }), at: Date.now(), ...base, ...(nm ? { nm } : {}), ...(now.s === "linked" && now.u === x.row.unid ? { ...(now.more ? { more: now.more } : {}), ...(now.ask ? { ask: now.ask } : {}), ...(now.back ? { back: now.back } : {}), ...(now.nw ? { nw: now.nw } : {}) } : {}) }; for (const y of all) also(db.people[p.key], y.row, p); if (nm && !x.exact) wishes = true; return false; }
       db.people[p.key] = { s: "check", c: options(all), ...base, ...(now.nm ? { nm: now.nm } : {}), ...(now.b ? { b: now.b } : {}), ...(hold ? { hold } : {}), ...(alone(p) ? {} : { twin: true }) }; return true;
     };
     for (const p of todo) {
@@ -105,7 +105,7 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
   function ownNumber(now) { const used = new Set(people.map(p => p.number)); for (const m of Object.values(db.made || {})) if (m.no) used.add(m.no); let t = Date.parse(now + ":" + String(new Date().getSeconds()).padStart(2, "0") + "Z"), n; do { n = new Date(t).toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "_"); t += 1000; } while (used.has(n)); return n; }
   // patients of today who are not in DS Viewer yet
   async function prepare(here) {      // here: somebody was marked Present just now, so the calendar is read again and the hour does not matter
-    if (!here) preparedAt = Date.now(); const now = clock(), day = now.slice(0, 10), hour = +now.slice(11, 13); if (!booked || load().fresh === false || isDown() || !here && (hour < 5 || hour > 21)) return; const rows = new Map(); for (const r of await booked(!!here)) if (UNID.test(r.unid || "") && name(r.name).length && !rows.has(r.unid)) rows.set(r.unid, r);
+    if (!here) preparedAt = Date.now(); const now = clock(), day = now.slice(0, 10), hour = +now.slice(11, 13); if (!booked || load().fresh === false || isDown() || !here && (hour < 5 || hour > 21)) return; const rows = new Map(); for (const r of await booked(!!here)) { if (r.verified) verified(r.unid, r.name); if (UNID.test(r.unid || "") && name(r.name).length && !rows.has(r.unid)) rows.set(r.unid, r); }
     await refresh(true); const made = db.made || (db.made = {}), have = new Set(people.map(p => p.key));
     for (const row of rows.values()) {
       if (stop || db.fresh === false) return; const m = made[row.unid]; if (keysOf(row.unid).some(k => have.has(k)) || m && (have.has(m.key) || m.ok && m.day === day)) continue;      // there already, taken apart by hand, or cleared today
@@ -126,14 +126,58 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
   const later = ms => { clearTimeout(timer); timer = setTimeout(go, ms); if (timer.unref) timer.unref(); };
   function go() {
     if (job || !load().on) return job; stop = false; state.error = ""; state.done = state.total = 0;
-    return job = prepareSafe().then(run).then(() => later(every), e => { if (stop) return; state.error = e.status ? e.message : "Something went wrong."; if (!e.status) console.error("image links", e); if (e.status === 401 || e.status === 409) { load().on = false; save(); } else later(retry); }).finally(() => { job = null; if (stop && load().on) go(); });      // a refused login is never tried again by itself
+    return job = prepareSafe().then(names).then(run).then(() => later(every), e => { if (stop) return; state.error = e.status ? e.message : "Something went wrong."; if (!e.status) console.error("image links", e); if (e.status === 401 || e.status === 409) { load().on = false; save(); } else later(retry); }).finally(() => { job = null; if (stop && load().on) go(); });      // a refused login is never tried again by itself
   }
   const start = () => { load().on = true; save(); go(); }, halt = () => { load().on = false; save(); stop = true; clearTimeout(timer); };
 
   const fresh = on => { load().fresh = !!on; save(); if (on) go(); };
   const rec = key => { if (!KEY.test(key || "")) throw fail(400, "That image patient is not valid."); const r = load().people[key], p = people.find(x => x.key === key); if (!r && !p) throw fail(404, "That image patient is not on the list any more."); return { r: r || { s: "check", c: [], n: "", t: 0 }, p }; };
   const eq = (a, b) => a.first === b.first && a.last === b.last, who = p => ({ first: p.first || "", last: p.last || "" });
-  // one name at a time; what could not be done now is tried again later, also after a restart
+  // ---------- names that change after the link was made ----------
+  // Changed in eMD: DS Viewer follows. Changed in DS Viewer: when the name in eMD was verified by the medical aid, DS Viewer gets it back; otherwise it waits under "Name changes"
+  // (back: { old, at }) until somebody types it in eMD, because BDS never writes to a patient's eMD record. Changed on both sides: eMD counts.
+  // r.n holds DS Viewer's name as BDS last knew it, r.l eMD's, r.nw eMD's older name while the change is still to be passed on. db.ver: the names a medical aid verified, per eMD account.
+  const nk = s => keyOf(name(s));
+  function verified(unid, nm) { if (!UNID.test(unid || "") || !name(nm).length) return; load(); const v = db.ver || (db.ver = {}), k = nk(nm), l = v[unid] || []; if (l.includes(k)) return; v[unid] = [...l, k].slice(-4); save(); }
+  const checked = r => [r, ...(r.more || [])].find(x => ((db.ver || {})[x.u] || []).includes(nk(x.l.name)));
+  // rows straight from eMD's patient lists, never from the calendar: an appointment keeps the name it was booked under
+  function seen(rows) {
+    load(); const at = new Map(), list = (rows || []).filter(r => r && UNID.test(r.unid || "") && name(r.name).length); if (!list.length) return false; let changed = false;
+    for (const r of Object.values(db.people)) if (r.s === "linked") for (const u of unids(r)) at.set(u, [...(at.get(u) || []), r]);
+    for (const row of list) for (const r of at.get(row.unid) || []) { const x = r.u === row.unid ? r : r.more.find(y => y.u === row.unid); if (nk(x.l.name) === nk(row.name)) continue; if (x === r && !r.nw) r.nw = x.l.name; x.l = label(row); changed = true; }
+    if (changed) save(); return changed;
+  }
+  async function fromEmd(r) {
+    if (isDown()) throw fail(502, "eMD is offline right now."); const id = code(r.l.id), q = /^\d{13}$/.test(id) ? id : /\d/.test(r.l.acc || "") && r.l.acc.length >= 3 ? r.l.acc : String(r.l.name || "").replace(/[^\p{L}' -]/gu, " ").replace(/\s+/g, " ").trim(); if (q.length < 3) return; seen(await search(q.slice(0, 60)));
+  }
+  // DS Viewer's name after a change in eMD. Extra first names that only DS Viewer had are kept
+  async function follow(r, cur) {
+    const l = r.l.name; let to = spell(cur, l); if (!compare(cur, r.nw).exact) return to;
+    if (!to || !compare(to, l).exact) { let n = null; try { n = await personOf(r.u); } catch { /* divided here */ } to = n && n.first && n.last && compare(n, l).exact ? { first: n.first, last: n.last } : split(l); }
+    if (!to.first || !to.last || to.first.length > 60 || to.last.length > 60) return null; return { first: nk(to.first) === nk(cur.first) ? cur.first : to.first, last: nk(to.last) === nk(cur.last) ? cur.last : to.last };
+  }
+  let late = new Set(), nameTurn = Promise.resolve();      // late: could not be decided now, so run() leaves them alone
+  const names = () => nameTurn = nameTurn.catch(() => {}).then(namesNow);
+  async function namesNow() {
+    load(); if (recent && !isDown()) { try { seen(await recent()); } catch (e) { if (e.status === 401 || e.status === 409) throw e; } } await refresh(true); const by = new Map(people.map(p => [p.key, p])), wait = new Set(); let write = false, changed = false;
+    for (const [k, r] of Object.entries(db.people)) {
+      const p = by.get(k); if (!p || r.s !== "linked" || !r.n) continue; const b = r.n.split("|"), old = { first: b[0] || "", last: b[1] || "" }, cur = who(p); if (eq(old, cur) && !r.nw) continue; if (r.nm && r.nm.s === "wait") { wait.add(k); continue; }
+      const still = () => db.people[k] === r && r.s === "linked" && !(r.nm && r.nm.s === "wait"), know = () => { r.n = [cur.first, cur.last, ...b.slice(2)].join("|"); changed = true; }, put = (want, was) => { r.nm = { was: r.nm && r.nm.s !== "no" ? r.nm.was : was, now: cur, want, s: "wait", e: "" }; write = true; }; let moved = keyOf([...name(old.first), ...name(old.last)]) !== nameKey(p);
+      const other = moved && compare(old, full(p)).score < NEAR && !name(full(p)).some(w => name(full(old)).includes(w)); if (other && r.by === "auto" && !r.nw) continue;      // somebody else's name: run() looks at the link again
+      try {
+        if (moved) { await fromEmd(r); if (!still()) continue; }
+        if (compare(cur, r.l.name).exact || r.back && eq(cur, r.back.old) && !r.nw) { if (moved) delete r.nm; delete r.back; delete r.nw; know(); continue; }
+        if (r.nw) { const was = r.l.name, want = await follow(r, cur); if (!still() || r.l.name !== was) { wait.add(k); continue; } delete r.nw; delete r.back; delete r.kept; know(); if (want && !eq(want, cur)) put(want, cur); continue; }
+        if (!moved) { know(); continue; }
+        let v = checked(r); if (!v && aidNames) { for (const x of [r, ...(r.more || [])]) for (const nm of await aidNames(x.u)) verified(x.u, nm); if (!still()) continue; v = checked(r); }
+        const start = r.back ? r.back.old : old, exact = compare(start, r.l.name).exact;
+        if (v && !other) { const want = compare(start, v.l.name).exact ? start : spell(cur, v.l.name); know(); delete r.back; if (want && !eq(want, cur)) { r.kept = { at: Date.now(), tried: full(cur) }; put(want, start); } continue; }
+        know(); delete r.nm; delete r.kept; if (exact || spell(cur, r.l.name)) r.back = { old: start, at: r.back ? r.back.at : Date.now(), ...(other ? { other: true } : {}) };
+      } catch (e) { if (e.status === 401 || e.status === 409) throw e; wait.add(k); if (!e.status) console.error("changed names", e); }
+    }
+    late = wait; if (changed || write) save(); if (write) fix();
+  }
+  const recheck = () => load().on ? names().catch(() => {}) : Promise.resolve();      // somebody saved something in eMD's own screen  // one name at a time; what could not be done now is tried again later, also after a restart
   function fix() {
     clearTimeout(fixTimer); if (fixing) return fixing; const tried = new Set();
     return fixing = (async () => {
@@ -148,7 +192,7 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
   // the name to write for this link, starting from how the name was before any correction
   function wish(p, old, row) { if (old && old.s === "no") old = null; const base = old ? old.was : p && who(p), want = base && spell(base, row.name); if (want) return { was: base, now: old ? old.now : base, want, s: "wait", e: "" }; return undo(old); }
   const undo = old => !old || old.s === "no" || eq(old.now, old.was) && old.s !== "wait" ? null : { ...old, want: old.was, s: "wait", e: "" };
-  function correct(key) { const { r, p } = rec(key); if (r.s !== "linked") throw fail(409, "Link this person first."); const nm = wish(p, r.nm, r.l); if (!nm) throw fail(409, "The name is already written as in eMD."); r.nm = nm; save(); return fix(); }
+  function correct(key) { const { r, p } = rec(key); if (r.s !== "linked") throw fail(409, "Link this person first."); const nm = r.back && p ? { was: r.back.old, now: who(p), want: r.back.old, s: "wait", e: "" } : wish(p, r.nm, r.l); if (!nm) throw fail(409, "The name is already written as in eMD."); delete r.back; r.nm = nm; save(); return fix(); }
   function link(key, row, user) { const { r, p } = rec(key); if (!row || !UNID.test(row.unid || "")) throw fail(409, "Search for the patient again, then link them."); db.people[key] = { s: "linked", u: row.unid, l: label(row), by: user.id, byName: user.name || user.email || "", at: Date.now(), n: p ? sign(p) : r.n, t: Date.now() }; for (const o of r.c || []) if (o.unid !== row.unid) also(db.people[key], o, p); const nm = wish(p, r.nm, row); if (nm) db.people[key].nm = nm; save(); if (nm) fix(); }
   // taken apart by hand: back on the list, and never put together again by itself
   function unlink(key) { const { r } = rec(key); if (r.s === "check") return; const c = r.s === "linked" ? [{ ...r.l, score: 0, why: ["was linked before"] }] : r.c || []; db.people[key] = { s: "check", c, n: r.n, t: Date.now(), no: [...new Set([...(r.no || []), ...(r.u ? unids(r) : [])])] }; const nm = undo(r.nm); if (nm) db.people[key].nm = nm; save(); if (nm) fix(); }
@@ -157,16 +201,16 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
     const { r } = rec(key); if (r.s !== "linked") throw fail(409, "Link this person first."); const asked = (r.ask || []).find(x => x.u === unid); if (!asked && !has(r, unid)) throw fail(404, "That eMD account is not on this person any more."); if (yes && !asked) return;
     const left = (r.ask || []).filter(x => x.u !== unid); if (left.length) r.ask = left; else delete r.ask;
     if (yes) (r.more = r.more || []).push({ ...asked, at: Date.now(), by: user.id, byName: user.name || user.email || "" });
-    else { if (!asked && unids(r).length === 1) return unlink(key); r.no = [...new Set([...(r.no || []), unid])]; if (r.u === unid) { const n = r.more.shift(); Object.assign(r, { u: n.u, l: n.l, at: n.at, by: n.by, byName: n.byName }); delete r.sure; } else if (r.more) r.more = r.more.filter(x => x.u !== unid); if (r.more && !r.more.length) delete r.more; } save();
+    else { if (!asked && unids(r).length === 1) return unlink(key); r.no = [...new Set([...(r.no || []), unid])]; if (r.u === unid) { const n = r.more.shift(); delete r.nw; delete r.back; delete r.kept; Object.assign(r, { u: n.u, l: n.l, at: n.at, by: n.by, byName: n.byName }); delete r.sure; } else if (r.more) r.more = r.more.filter(x => x.u !== unid); if (r.more && !r.more.length) delete r.more; } save();
   }
   function skip(key) { const { r, p } = rec(key); if (r.s === "linked") throw fail(409, "Take the link away first."); db.people[key] = { ...r, s: "skip", n: p ? sign(p) : r.n, at: Date.now() }; save(); }
   const option = (key, unid) => (rec(key).r.c || []).find(x => x.unid === unid) || null;
 
   const more = r => { const i = idInfo(r.id) || {}; return { ...r, dob: i.dob, age: i.age, gender: i.gender }; };
   async function list({ kind = "check", q = "", from = 0 }) {
-    load(); let error = ""; try { await refresh(); } catch (e) { error = e.message; } const n = { check: 0, linked: 0, auto: 0, skip: 0, waiting: 0, double: 0 }, out = [], w = name(q);
-    for (const p of people) { const r = db.people[p.key]; if (!r) { if (matters(p)) n.waiting++; continue; } n[r.s]++; if (r.s === "linked" && r.by === "auto") n.auto++; if (r.ask) n.check++; if (r.more) n.double++; if (kind === "double" ? !r.more : kind === "check" ? r.s !== "check" && !r.ask : r.s !== kind) continue; const ls = r.l ? [r, ...(r.more || []), ...(r.ask || [])].map(x => x.l) : [], text = name(full(p) + " " + ls.map(x => x.name).join(" ")).join(" ") + " " + [p.number, ...ls.map(x => x.acc)].map(x => String(x || "").toLowerCase()).join(" "); if (w.length && !w.every(x => text.includes(x)) && !(q.trim() && text.includes(q.trim().toLowerCase()))) continue;
-      out.push({ key: p.key, name: full(p) || "(no name)", number: p.number || "", birth: p.birth || "", from: p.from, studies: p.studies, images: p.images, at: p.at, twin: !!r.twin, hold: r.s === "check" && HOLD[r.hold] || "", options: (r.s === "check" ? r.c || [] : []).map(o => { const to = spell(r.nm ? r.nm.was : who(p), o.name); return { ...more(o), to: to ? full(to) : "" }; }), link: r.l ? { ...more(r.l), by: r.by === "auto" ? "" : r.byName || "someone", auto: r.by === "auto", sure: r.sure || 0, made: r.by === "new", at: r.at, unid: r.u, more: (r.more || []).map(x => ({ ...more(x.l), auto: x.by === "auto", by: x.by === "auto" ? "" : x.byName || "someone", at: x.at })), ask: (r.ask || []).map(x => more(x.l)), can: (!r.nm || r.nm.s === "no") && !!spell(who(p), r.l.name) } : null, fix: r.nm ? { s: r.nm.s, e: r.nm.e || "", was: full(r.nm.was), want: full(r.nm.want) } : null }); }
+    load(); let error = ""; try { await refresh(); } catch (e) { error = e.message; } const n = { check: 0, linked: 0, auto: 0, skip: 0, waiting: 0, double: 0, names: 0 }, out = [], w = name(q);
+    for (const p of people) { const r = db.people[p.key]; if (!r) { if (matters(p)) n.waiting++; continue; } n[r.s]++; if (r.s === "linked" && r.by === "auto") n.auto++; if (r.ask) n.check++; if (r.more) n.double++; if (r.back) n.names++; if (kind === "names" ? !r.back : kind === "double" ? !r.more : kind === "check" ? r.s !== "check" && !r.ask : r.s !== kind) continue; const ls = r.l ? [r, ...(r.more || []), ...(r.ask || [])].map(x => x.l) : [], text = name(full(p) + " " + ls.map(x => x.name).join(" ")).join(" ") + " " + [p.number, ...ls.map(x => x.acc)].map(x => String(x || "").toLowerCase()).join(" "); if (w.length && !w.every(x => text.includes(x)) && !(q.trim() && text.includes(q.trim().toLowerCase()))) continue;
+      out.push({ key: p.key, name: full(p) || "(no name)", number: p.number || "", birth: p.birth || "", from: p.from, studies: p.studies, images: p.images, at: p.at, twin: !!r.twin, hold: r.s === "check" && HOLD[r.hold] || "", options: (r.s === "check" ? r.c || [] : []).map(o => { const to = spell(r.nm ? r.nm.was : who(p), o.name); return { ...more(o), to: to ? full(to) : "" }; }), link: r.l ? { ...more(r.l), by: r.by === "auto" ? "" : r.byName || "someone", auto: r.by === "auto", sure: r.sure || 0, made: r.by === "new", at: r.at, unid: r.u, more: (r.more || []).map(x => ({ ...more(x.l), auto: x.by === "auto", by: x.by === "auto" ? "" : x.byName || "someone", at: x.at })), ask: (r.ask || []).map(x => more(x.l)), can: !r.back && (!r.nm || r.nm.s === "no") && !!spell(who(p), r.l.name) } : null, fix: r.nm ? { s: r.nm.s, e: r.nm.e || "", was: full(r.nm.was), want: full(r.nm.want) } : null, back: r.back ? { to: full(p), old: full(r.back.old), other: !!r.back.other, at: r.back.at } : null, kept: r.kept ? r.kept.tried : "" }); }
     const best = x => x.link ? 101 : x.options.length ? x.options[0].score : -1; out.sort((a, b) => (kind === "check" ? best(b) - best(a) : 0) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)); from = Math.max(0, Math.floor(+from) || 0);
     return { on: !!db.on, fresh: db.fresh !== false, freshError: state.fresh, running: !!job, done: state.done, total: state.total, error: error || state.error, warning: state.warning, counts: n, found: out.length, from, items: out.slice(from, from + 30) };
   }
@@ -177,7 +221,8 @@ module.exports = function makeImgLink({ dataDir, search, isDown = () => false, u
   const keysOf = unid => Object.entries(load().people).filter(([, r]) => has(r, unid)).map(([k]) => k), belongs = (unid, key) => { const r = load().people[key]; return !!r && has(r, unid); };
   async function ofPatient(unid) {
     const out = [], gone = []; for (const key of keysOf(unid)) { try { const p = await person(key); if (p.studies.length) out.push({ key, name: full(p), studies: p.studies, others: [db.people[key], ...(db.people[key].more || [])].filter(x => x.u !== unid).map(x => ({ name: x.l.name, acc: x.l.acc })) }); } catch (e) { if (e.status !== 404) throw e; gone.push(key); } }
-    const ask = Object.entries(db.people).filter(([, r]) => r.s === "linked" && (r.ask || []).some(x => x.u === unid)).map(([key, r]) => ({ key, unid, name: r.l.name, acc: r.l.acc, id: r.l.id })); return { people: out, gone: gone.length, ask };
+    const ask = Object.entries(db.people).filter(([, r]) => r.s === "linked" && (r.ask || []).some(x => x.u === unid)).map(([key, r]) => ({ key, unid, name: r.l.name, acc: r.l.acc, id: r.l.id })), by = new Map(people.map(p => [p.key, p])), names = Object.entries(db.people).filter(([k, r]) => r.s === "linked" && r.back && r.u === unid && by.has(k)).map(([key, r]) => ({ key, unid, name: r.l.name, to: full(by.get(key)) })); return { people: out, gone: gone.length, ask, names };
   }
-  return { boot: () => { if (load().on) later(2 * 60e3); fixTimer = setTimeout(fix, 60e3); if (fixTimer.unref) fixTimer.unref(); }, correct, fresh, arrived, opened: relate, account, named: () => fixing || Promise.resolve(), start, halt, list, link, unlink, skip, option, person, image, ofPatient, belongs, idle: () => job || Promise.resolve(), running: () => !!job };
+  const row = unid => { for (const r of Object.values(load().people)) if (has(r, unid)) return r.u === unid ? r.l : r.more.find(x => x.u === unid).l; return null; };
+  return { seen, verified, recheck, row, boot: () => { if (load().on) later(2 * 60e3); fixTimer = setTimeout(fix, 60e3); if (fixTimer.unref) fixTimer.unref(); }, correct, fresh, arrived, opened: relate, account, named: () => fixing || Promise.resolve(), start, halt, list, link, unlink, skip, option, person, image, ofPatient, belongs, idle: () => job || Promise.resolve(), running: () => !!job };
 };

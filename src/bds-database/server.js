@@ -210,10 +210,11 @@ const claude = require("./claude-read")({ dataDir: DATA_DIR, name: "bds-emd", ti
   } });
 
 /* ---------- images on the DICOM Server app, linked to the eMD patient (imglink.js). Only an admin makes or removes links; whoever may view imaging sees the linked X-rays. ---------- */
-const links = require("./imglink")({ dataDir: DATA_DIR, search: q => emd.search(q), isDown: () => off.isDown(), booked: now => bookedToday(now), personOf: u => cal.person(u), clock: () => cal.wallOf(new Date().toISOString()) });
+const lpSaved = { t: 0, timer: null };      // a save in eMD's own screen inside BDS: look at eMD's last changed patients soon after
+const links = require("./imglink")({ dataDir: DATA_DIR, search: q => emd.search(q), isDown: () => off.isDown(), booked: now => bookedToday(now), personOf: u => cal.person(u), recent: () => emd.top(lpSaved.t && !(lpSaved.t = 0)), aidNames: u => cal.aidNames(u), clock: () => cal.wallOf(new Date().toISOString()) });
 wait.onChange((rev, added) => { if (added.length) links.arrived(); });      // marked Present: in DS Viewer within seconds instead of at the next round
 async function bookedToday(now) {      // today's appointments and the visit queue, each patient once
-  const day = cal.wallOf(new Date().toISOString()).slice(0, 10), ev = ((await cal.events(day, day, now)).events || []).filter(e => e.unid && !/cancel|declin|pending|not\s*kept|no.?show/i.test(e.status)).map(e => ({ unid: e.unid, name: e.title, id: e.id13, acc: e.acc, dep: e.dep, plan: e.plan, file: "" }));
+  const day = cal.wallOf(new Date().toISOString()).slice(0, 10), ev = ((await cal.events(day, day, now)).events || []).filter(e => e.unid && !/cancel|declin|pending|not\s*kept|no.?show/i.test(e.status)).map(e => ({ unid: e.unid, name: e.title, id: e.id13, acc: e.acc, dep: e.dep, plan: e.plan, file: "", verified: e.verified }));
   let q = []; try { q = await visitQueue(); } catch (e) { if (e.status === 401 || e.status === 409) throw e; } return ev.concat(q.filter(r => r.date === day).map(r => ({ unid: r.unid, name: r.name, id: r.id, acc: r.acc, dep: "", plan: r.plan, file: "" })));
 }
 const eMDrow = unid => { const s = lastSeen.get(unid); return s ? s.r : store.patient(unid); };      // what eMD said about this patient: the last search, otherwise what was kept when the patient was opened
@@ -221,7 +222,7 @@ const visitQueue = async () => { if (!QUEUE.rows || Date.now() - QUEUE.t > 60e3)
 const picture = (res, g) => { res.writeHead(200, { "content-type": g.type, "content-length": g.body.length, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" }); res.end(g.body); };
 async function linkRoutes(req, res, p, user, q, J) {
   need(user, "settings"); const m = req.method, act = p.slice(13), key = String(q.get("key") || "");
-  if (act === "" && m === "GET") return send(res, 200, await links.list({ kind: ["check", "linked", "skip", "double"].includes(q.get("kind")) ? q.get("kind") : "check", q: String(q.get("q") || "").slice(0, 80), from: q.get("from") }));
+  if (act === "" && m === "GET") return send(res, 200, await links.list({ kind: ["check", "linked", "skip", "double", "names"].includes(q.get("kind")) ? q.get("kind") : "check", q: String(q.get("q") || "").slice(0, 80), from: q.get("from") }));
   if (act === "/person" && m === "GET") { audit(user, "xray.check", undefined, { key }); return send(res, 200, await links.person(key)); }
   if (act === "/image" && m === "GET") return picture(res, await links.image(key, String(q.get("id") || "")));
   if (m !== "POST") return send(res, 404, { code: "not_found" }); if (String(req.headers["content-type"] || "").split(";")[0] !== "application/json") return send(res, 400, { code: "bad_request", message: "Not allowed." });      // a form on another website cannot send this
@@ -336,7 +337,7 @@ async function api(req, res, p, user, url) {
     return send(res, 200, await visits.first(String(url.searchParams.get("unid") || "").toUpperCase()));
   }
   if (p === "/api/search" && m === "GET") {
-    need(user, "search"); const q = url.searchParams.get("q") || "", rows = await emd.search(q); remember(rows); audit(user, "search");
+    need(user, "search"); const q = url.searchParams.get("q") || "", rows = await emd.search(q); remember(rows); links.seen(rows); audit(user, "search");
     const local = new Set(store.listPatients().map(x => x.unid));
     return send(res, 200, { rows: rows.map(r => ({ ...r, ...(idInfo(r.id) || {}), local: local.has(r.unid) })) });
   }
@@ -369,7 +370,7 @@ async function api(req, res, p, user, url) {
   if (p === "/api/offline/upcoming" && m === "GET") { need(user, "calendar"); return send(res, 200, off.upcoming()); }
   if (p === "/api/offline/queue" && m === "GET") { need(user, "calendar"); return send(res, 200, { items: off.list(), ...off.state() }); }
   if (p.startsWith("/api/offline/queue/") && m === "POST") { need(user, "calendar.edit"); const b = await J(); const r = await off.resolve(p.slice(19), b.action); audit(user, "offline." + String(b.action).slice(0, 10), p.slice(19, 40)); return send(res, 200, r); }
-  if (p === "/api/emd/top" && m === "GET") { need(user, "search"); let rows = [], warn = "", stale = false; try { if (off.isDown()) throw new Error("eMD is offline."); rows = await emd.top(); } catch (e) { warn = e.message || "eMD did not answer."; const t = off.top(); if (t.rows.length) { rows = t.rows; stale = true; } } return send(res, 200, { rows, warn, stale, at: Date.now() }); }   // eMD's Patients tab "Top 10 Last created / modified"
+  if (p === "/api/emd/top" && m === "GET") { need(user, "search"); let rows = [], warn = "", stale = false; try { if (off.isDown()) throw new Error("eMD is offline."); rows = await emd.top(); links.seen(rows); } catch (e) { warn = e.message || "eMD did not answer."; const t = off.top(); if (t.rows.length) { rows = t.rows; stale = true; } } return send(res, 200, { rows, warn, stale, at: Date.now() }); }   // eMD's Patients tab "Top 10 Last created / modified"
   if (p === "/api/queue" && m === "GET") { need(user, "queue");   // one eMD request a minute at most, shared by every screen
     await visitQueue(); remember(QUEUE.rows); audit(user, "queue"); return send(res, 200, { rows: QUEUE.rows, at: QUEUE.t }); }
   if (p === "/api/automember/schemes" && m === "GET") { need(user, "patients.create"); return send(res, 200, { schemes: await emd.autoSchemes(url.searchParams.get("q") || "") }); }
@@ -386,7 +387,7 @@ async function api(req, res, p, user, url) {
       autoMem.delete(String(b.auto.token));
       const wall = (d, t, add) => { const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), +t.slice(0, 2), +t.slice(3, 5) + (add || 0))); return x.getUTCFullYear() + "-" + String(x.getUTCMonth() + 1).padStart(2, "0") + "-" + String(x.getUTCDate()).padStart(2, "0") + " " + String(x.getUTCHours()).padStart(2, "0") + ":" + String(x.getUTCMinutes()).padStart(2, "0"); };
       const w0 = wall(String(b.date || ""), String(b.time || "00:00")), w1 = wall(String(b.date || ""), String(b.time || "00:00"), Math.round(Number(b.minutes)) || 30), bookFor = picks.includes(Number(b.auto.bookFor)) ? Number(b.auto.bookFor) : picks[0], made = [];
-      try { for (const i of picks) made.push({ i, p: (await emd.autoCreate([a.members[i].v], w0, w1))[0] }); }      // one at a time, so it is certain which record belongs to which member
+      try { for (const i of picks) { const np = (await emd.autoCreate([a.members[i].v], w0, w1))[0]; made.push({ i, p: np }); if (np) links.verified(np.unid, np.name); } }      // one at a time, so it is certain which record belongs to which member
       catch (e) { if (made.length) throw Object.assign(new Error("Created in eMD so far: " + made.map(x => x.p.name).join(", ") + ". Then it stopped (" + e.message + "). Find them in the patient search; do not create them again."), { status: e.status || 502 }); throw e; }
       audit(user, "patient.create", undefined, { via: "scheme", count: made.length }); unid = made.find(x => x.i === bookFor).p.unid;
     }
@@ -407,7 +408,7 @@ async function api(req, res, p, user, url) {
   if (p === "/api/patients" && m === "GET") { need(user, "search"); return send(res, 200, { patients: store.listPatients().map(p => ({ ...p, ...(idInfo(p.label.id) || {}) })), recent: store.recentList().map(x => ({ unid: x.unid, name: String(x.name || ""), id: String(x.id || ""), plan: String(x.plan || ""), at: Number(x.at) || 0, by: String(x.by || "") })) }); }
   if (p === "/api/recent/clear" && m === "POST") { need(user, "settings"); store.clearRecent(); audit(user, "recent.clear"); return send(res, 200, { ok: true }); }
   if (p === "/api/patients" && m === "POST") {    // open a patient found in a search: keep the eMD record ID and the small label
-    need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || ""));
+    need(user, "search"); const b = await J(), seen = lastSeen.get(String(b.unid || "")) || (links.row(String(b.unid || "")) ? { r: links.row(String(b.unid || "")) } : null);
     if (!seen && !store.patient(String(b.unid || ""))) return send(res, 409, { code: "search_again", message: "Search for the patient again, then open them." });
     const pt = seen ? store.upsertPatient(seen.r) : store.patient(b.unid); audit(user, "open", pt.unid); links.opened(pt).catch(e => console.error("second account", e));
     store.touchRecent(pt, user);      // the practice-wide recently opened list
@@ -431,7 +432,7 @@ async function api(req, res, p, user, url) {
     need(user, "benefits"); if (!store.patient(mm[1])) return send(res, 404, { code: "not_found", message: "Open the patient from a search first." });
     if (m === "GET") return send(res, 200, await emd.aid(mm[1], "info"));
     const b = await J(), mode = String(b.action || ""); if (!["validate", "benefit", "savings"].includes(mode)) return send(res, 400, { code: "bad_request", message: "Unknown check." });
-    const r = await emd.aid(mm[1], mode, b.amount); audit(user, "aid." + mode, mm[1]); return send(res, 200, r);
+    const r = await emd.aid(mm[1], mode, b.amount); if (mode === "validate" && r.name && r.lines.some(x => x.tone === "ok" && /valid and active/i.test(x.t)) && !r.lines.some(x => x.tone === "bad")) links.verified(mm[1], r.name); audit(user, "aid." + mode, mm[1]); return send(res, 200, r);
   }
   mm = /^\/api\/patients\/([0-9A-F]{32})\/visits$/.exec(p);
   if (mm && m === "GET") { need(user, "visits"); if (!store.patient(mm[1])) return send(res, 404, { code: "not_found", message: "Open the patient from a search first." }); audit(user, "visits.view", mm[1]); return send(res, 200, await visits.visits(mm[1])); }
@@ -544,6 +545,7 @@ async function emdLp(req, res, url) {
   const body = ["GET", "HEAD"].includes(req.method) ? undefined : await rawBody(req, 12 * 1024 * 1024);
   if (write) audit(user, "emdlp." + req.method.toLowerCase(), undefined, { path: decodeURIComponent(target.split("?")[0]).slice(-70), q: (target.split("?")[1] || "").replace(/\+/g, " ").slice(0, 120) });
   let r; try { r = await lp.handle({ method: req.method, target, headers: req.headers, body }); } catch (e) { return deny(e.status || 502, e.status ? e.message : "Could not reach eMD."); }
+  if (write && r.status < 400) { lpSaved.t = 1; clearTimeout(lpSaved.timer); lpSaved.timer = setTimeout(() => links.recheck(), 8000); lpSaved.timer.unref(); }
   const h = { "content-type": r.type, "cache-control": r.staticFile ? "private, max-age=600" : "no-store" }; if (r.disposition) h["content-disposition"] = r.disposition; if (r.location) h.location = r.location;
   /* eMD's page and scripts are large: send text compressed, so they arrive sooner on a phone */
   let out = r.buf; if (out.length > 1400 && /^(text\/|application\/(x-)?(javascript|json))/i.test(r.type) && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) { out = zlib.gzipSync(out, { level: 5 }); h["content-encoding"] = "gzip"; h.vary = "accept-encoding"; }

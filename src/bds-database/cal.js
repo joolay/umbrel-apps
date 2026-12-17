@@ -71,6 +71,19 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
     }
     cache.set(key, { t: Date.now(), v: n }); if (cache.size > 50) cache.clear(); return n;
   }
+  /* the names under which the medical aid verified each patient, from the last year of appointments (MVResponseValid, as on the calendar). Only asked when a name was changed in DS Viewer; kept an hour. */
+  const AIDN = { t: 0, v: null, job: null };
+  async function aidNames(unid) {
+    if (!AIDN.v || Date.now() - AIDN.t > 3600e3) { if (!AIDN.job) AIDN.job = aidRead().then(v => { AIDN.v = v; AIDN.t = Date.now(); }).finally(() => { AIDN.job = null; }); await AIDN.job; } return AIDN.v.get(unid) || [];
+  }
+  async function aidRead() {
+    const c = cfg(), out = new Map(), day = 86400e3, end = Date.now() + 30 * day;
+    for (const d of await doctors()) for (let a = Date.now() - 365 * day; a < end; a += 60 * day) {
+      const j = await get(hostOf(c) + "/api/doctors/calevents/" + d.id + "?start=" + encodeURIComponent(new Date(a).toDateString()) + "&end=" + encodeURIComponent(new Date(Math.min(end, a + 61 * day)).toDateString()) + "&show_cancelled=true&ts=" + Date.now(), c);
+      for (const x of Array.isArray(j) ? j : []) { const u = String(x && x.pat_refunid || "").toUpperCase(), n = String(x && x.patient_name || "").trim().slice(0, 120); if (!n || x.MVResponseValid !== "1" || !/^[0-9A-F]{32}$/.test(u)) continue; const l = out.get(u) || []; if (!l.includes(n)) l.push(n); out.set(u, l); }
+    }
+    return out;
+  }
   /* every patient whose bookings carry this cell number, 10 years back (owner, 08/12/2026: WhatsApp names for patients not booked recently).
      The same search as the calendar's own Appointment Search; it answers per patient with the record ID, name, cell number, ID number (often only its
      date-of-birth part) and every appointment. Kept 6 hours. */
@@ -214,5 +227,5 @@ module.exports = function makeCal({ dataDir, fetchImpl, notify }) {
   const config = () => { const c = cfg(); return { host: hostOf(c), db: dbOf(c), origin: originOf(c) }; };
   async function ping() { const c = cfg(); await get(hostOf(c) + "/api/doctors/doctorcal/" + encodeURIComponent(dbOf(c)), c); return true; }   // is eMD's calendar service answering? (the green dot)
   const wallOf = iso => wall(iso, shiftOf(cfg()));      // eMD's UTC time as the practice's clock time ("YYYY-MM-DDTHH:MM")
-  return { person, wallOf, ping, events, counts, byNumber, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
+  return { aidNames, person, wallOf, ping, events, counts, byNumber, doctors, respond, create, cancel, move, markMissed, relay, config, doctorLabel };
 };
