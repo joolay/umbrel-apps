@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.19.0"
+version: "0.20.0"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "X-ray links: somebody with two accounts in eMD can now be linked to both, so the X-rays show on either one. The second account is found when the patient is booked or opened in BDS, also for people you linked by hand before. The same ID number, or the same name and date of birth, is enough; with only the same name you are asked first. Two eMD accounts lists who still has to be sorted out in eMD, where you can take one account off again. Somebody booked on their second account is no longer added to DS Viewer twice. A name that is 98%, 99% or 100% sure is now linked by itself in more cases: also when DS Viewer has more than one record of the same person, when eMD has somebody with a less similar name, or when a family shares one number. Such a name waits under To check only when something contradicts it, for example two eMD patients who fit equally well or a different date of birth, and the list now says why. Everyone under To check is looked up once more."
+releaseNotes: "Names of linked patients stay the same in eMD and DS Viewer: a name changed in eMD is changed in DS Viewer by itself, and a name changed in DS Viewer is listed under Settings, X-ray links, Name changes until it is typed in eMD. A name that the medical aid verified is kept, and DS Viewer gets it back. Phones and tablets: pull any page down and hold it for 2 seconds to refresh (the refresh button is now only on computers), and slide a finger over a dock to see the name of each icon. Dock icons can no longer be dragged around by touch. The dock lock button is gone: the docks always stay on the left, also when a phone is turned sideways."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
