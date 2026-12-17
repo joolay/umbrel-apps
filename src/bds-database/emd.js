@@ -293,8 +293,8 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     return out;
   }
   let topCache = { t: 0, v: [] }, topJob = null;
-  function top() {
-    if (Date.now() - topCache.t < 120e3) return Promise.resolve(topCache.v);
+  function top(now) {      // now: somebody just saved something
+    if (!now && Date.now() - topCache.t < 120e3) return Promise.resolve(topCache.v);
     return topJob || (topJob = freshTop().finally(() => { topJob = null; }));
   }
   async function freshTop() {
