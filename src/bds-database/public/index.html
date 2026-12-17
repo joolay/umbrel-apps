@@ -28,6 +28,9 @@
 .pill{font:inherit;font-weight:700;border:0;border-radius:99px;padding:12px 22px;cursor:pointer;color:var(--accent-t);background:linear-gradient(145deg,var(--accent),var(--accent-2));box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 40%,transparent)}
 .pill.alt{color:var(--text);background:var(--glass-strong);border:1px solid var(--glass-line);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 .hint{color:var(--muted);font-size:.85rem;margin:0 0 10px}
+@media(pointer:coarse){#refresh{display:none!important}}      /* phones and tablets: pull down and hold instead */
+#pullr{position:fixed;left:50%;top:calc(var(--dock-h,64px) + 10px);z-index:70;display:flex;align-items:center;gap:10px;padding:9px 16px 9px 11px;border-radius:999px;background:var(--solid,#fbfcfe);color:var(--text,#1b2233);border:1px solid var(--line,#e1e5ee);box-shadow:0 10px 30px rgba(15,23,42,.22);font-size:.9rem;font-weight:600;white-space:nowrap;pointer-events:none;transform:translateX(-50%)}#pullr[hidden]{display:none}
+#pullr i{width:24px;height:24px;border-radius:50%;background:conic-gradient(var(--accent,#3b6df0) var(--p,0%),var(--line,#e1e5ee) 0);-webkit-mask:radial-gradient(circle,transparent 7.5px,#000 8.5px);mask:radial-gradient(circle,transparent 7.5px,#000 8.5px)}
 #refresh.spin svg{animation:rfspin .8s linear}@keyframes rfspin{to{transform:rotate(360deg)}}
 body.cal-combo .wrap{max-width:1640px}body.cal-emb .wrap{max-width:none;padding-bottom:12px}@media(min-width:1024px){body.cal-emb.cal-day .wrap{max-width:980px}}   /* the day view is narrow like the other tabs; week and month keep the full width */body.cal-emb.dp-bottom .wrap{padding-bottom:100px}body.cal-emb.dp-bottom .ecal{height:calc(100dvh - var(--dock-h,64px) - 24px - 88px)}@media (max-width:700px) and (orientation:portrait){body.cal-emb{overflow:hidden;overscroll-behavior:none}html:has(body.cal-emb){overflow:hidden;overscroll-behavior:none}}.pt.sel{outline:2px solid var(--accent);outline-offset:-2px}.ecal{display:block;width:100%;height:calc(100vh - var(--dock-h,64px) - 24px);height:calc(100dvh - var(--dock-h,64px) - 24px);min-height:420px;border:0;border-radius:14px;background:transparent;color-scheme:normal}
 .cmb{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}.cmain{min-width:0}
@@ -75,7 +78,6 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 .lenrow{margin:10px 0;display:grid;gap:6px}.lenlbl{font-size:.85rem;color:var(--muted)}.qlen{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:6px}.qlen .btn{padding:6px 4px;min-height:40px;width:100%;text-align:center;justify-content:center}.qlen .btn[aria-pressed="true"]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t);border-color:transparent}
 .vdock{position:fixed;left:0;top:calc(env(safe-area-inset-top,0px) + 76px);z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px 6px;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid var(--glass-line);border-left:0;border-radius:0 16px 16px 0;box-shadow:var(--shadow,0 6px 20px rgba(0,0,0,.18))}
 #docks{display:contents}
-#rotlock[aria-pressed=true]{background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t)}@media(pointer:fine){#rotlock{display:none!important}}
 .vdock button{flex:0 1 44px;min-height:22px}.vdock:not(.bottom) button svg{height:min(24px,58%);width:auto;max-width:100%}
 #docks.bottom{display:flex;gap:12px;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:0 8px calc(8px + env(safe-area-inset-bottom,0px));pointer-events:none}#docks.bottom .vdock{pointer-events:auto}
 #docks.bottom.at-top{bottom:auto;top:calc(var(--dock-h,56px) - 1px);padding:0}#docks.at-top .vdock{border-radius:18px}
@@ -86,7 +88,6 @@ h1.t{margin:6px 2px 10px;font-size:clamp(1.4rem,4.4vw,2rem);letter-spacing:-.02e
 body.dp-left .wrap{padding-left:calc(66px + env(safe-area-inset-left,0px))}body.dp-left .lpwrap{left:calc(66px + env(safe-area-inset-left,0px))}
 body.lp-tools.dp-left .lpwrap{right:calc(66px + env(safe-area-inset-right,0px))}
 .vdock.right{right:0}}
-body.dk-opp.dp-left .wrap{padding-right:66px}body.dk-opp.dp-right .wrap{padding-left:66px}@media(min-width:1024px){body.dk-opp.dp-left .wrap{padding-right:84px}body.dk-opp.dp-right .wrap{padding-left:84px}}
 
 .docpop{position:fixed;z-index:60;min-width:200px;max-width:70vw;padding:8px;border-radius:var(--r,18px);background:var(--glass-strong,rgba(255,255,255,.78));border:1px solid var(--glass-line,rgba(255,255,255,.65));box-shadow:var(--shadow);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}.docpop button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:var(--r-sm,12px);background:transparent;color:var(--text);font:inherit;cursor:pointer}.docpop button.on{background:color-mix(in srgb,var(--accent) 18%,transparent);font-weight:700}.docpop p{margin:6px 10px;color:var(--muted)}body.dp-top .wrap{margin-top:64px}body.dp-top .lpwrap{top:calc(var(--dock-h,64px) + 64px)}body.dp-top.dp-bottom .lpwrap{bottom:12px}body.dp-top.cal-emb .wrap{padding-bottom:12px}body.dp-top.cal-emb .ecal{height:calc(100dvh - var(--dock-h,64px) - 84px)}
 #docks.bottom .vdock{position:static;flex:0 1 auto;min-width:0;border:1px solid var(--glass-line);border-radius:18px;padding:6px;gap:4px;width:auto}
@@ -121,6 +122,11 @@ body.lp-tools.dp-left .lpwrap{right:68px}body.lp-tools.dp-right .lpwrap{left:68p
 .spop{position:fixed;z-index:70;padding:10px;border-radius:var(--r,18px);background:var(--solid,#fff);border:1px solid var(--glass-line);box-shadow:var(--shadow,0 8px 28px rgba(0,0,0,.22))}.spop .sbox{margin:0;flex-wrap:nowrap}.spop input{width:min(360px,calc(100vw - 150px))}
 /* hover (mouse): the icon grows into a pill that carries its name. The pill is ONE shape drawn over the icon (it holds a copy of the icon), so there is no seam and the dock itself never changes size or clips it */
 .dklbl{position:fixed;z-index:80;display:flex;align-items:center;padding:0 16px 0 0;font-size:.92rem;font-weight:600;white-space:nowrap;color:var(--text);background:var(--solid,#fff);border:1px solid var(--glass-line);border-radius:14px;box-shadow:var(--shadow,0 6px 20px rgba(0,0,0,.18));pointer-events:none;clip-path:inset(-20px calc(100% - var(--bw,46px)) -20px 0 round 14px);opacity:0;transition:clip-path .2s ease,opacity .12s ease}
+.dkglide{position:fixed;top:0;z-index:81;overflow:hidden;box-sizing:border-box;border-radius:14px;background:linear-gradient(145deg,var(--accent),var(--accent-2));color:var(--accent-t,#fff);box-shadow:0 8px 24px rgba(15,23,42,.32);pointer-events:none;opacity:0;transition:opacity .16s ease}
+.dkglide.on{opacity:1}.dkglide.go{transition:opacity .16s ease,transform .22s cubic-bezier(.3,.8,.3,1),width .22s cubic-bezier(.3,.8,.3,1),height .22s cubic-bezier(.3,.8,.3,1)}
+.dkglide .reel{position:absolute;top:0;left:0}.dkglide.r .reel{left:auto;right:0}.dkglide.go .reel{transition:transform .22s cubic-bezier(.3,.8,.3,1)}
+.dkglide .dkrow{position:absolute;left:0;display:flex;align-items:center;padding:0 18px 0 0;font-size:1rem;font-weight:650;white-space:nowrap}.dkglide.r .dkrow{left:auto;right:0;flex-direction:row-reverse;padding:0 0 0 18px}
+.dkglide .dkrow span{flex:none;height:100%;display:grid;place-items:center}.dkglide .dkrow svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dklbl.on{clip-path:inset(-20px -24px -20px 0 round 14px);opacity:1}
 .dklbl .dkic{flex:none;width:var(--bw,46px);height:100%;display:grid;place-items:center}.dklbl .dkic svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dklbl.r{flex-direction:row-reverse;padding:0 0 0 16px;clip-path:inset(-20px 0 -20px calc(100% - var(--bw,46px)) round 14px)}.dklbl.r.on{clip-path:inset(-20px 0 -20px -24px round 14px)}
@@ -186,7 +192,7 @@ table.acc{border-collapse:collapse;width:100%;font-size:.9rem}table.acc th,table
 body.dkz.dp-left .wrap{padding-left:calc(68px*var(--dks,1) + env(safe-area-inset-left,0px))}body.dkz.dp-right .wrap{padding-right:calc(68px*var(--dks,1))}body.dkz.dp-bottom .wrap{padding-bottom:calc(110px*var(--dks,1))}
 @media(min-width:1024px){body.dkz.dp-left .wrap{padding-left:calc(84px*var(--dks,1))}body.dkz.dp-right .wrap{padding-right:calc(84px*var(--dks,1))}}
 #docks.bottom .vdock button{flex-basis:calc(56px*var(--dks,1));max-width:calc(56px*var(--dks,1))}#docks.bottom .vdock button svg{max-width:calc(32px*var(--dks,1))}
-.vdock.scr{overflow-y:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}.vdock.scr::-webkit-scrollbar{display:none}.vdock.scr button{touch-action:pan-y}
+.vdock.scr{overflow-y:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}.vdock.scr::-webkit-scrollbar{display:none}.vdock.scr button{touch-action:none}
 body.dkscr .vdock:not(.bottom) button{flex:none;min-height:0}
 body.dkscr #docks.bottom .vdock{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;overscroll-behavior:contain}body.dkscr #docks.bottom .vdock::-webkit-scrollbar{display:none}body.dkscr #docks.bottom .vdock button{flex:none;touch-action:pan-x;width:calc(56px*var(--dks,1));max-width:none}
 
@@ -233,7 +239,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   <button class="tb-btn" id="back" hidden aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
   <div class="brand"><span>BDS Database</span><small id="appv"></small></div>
   <span class="tb-gap"></span>
-  <button class="tb-btn" id="rotlock" data-act="rotlock" aria-label="Lock docks in place when the phone turns" aria-pressed="false" title="Lock docks when the phone turns" hidden><svg viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="9" rx="2.500"/><path d="M9 11V8a3 3 0 016 0v3"/></svg></button>
+
   <button class="tb-btn" id="refresh" data-act="refresh" aria-label="Refresh" title="Refresh this screen"><svg viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300"/><path d="M19.500 4.500v4h-4"/></svg></button>
   <button class="tb-btn" data-pwa-install hidden aria-label="Install app" title="Install app"><svg viewBox="0 0 24 24"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5 17v2.5h14V17"/></svg></button>
   <a class="tb-btn" id="emdlink" href="#" target="_blank" rel="noopener" hidden aria-label="Open eMD" title="Open eMD (the official web app)"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="4"/><text x="12" y="14.6" text-anchor="middle" font-size="7.2" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">eMD</text></svg></a>
@@ -303,11 +309,11 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   try { new MutationObserver(popScan).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* old browser */ }
   function rowBtn(r) { return '<li><button type="button" class="pt card" data-act="open" data-u="' + r.unid + '"><span class="sp"><b>' + esc(r.name) + popMark(r.unid) + '</b><small>' + esc([r.id && "ID " + r.id, r.dob && "DOB " + r.dob + " (" + r.age + "y)", gs(r.gender), r.plan].filter(Boolean).join(" · ")) + '</small></span>' + (r.local ? '<span class="chip">Has notes or images</span>' : "") + '</button></li>'; }
   function mainTabs() { return ""; }
-  /* dock: drag the icons to put them in your own order (kept on your account) */
+  /* dock: on a computer, drag the icons to put them in your own order (kept on your account); on phones and tablets they stay put */
   function applyDock() { var vd = $("#vdock"), want = ((S.me && S.me.prefs && S.me.prefs.dock) || "home,queue,calendar").split(","); want.forEach(function (k) { var b = vd.querySelector('[data-v="' + k + '"]'); if (b) vd.appendChild(b); }); }
   (function () {
     var vd = $("#vdock"), drag = null, moved = false, hz = function () { return vd.classList.contains("bottom"); };
-    vd.addEventListener("pointerdown", function (e) { var b = e.target.closest("button"); if (!b || (e.pointerType === "mouse" && e.button !== 0)) return; drag = { b: b, y: hz() ? e.clientX : e.clientY, id: e.pointerId, on: false, hold: 0 }; if (!vd.classList.contains("edit")) { var dd = drag; dd.hold = setTimeout(function () { dd.hold = 0; vd.classList.add("edit"); moved = true; if (navigator.vibrate) try { navigator.vibrate(20); } catch (x) {} toast("Drag the icons to reorder. Tap anywhere else to finish."); }, 550); } });
+    vd.addEventListener("pointerdown", function (e) { var b = e.target.closest("button"); if (!b || e.pointerType !== "mouse" || e.button !== 0 || window.matchMedia("(pointer:coarse)").matches) return; drag = { b: b, y: hz() ? e.clientX : e.clientY, id: e.pointerId, on: false, hold: 0 }; if (!vd.classList.contains("edit")) { var dd = drag; dd.hold = setTimeout(function () { dd.hold = 0; vd.classList.add("edit"); moved = true; if (navigator.vibrate) try { navigator.vibrate(20); } catch (x) {} toast("Drag the icons to reorder. Tap anywhere else to finish."); }, 550); } });
     vd.addEventListener("pointermove", function (e) {
       if (!drag || e.pointerId !== drag.id) return; var dy = (hz() ? e.clientX : e.clientY) - drag.y;
       if (!vd.classList.contains("edit")) { if (drag.hold && Math.abs(dy) > 8) { clearTimeout(drag.hold); drag.hold = 0; } return; }      // icons only move in edit mode (hold an icon to start)
@@ -612,7 +618,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     return "wait";
   }
   function showEmbed() { applySDock(); document.body.classList.remove("cal-combo"); document.body.classList.add("cal-emb"); var m = $("#main"); var shown = m.querySelector("#ecal"); if (shown) { try { shown.contentWindow.BDSCal.look(); } catch (x) { /* still loading */ } }   // back on the calendar: check straight away
-    if (!shown) { window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; window.BDS_SHOW = calShowList(); m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; applyTDock(); document.getElementById("ecal").addEventListener("load", function () { pushBk(); var tk = 0, mob = window.matchMedia("(max-width:700px),(max-height:520px)").matches, dd = !!S.calStarted, iv = setInterval(function () { var f = document.getElementById("ecal"), m = ""; try { m = f.contentWindow.BDSCal.mode(); } catch (e) {} if (m && !dd) { dd = true; S.calStarted = true; var want = mob ? "day" : "week"; if (m !== want) { try { if (f.contentWindow.BDSCal.view(want)) m = want; } catch (e) {} } }   /* first time the calendar opens: week on desktop and tablet, day on a phone */ if (m && m !== S.cal.mode) { S.cal.mode = m; applySDock(); } if (++tk > 20 || !f) clearInterval(iv); }, 500); }); } }
+    if (!shown) { window.BDS_EXCL = ((S.me && S.me.prefs) || {}).showSun === "1" ? [] : [0]; window.BDS_SHOW = calShowList(); m.innerHTML = '<iframe id="ecal" class="ecal" src="emdcal/" title="eMD calendar"></iframe>'; applySDock(); document.getElementById("ecal").addEventListener("load", function () { pushBk(); var tk = 0, mob = window.matchMedia("(max-width:700px),(max-height:520px)").matches, dd = !!S.calStarted, iv = setInterval(function () { var f = document.getElementById("ecal"), m = ""; try { m = f.contentWindow.BDSCal.mode(); } catch (e) {} if (m && !dd) { dd = true; S.calStarted = true; var want = mob ? "day" : "week"; if (m !== want) { try { if (f.contentWindow.BDSCal.view(want)) m = want; } catch (e) {} } }   /* first time the calendar opens: week on desktop and tablet, day on a phone */ if (m && m !== S.cal.mode) { S.cal.mode = m; applySDock(); } if (++tk > 20 || !f) clearInterval(iv); }, 500); }); } }
   window.addEventListener("message", function (e) {   // the launchpad page tells BDS which tabs and buttons it has, or that it could not open
     var lf = lpFrame(), m = e.data; if (!lf || e.source !== lf.contentWindow || e.origin !== location.origin || !m || m.bdslp !== true) return;
     if (m.type === "saved") { toast(m.ok ? "Saved in eMD" + (m.text && !/^(success|saved|ok)\.?$/i.test(m.text) ? ": " + m.text : ".") : "eMD did not save: " + (m.text || "it gave no reason."), !m.ok); return; }      /* eMD's own green banner is hidden in BDS */
@@ -856,9 +862,79 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     if (S.view === "home") return loadRecent().then(render, fail);
     if (S.view === "queue") return loadQueue();
     if (S.view === "calendar") return loadCal(true);
-    if (S.view === "patient" && S.pt) { var u = S.pt.patient.unid; S.visitsFor = null; S.visits = null; return api("api/patients/" + u).then(function (j) { S.pt = j; render(); toast("Refreshed."); }).catch(fail); }
+    if (S.view === "patient" && S.pt) { var u = S.pt.patient.unid; S.visitsFor = null; S.visits = null; return api("api/patients/" + u).then(function (j) { S.pt = j; var lf = lpFrame(); if (S.tab === "lp" && lf) lf.removeAttribute("data-u");   /* eMD's own page is loaded again too */ render(); toast("Refreshed."); }).catch(fail); }
     render();
   }
+  /* ---------- refresh: the button on a computer; on phones and tablets pull any page down and hold it ---------- */
+  var TYPED = [];      // fields somebody typed in, also inside eMD's pages: a refresh asks first while one is still on the screen
+  function unsaved() {
+    TYPED = TYPED.filter(function (x) { try { return x.isConnected && x.ownerDocument.defaultView && (x.isContentEditable ? x.textContent.trim() : x.value !== x.defaultValue); } catch (e) { return false; } });
+    return TYPED.length > 0;
+  }
+  function askRefresh(b) {
+    if ((S.view === "patient" || S.view === "settings" || S.view === "newpt") && unsaved()) {
+      open('<form method="dialog"><h2>Refresh this page?</h2><p class="hint">You typed something here. If it is not saved yet, refreshing clears it.</p><div class="dl-actions"><button class="btn" value="cancel">Keep it</button><button class="btn primary" value="ok">Refresh</button></div></form>', function () { TYPED = []; refreshView(b); });
+      return null;
+    }
+    return refreshView(b);
+  }
+  (function () {
+    var HOLD = 2000, FAR = 80, P = null, box = null, coarse = window.matchMedia("(pointer:coarse)");
+    function pill(txt, part) {
+      if (!box) { box = document.createElement("div"); box.id = "pullr"; box.innerHTML = "<i></i><span></span>"; box.setAttribute("aria-hidden", "true"); document.body.appendChild(box); }
+      box.hidden = !txt; if (!txt) return; if (box.lastChild.textContent !== txt) box.lastChild.textContent = txt; box.firstChild.style.setProperty("--p", Math.round(part * 100) + "%");
+    }
+    function stop() { if (!P) return; cancelAnimationFrame(P.raf); var el = P.el; P = null; ["touchend", "touchcancel"].forEach(function (k) { el.removeEventListener(k, stop); }); pill(""); }
+    function atTop(el, win) {      // nothing under the finger, in this frame or around it, is scrolled down
+      for (;;) {
+        for (var n = el; n && n.nodeType === 1; n = n.parentElement || (n.getRootNode && n.getRootNode().host)) if (n.scrollTop > 0) return false;
+        var se = win.document.scrollingElement; if (se && se.scrollTop > 0) return false;
+        if (win === window) return true; el = win.frameElement; win = win.parent; if (!el) return true;
+      }
+    }
+    function blocked(win) {      // a window is open on top: the pull belongs to that
+      if (document.querySelector("dialog[open]") || document.body.classList.contains("lp-over")) return true;
+      for (; win !== window; win = win.parent) if (win.document.querySelector(".modal.show,.modal.in,body.modal-open,dialog[open]")) return true;
+      return false;
+    }
+    function tick() {
+      if (!P) return; var part = P.since ? Math.min(1, (Date.now() - P.since) / HOLD) : 0;
+      pill(P.since ? "Keep holding\u2026" : "Pull down and hold to refresh", part);
+      if (part < 1) { P.raf = requestAnimationFrame(tick); return; }
+      stop(); var r = askRefresh(null); if (r === null) return;
+      pill("Refreshing\u2026", 1); var t0 = Date.now(), done = function () { setTimeout(function () { if (!P) pill(""); }, Math.max(0, 700 - (Date.now() - t0))); };
+      Promise.resolve(r).then(done, done);
+    }
+    function start(win, e) {
+      stop(); var el = e.target; if (el && el.nodeType !== 1) el = el.parentElement;
+      if (!S.me || !coarse.matches || e.touches.length !== 1 || !el || el.closest("input,textarea,select,[contenteditable=true],canvas,dialog,.vdock,.spop,.docpop,.side-nav")) return;
+      P = { el: el, win: win, x: e.touches[0].screenX, y: e.touches[0].screenY, at: Date.now(), ev: !!el.closest(".cal-event"), on: false, since: 0, raf: 0 };
+      ["touchend", "touchcancel"].forEach(function (k) { el.addEventListener(k, stop); });      // on the element itself: it may be redrawn while the finger is down
+    }
+    function move(e) {
+      if (!P) return; if (e.touches.length !== 1) return stop();
+      var dx = e.touches[0].screenX - P.x, dy = e.touches[0].screenY - P.y;
+      if (!P.on) {
+        if (!dx && !dy) return;
+        if (dy <= 0 || Math.abs(dx) >= dy || !e.cancelable || (P.ev && Date.now() - P.at > 250) || !atTop(P.el, P.win) || blocked(P.win)) return stop();      // scrolling, swiping sideways, or holding an appointment to move it
+        P.on = true; tick();
+      }
+      if (e.cancelable) e.preventDefault();
+      if (dy >= FAR) { if (!P.since) P.since = Date.now(); } else if (dy < FAR - 20) P.since = 0;
+    }
+    function attach(win) {      // the page itself, and eMD's calendar and launchpad inside it
+      try {
+        var d = win.document; if (!d || d.bdsPull) return; d.bdsPull = true;
+        d.addEventListener("touchstart", function (e) { start(win, e); }, { capture: true, passive: true });
+        d.addEventListener("touchmove", move, { capture: true, passive: false });
+        d.addEventListener("touchend", stop, true); d.addEventListener("touchcancel", stop, true);
+        d.addEventListener("input", function (e) { var x = e.target; if (x && (x.isContentEditable || x.tagName === "TEXTAREA" || (x.tagName === "INPUT" && !/^(search|checkbox|radio|file|range|color|button|submit)$/.test(x.type))) && TYPED.indexOf(x) < 0) TYPED.push(x); }, true);
+        d.addEventListener("load", function (e) { if (e.target && e.target.tagName === "IFRAME") attach(e.target.contentWindow); }, true);
+        [].forEach.call(d.querySelectorAll("iframe"), function (f) { attach(f.contentWindow); });
+      } catch (x) { /* a page from somewhere else */ }
+    }
+    attach(window);
+  })();
   /* ---------- eMD's patient launchpad, shown inside BDS (see lpproxy.js / emdlp/) ---------- */
   var EMDDB = "/emd/dr76/emdd7680a.nsf";
   function lpOn() { return can("launchpad") && !S.lpFail && S.eup !== false; }
@@ -915,10 +991,10 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   function xrShow() {
     var u = S.pt.patient.unid, draw = function () {
       var b = $("#xrbox"); if (!b || !S.pt || S.pt.patient.unid !== u) return; var x = S.xr; if (x.err) { b.innerHTML = '<div class="sec">X-rays from DICOM Server</div><p class="hint">' + esc(x.err) + "</p>"; return; }
-      b.innerHTML = (x.ask || []).map(function (o) { var q = "There are X-rays linked to another eMD account with this name."; return '<div class="lk"><div class="card">' + (can("settings") ? lkAsk(o.key, o, q + " Is this the same person?", [o.acc && "Acc " + o.acc, o.id && "ID " + o.id].filter(Boolean).join(" · ")) : '<p class="hint">' + esc(q + " An admin can link them in Settings, X-ray links.") + "</p>") + "</div></div>"; }).join("") + x.people.map(function (p) { return '<div class="sec">X-rays of ' + esc(p.name) + '</div>' + (p.others && p.others.length ? '<p class="hint">This person has more than one eMD account. Also linked to ' + esc(p.others.map(function (o) { return o.acc ? "account " + o.acc : o.name; }).join(", ")) + ".</p>" : "") + xrHtml(p.studies, "api/patients/" + u + "/xrays/image?key=" + encodeURIComponent(p.key)); }).join("");
+      b.innerHTML = (x.names || []).map(function (o) { return '<div class="lk"><div class="card">' + lkNew(o.key, o.unid, o.name, o.to) + "</div></div>"; }).join("") + (x.ask || []).map(function (o) { var q = "There are X-rays linked to another eMD account with this name."; return '<div class="lk"><div class="card">' + (can("settings") ? lkAsk(o.key, o, q + " Is this the same person?", [o.acc && "Acc " + o.acc, o.id && "ID " + o.id].filter(Boolean).join(" · ")) : '<p class="hint">' + esc(q + " An admin can link them in Settings, X-ray links.") + "</p>") + "</div></div>"; }).join("") + x.people.map(function (p) { return '<div class="sec">X-rays of ' + esc(p.name) + '</div>' + (p.others && p.others.length ? '<p class="hint">This person has more than one eMD account. Also linked to ' + esc(p.others.map(function (o) { return o.acc ? "account " + o.acc : o.name; }).join(", ")) + ".</p>" : "") + xrHtml(p.studies, "api/patients/" + u + "/xrays/image?key=" + encodeURIComponent(p.key)); }).join("");
     };
     if (S.xr && S.xr.u === u && Date.now() - S.xr.t < 120000) return draw();
-    api("api/patients/" + u + "/xrays").then(function (j) { S.xr = { u: u, t: Date.now(), people: j.people, ask: j.ask }; draw(); }).catch(function (e) { if (e.status === 401) return fail(e); S.xr = { u: u, t: 0, err: e.message }; draw(); });
+    api("api/patients/" + u + "/xrays").then(function (j) { S.xr = { u: u, t: Date.now(), people: j.people, ask: j.ask, names: j.names }; draw(); }).catch(function (e) { if (e.status === 401) return fail(e); S.xr = { u: u, t: 0, err: e.message }; draw(); });
   }
   function refreshPatient() { return api("api/patients/" + S.pt.patient.unid).then(function (j) { S.pt = j; render(); }); }
   function imgDialog(i) {
@@ -1270,11 +1346,11 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Bin</h2><p class="hint">Deleted notes, chart entries and images wait here until an admin restores them.</p><div id="binbox"><button class="btn" data-act="bin">Show the bin</button></div></div>' +
         '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Claude</h2><p class="hint">A private connection that lets your own Claude look things up in eMD through BDS: patients, visits, the visit queue and the calendar. It can only look, never change anything, and your eMD login stays on this Umbrel. It is off until you make a key, and it works with one key at a time. What Claude opens is sent to Anthropic so it can read it.</p><div id="clbox"><p class="hint">Loading…</p></div></div>';
     }
-    if (can("settings")) h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>X-ray links</h2><p class="hint">Connects the people who have images on the DICOM Server app to their eMD patient, so their X-rays show under Imaging. A name that is at least 98% sure is linked by itself. It waits here only when something contradicts it, for example two eMD patients who fit equally well; the list then says why. Everyone else waits here too, with the closest names for you to check. Somebody with two accounts in eMD is linked to both, so the X-rays show on either one. A second account is found when the patient is booked or opened in BDS. The same ID number, or the same name and date of birth, is enough; with only the same name you are asked first. Under Two eMD accounts you see who still has to be sorted out in eMD. The spelling in eMD counts: if a linked name is written differently, it is corrected on the DICOM Server and on the DS Viewer PCs. Removing the link puts the old name back. Numbers in DS Viewer are never changed.</p><p class="hint">New patients: whoever is on today&rsquo;s calendar or in the visit queue and is not in DS Viewer yet is added there, already linked. A patient who is marked Present is added within seconds, and DS Viewer refreshes by itself on the PCs. Pick the name in DS Viewer instead of typing it. If somebody there has nearly the same name, that person waits under To check first. A patient who was made in DS Viewer first is looked up every hour for the first days.</p><div id="lkbox"><p class="hint">Loading…</p></div></div>';
+    if (can("settings")) h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>X-ray links</h2><p class="hint">Connects the people who have images on the DICOM Server app to their eMD patient, so their X-rays show under Imaging. A name that is at least 98% sure is linked by itself. It waits here only when something contradicts it, for example two eMD patients who fit equally well; the list then says why. Everyone else waits here too, with the closest names for you to check. Somebody with two accounts in eMD is linked to both, so the X-rays show on either one. A second account is found when the patient is booked or opened in BDS. The same ID number, or the same name and date of birth, is enough; with only the same name you are asked first. Under Two eMD accounts you see who still has to be sorted out in eMD. The spelling in eMD counts: if a linked name is written differently, it is corrected on the DICOM Server and on the DS Viewer PCs. Removing the link puts the old name back. Numbers in DS Viewer are never changed.</p><p class="hint">Names that change later: a name changed in eMD is changed in DS Viewer too, within a few minutes. A name changed in DS Viewer waits under Name changes until you type it in eMD, because BDS does not write in eMD&rsquo;s patient records. If the medical aid verified the name in eMD, that name is kept and DS Viewer gets it back.</p><p class="hint">New patients: whoever is on today&rsquo;s calendar or in the visit queue and is not in DS Viewer yet is added there, already linked. A patient who is marked Present is added within seconds, and DS Viewer refreshes by itself on the PCs. Pick the name in DS Viewer instead of typing it. If somebody there has nearly the same name, that person waits under To check first. A patient who was made in DS Viewer first is looked up every hour for the first days.</p><div id="lkbox"><p class="hint">Loading…</p></div></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Calendar</h2><p class="hint">Your own calendar settings. The calendar itself comes from eMD.</p><form id="calprefs"><label class="chk"><input type="checkbox" name="showSun"' + (pf.showSun === "1" ? " checked" : "") + '> Show Sundays in the week and month view</label><label class="chk"><input type="checkbox" name="calExtra"'+(pf.calExtra === "1" ? " checked" : "")+'> Show Walk-in list, Theatre list and Bulk reschedule in a dock beside the calendar (hidden normally)</label><p class="hint" style="margin:10px 0 2px">Appointment window: show these (hidden normally)</p><label class="chk"><input type="checkbox" name="cs_nkb"' + (calShowList().indexOf("nkb") >= 0 ? " checked" : "") + '> Not kept (Billed) button</label><label class="chk"><input type="checkbox" name="cs_complaint"' + (calShowList().indexOf("complaint") >= 0 ? " checked" : "") + '> Primary complaint</label><label class="chk"><input type="checkbox" name="cs_proc"' + (calShowList().indexOf("proc") >= 0 ? " checked" : "") + '> Procedure</label><label class="chk"><input type="checkbox" name="cs_auth"' + (calShowList().indexOf("auth") >= 0 ? " checked" : "") + '> Auth number</label><label class="chk"><input type="checkbox" name="cs_loc"' + (calShowList().indexOf("loc") >= 0 ? " checked" : "") + '> Location</label><label class="chk"><input type="checkbox" name="cs_emr"' + (calShowList().indexOf("emr") >= 0 ? " checked" : "") + '> eMR button</label><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="calprefsreset">Back to normal</button></div></form></div>';
     var da = dentAges(); h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Odontogram</h2><p class="hint">The chart picks the type of teeth from the patient\'s age. You can still switch it by hand on a patient.</p><form id="dentprefs"><div class="row"><label>Primary teeth up to age<input type="number" name="pri" min="1" max="20" step="1" value="' + da.pri + '"></label><label>Mixed teeth up to age<input type="number" name="mix" min="1" max="30" step="1" value="' + da.mix + '"></label></div><p class="hint">Older than that: permanent (adult) teeth. At the moment: primary up to ' + da.pri + ', mixed ' + (da.pri + 1) + ' to ' + da.mix + ', permanent from ' + (da.mix + 1) + '.</p><div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="dentprefsreset">Back to normal</button></div></form></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Visit queue</h2><p class="hint">Your own Visit queue settings.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-act="qmissed"' + (qHide() ? " checked" : "") + ' style="width:auto;flex:none"> Hide appointments marked Not Kept (or cancelled) in eMD</label></div>';
-    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Menu dock</h2><p class="hint">The Patients, Visit queue and Calendar icons sit on the left. To change their order, hold an icon until it wiggles, then drag; tap anywhere else to finish. The views of the open patient or calendar (clinical notes, odontogram, Day, Week...) sit in a second dock under it. On a computer the quick marking buttons of the odontogram sit in a dock on the right.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockScroll"' + (dkScroll() ? " checked" : "") + ' style="width:auto;flex:none"> Do not shrink the docks when the screen is short or narrow: keep the icons their size and scroll the dock instead</label><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockLocal"' + (dkLocal() ? " checked" : "") + ' style="width:auto;flex:none"> Keep the dock scrolling choice on this device only (otherwise it follows your account on every device)</label><div class="row">' + '<button class="btn" data-act="dockreset">Reset order</button></div></div>';
+    h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Menu dock</h2><p class="hint">The Patients, Visit queue and Calendar icons sit on the left. On a computer you can change their order: hold an icon until it wiggles, then drag; click anywhere else to finish. On a phone or tablet, slide a finger over a dock to see the name of each icon. The views of the open patient or calendar (clinical notes, odontogram, Day, Week...) sit in a second dock under it. On a computer the quick marking buttons of the odontogram sit in a dock on the right.</p><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockScroll"' + (dkScroll() ? " checked" : "") + ' style="width:auto;flex:none"> Do not shrink the docks when the screen is short or narrow: keep the icons their size and scroll the dock instead</label><label class="chk" style="display:flex;gap:10px;align-items:center;flex-direction:row;text-align:left"><input type="checkbox" data-dk="dockLocal"' + (dkLocal() ? " checked" : "") + ' style="width:auto;flex:none"> Keep the dock scrolling choice on this device only (otherwise it follows your account on every device)</label><div class="row">' + '<button class="btn" data-act="dockreset">Reset order</button></div></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Version history</h2><div id="verbox"><p class="hint">Loading…</p></div></div>';
     h += '<div class="card" style="padding:14px;margin-bottom:12px"><h2>Notifications</h2><div id="pushbox"><p class="hint">Loading…</p></div></div>';
     h += '<div class="card" style="padding:14px"><h2>Account</h2><p class="hint">Signed in as ' + esc(S.me.name || S.me.email) + " (" + esc(ROLE[S.me.role] || "") + ').</p><div class="row"><button class="btn" data-act="qa">Quick Access (PIN or pattern)</button><button class="btn" data-act="pwchange">Change password</button><button class="btn" data-act="out">Sign out</button></div></div></div>';
@@ -1306,13 +1382,18 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   function lkAsk(key, o, q, who) {
     return '<div class="op"><div class="sp"><b>' + esc(o.name) + "</b><small>" + esc(who) + '</small><small class="bad">' + esc(q) + '</small></div><button class="btn primary" type="button" data-act="lksame" data-id="' + esc(key) + '" data-u="' + esc(o.unid) + '">Same person</button><button class="btn" type="button" data-act="lknot" data-id="' + esc(key) + '" data-u="' + esc(o.unid) + '">Someone else</button></div>';
   }
+  /* a name that was changed in DS Viewer and still has to be typed in eMD */
+  function lkNew(key, u, emd, to, other) {
+    return '<div class="op"><div class="sp"><b>Name changed in DS Viewer</b><small>In DS Viewer: ' + esc(to) + "</small><small>In eMD: " + esc(emd) + "</small>" + (other ? '<small class="bad">This is a completely different name. Check that it is still the same person.</small>' : "") + '</div>' + (can("launchpad.edit") ? '<button class="btn primary" type="button" data-act="lkemd" data-u="' + esc(u) + '" data-n="' + esc(to) + '">Change it in eMD</button>' : "") + (can("settings") ? '<button class="btn" type="button" data-act="lkkeep" data-id="' + esc(key) + '">Keep the eMD name</button>' : "") + "</div>";
+  }
   function lkDraw() {
     var box = $("#lkbox"), j = LK.j; if (!box || !j) return; var c = j.counts, tab = function (k, l, n) { return '<button class="btn" type="button" data-act="lkkind" data-t="' + k + '" aria-pressed="' + (LK.kind === k) + '">' + l + " (" + n + ")</button>"; };
-    var h = '<p class="hint" id="lkstat">' + lkStat(j) + '</p><div class="row"><button class="btn' + (j.on ? "" : " primary") + '" type="button" data-act="lkrun" data-t="' + (j.on ? "stop" : "start") + '">' + (j.on ? "Stop looking up names" : "Start looking up names") + "</button>" + (j.on ? '<button class="btn" type="button" data-act="lkfresh" data-t="' + (j.fresh ? "" : "1") + '" aria-pressed="' + j.fresh + '">Add today\u2019s patients to DS Viewer: ' + (j.fresh ? "on" : "off") + "</button>" : "") + '</div><div class="row" style="margin:12px 0">' + tab("check", "To check", c.check) + tab("linked", "Linked", c.linked) + (c.double || LK.kind === "double" ? tab("double", "Two eMD accounts", c.double) : "") + tab("skip", "No eMD patient", c.skip) + '</div><form id="lkf" class="row" style="margin:0 0 12px"><input type="search" name="q" aria-label="Find in this list" placeholder="Find in this list" value="' + esc(LK.q) + '"><button class="btn" type="submit">Find</button></form>';
+    var h = '<p class="hint" id="lkstat">' + lkStat(j) + '</p><div class="row"><button class="btn' + (j.on ? "" : " primary") + '" type="button" data-act="lkrun" data-t="' + (j.on ? "stop" : "start") + '">' + (j.on ? "Stop looking up names" : "Start looking up names") + "</button>" + (j.on ? '<button class="btn" type="button" data-act="lkfresh" data-t="' + (j.fresh ? "" : "1") + '" aria-pressed="' + j.fresh + '">Add today\u2019s patients to DS Viewer: ' + (j.fresh ? "on" : "off") + "</button>" : "") + '</div><div class="row" style="margin:12px 0">' + tab("check", "To check", c.check) + tab("linked", "Linked", c.linked) + (c.names || LK.kind === "names" ? tab("names", "Name changes", c.names) : "") + (c.double || LK.kind === "double" ? tab("double", "Two eMD accounts", c.double) : "") + tab("skip", "No eMD patient", c.skip) + '</div><form id="lkf" class="row" style="margin:0 0 12px"><input type="search" name="q" aria-label="Find in this list" placeholder="Find in this list" value="' + esc(LK.q) + '"><button class="btn" type="submit">Find</button></form>';
     h += j.items.length ? j.items.map(function (p) {
       var b = '<div class="card lk"><div class="top"><div class="sp"><b>' + esc(p.name) + "</b><small>" + esc([p.number && "No. " + p.number, p.birth && "DOB " + dmy(p.birth), p.studies + (p.studies === 1 ? " study" : " studies"), p.images && p.images + (p.images === 1 ? " image" : " images"), p.at && "last " + dmy(p.at), "from " + p.from].filter(Boolean).join(" · ")) + "</small></div>" + (p.hold ? '<span class="chip warn">' + esc(p.hold) + "</span>" : p.twin ? '<span class="chip warn">Two image records with this name</span>' : "") + "</div>";
       if (p.link) b += '<div class="op"><div class="sp"><b>' + esc(p.link.name) + "</b><small>" + esc(lkWho(p.link)) + "</small></div><small>" + esc((p.link.made ? "Added from BDS" : p.link.auto ? "Linked by itself" + (p.link.sure ? ", " + p.link.sure + "% sure" : "") : "Linked by " + p.link.by) + " · " + fmt(p.link.at)) + "</small>" + (p.link.more.length ? lkOff(p.key, p.link.unid) : "") + "</div>" + p.link.more.map(function (o) { return '<div class="op"><div class="sp"><b>' + esc(o.name) + "</b><small>" + esc(lkWho(o)) + "</small></div><small>" + esc((o.auto ? "Second account, linked by itself" : "Second account, linked by " + o.by) + " · " + fmt(o.at)) + "</small>" + lkOff(p.key, o.unid) + "</div>"; }).join("") + p.link.ask.map(function (o) { return lkAsk(p.key, o, "Is this the same person? eMD has another account with this name.", lkWho(o)); }).join("");
       if (p.fix) { var back = p.fix.want === p.fix.was; b += '<p class="hint' + (p.fix.e ? " bad" : "") + '" style="margin:6px 0 0">' + esc(p.fix.s === "ok" ? "Name corrected. It was: " + p.fix.was : p.fix.s === "no" ? "Name not " + (back ? "put back to " : "corrected to ") + p.fix.want + ": " + p.fix.e : "Name is being " + (back ? "put back to " : "corrected to ") + p.fix.want + (p.fix.e ? ". Tried again by itself: " + p.fix.e : "")) + "</p>"; }
+      if (p.back) b += lkNew(p.key, p.link.unid, p.link.name, p.back.to, p.back.other); if (p.kept && !(p.fix && p.fix.s !== "ok")) b += '<p class="hint" style="margin:6px 0 0">' + esc("DS Viewer had changed the name to " + p.kept + ". The medical aid verified name was put back.") + "</p>";
       if (!p.link && LK.kind === "check") b += p.options.length ? p.options.map(function (o) { return lkOpt(p.key, o); }).join("") : '<p class="hint" style="margin:8px 0 0">No name like this was found in eMD.</p>';
       return b + '<div class="row">' + (p.studies ? '<button class="btn" type="button" data-act="lkxr" data-id="' + esc(p.key) + '">Show X-rays</button>' : "") + (p.link && p.link.can ? '<button class="btn" type="button" data-act="lkname" data-id="' + esc(p.key) + '">Correct the name</button>' : "") + (p.link ? '<button class="btn" type="button" data-act="lkundo" data-id="' + esc(p.key) + '">Remove link</button>' : '<button class="btn" type="button" data-act="lksearch" data-id="' + esc(p.key) + '">Search eMD</button>' + (LK.kind === "skip" ? '<button class="btn" type="button" data-act="lkundo" data-id="' + esc(p.key) + '">Put back on the list</button>' : '<button class="btn" type="button" data-act="lkskip" data-id="' + esc(p.key) + '">No eMD patient</button>')) + '</div><div class="xrs" hidden></div></div>';
     }).join("") : '<p class="empty">' + (LK.q ? "Nobody here has that name." : LK.kind === "check" ? (c.waiting ? "Nothing to check yet." : "Nothing left to check.") : "Nobody here.") + "</p>";
@@ -1329,6 +1410,8 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     if (a === "lkkind") { LK.kind = t.dataset.t; LK.from = 0; return lkLoad().catch(fail); } if (a === "lkpage") { LK.from = Math.max(0, LK.from + +t.dataset.t); return lkLoad().then(function () { $("#lkf").scrollIntoView(); }).catch(fail); }
     if (a === "lkrun") return lkDo(t.dataset.t, {}); if (a === "lklink") { t.disabled = true; return lkDo("link", { key: id, unid: t.dataset.u }, "Linked.").then(function () { t.disabled = false; }); }
     if (a === "lksame" || a === "lknot") { t.disabled = true; var done = function () { t.disabled = false; }, act = a === "lksame" ? "same" : "notsame", msg = a === "lksame" ? "Both eMD accounts are linked." : "That eMD account is not linked."; if ($("#lkbox")) return lkDo(act, { key: id, unid: t.dataset.u }, msg).then(done); return api("api/imglinks/" + act, "POST", { key: id, unid: t.dataset.u }).then(function () { S.xr = null; toast(msg); if ($("#xrbox")) xrShow(); }).catch(function (e) { done(); fail(e); }); }
+    if (a === "lkemd") { try { navigator.clipboard.writeText(t.dataset.n).then(function () {}, function () {}); } catch (x) {} toast("Copied " + t.dataset.n + ". Press Edit, change the name in eMD and save."); S.xr = null; return openPatient(t.dataset.u); }
+    if (a === "lkkeep") { t.disabled = true; if ($("#lkbox")) return lkDo("name", { key: id }, "DS Viewer gets the eMD name back.").then(function () { t.disabled = false; }); return api("api/imglinks/name", "POST", { key: id }).then(function () { S.xr = null; toast("DS Viewer gets the eMD name back."); if ($("#xrbox")) xrShow(); }).catch(function (e) { t.disabled = false; fail(e); }); }
     if (a === "lkfresh") return lkDo("fresh", { on: !!t.dataset.t }); if (a === "lkname") return lkDo("name", { key: id }); if (a === "lkskip") return lkDo("skip", { key: id }, "Moved to No eMD patient."); if (a === "lkundo") return lkDo("unlink", { key: id }, "Back on the list to check."); if (a === "lksearch") return lkSearch(id);
     if (a === "lkfind") { var r = $("#lkres"); r.innerHTML = '<p class="hint">Searching…</p>'; return api("api/search?q=" + encodeURIComponent($("#lkq").value.trim())).then(function (j) { r.innerHTML = j.rows.length ? j.rows.map(function (o) { return lkOpt(id, o); }).join("") : '<p class="hint">Nobody found. Try only the surname or the first letters.</p>'; }).catch(function (e) { if (e.status === 401) return fail(e); r.innerHTML = '<p class="hint bad">' + esc(e.message) + "</p>"; }); }
     if (a === "lkxr") { var x = t.closest(".lk").querySelector(".xrs"); if (!x.hidden) { x.hidden = true; t.textContent = "Show X-rays"; return; } x.hidden = false; t.textContent = "Hide X-rays"; x.innerHTML = '<p class="hint">Loading…</p>'; return api("api/imglinks/person?key=" + encodeURIComponent(id)).then(function (p) { x.innerHTML = xrHtml(p.studies, "api/imglinks/image?key=" + encodeURIComponent(id)); }).catch(function (e) { x.innerHTML = '<p class="hint bad">' + esc(e.message) + "</p>"; }); }
@@ -1395,16 +1478,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   Object.keys(SI).forEach(function (k) { ICONS["s_" + k] = SVGI(SI[k]); });
   ICONS.wa = ICONS.s_wa;
   
-  /* The docks stay where they are on the device when a phone is turned: left in portrait becomes the bottom edge when the phone is turned left and the top edge when it is turned right (icons stay upright). */
-  var rotSide = function () {
-    try {
-      if (!window.matchMedia("(pointer:coarse)").matches || window.innerWidth <= window.innerHeight) return "";
-      var a = screen.orientation && typeof screen.orientation.angle === "number" ? screen.orientation.angle : (typeof window.orientation === "number" ? (window.orientation < 0 ? window.orientation + 360 : window.orientation) : 0);
-      if (S.me && S.me.prefs && S.me.prefs.dockLock === "1") return "";
-      return a === 90 ? "bottom" : a === 270 ? "top" : "";
-    } catch (e) { return ""; }
-  };
-  var dockPos = function () { return rotSide() ? "bottom" : "left"; };      // the main dock sits on the left; when a phone is turned sideways it follows the same physical edge
+  var dockPos = function () { return "left"; };      // the docks always sit on the left, also when a phone is turned
   function dayIcon(ch) {   // the Day button is a calendar page showing today's date; Week and Month show W and M
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/><text x="12" y="18.200" text-anchor="middle" font-size="8.500" font-weight="800" font-family="inherit" fill="currentColor" stroke="none">' + (ch || new Date().getDate()) + "</text></svg>";
   }
@@ -1450,18 +1524,17 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   function dockScale() {
     var ds = ["vdock", "qdock", "sdock", "tdock"].map(function (k) { return document.getElementById(k); }).filter(function (d) { return d && !d.hidden; });
     ds.forEach(function (d) { d.style.transform = ""; d.style.maxHeight = ""; d.classList.remove("scr"); });
-    document.body.classList.remove("dk-opp");
     setTimeout(fitCal, 0);
     var us = dkSize(), sc = dkScroll();   // Settings > Menu dock: size, and scroll instead of shrinking
     document.documentElement.style.setProperty("--dks", String(us)); document.body.classList.toggle("dkz", us !== 1); document.body.classList.toggle("dkscr", sc);
     if (!ds.length || dockPos() === "bottom") return;
-    /* docks locked to an edge that would have to shrink too far: the extra (third) dock moves to the opposite edge */
-    var vd0 = document.getElementById("vdock"), td0 = document.getElementById("tdock"), pos0 = dockPos();
-    if (!sc && td0 && !td0.hidden && !document.body.classList.contains("lp-tools")) {
-      var same = ds.filter(function (d) { return d.classList.contains("right") === (pos0 === "right"); }), top1 = vd0 && !vd0.hidden ? (parseFloat(getComputedStyle(vd0).top) || dockTop()) : dockTop();
-      var need = same.reduce(function (a, d) { return a + d.offsetHeight; }, 0) + 12 * (same.length - 1);
-      if (same.length > 1 && (window.innerHeight - top1 - 8) / need < 0.8) { td0.classList.toggle("right", pos0 !== "right"); document.body.classList.add("dk-opp"); }
-    }
+    /* every dock keeps its edge: on a screen too low to show them all at a size a finger can hit, they scroll instead */
+    if (!sc) [false, true].forEach(function (rt) {
+      var g = ds.filter(function (d) { return d.classList.contains("right") === rt; }); if (!g.length) return;
+      var tp = parseFloat(getComputedStyle(g[0]).top) || dockTop(), need = g.reduce(function (a, d) { return a + d.offsetHeight; }, 0) + 12 * (g.length - 1);
+      if ((window.innerHeight - tp - 8) / need < 0.7) sc = true;
+    });
+    document.body.classList.toggle("dkscr", sc);
     var plan = [];   /* first work out each edge's docks, then give every dock the SAME scale (the smallest that fits), so the left and right docks are one size */
     [false, true].forEach(function (rt) {
       var g = ds.filter(function (d) { return d.classList.contains("right") === rt; }); if (!g.length) return;
@@ -1499,6 +1572,58 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     document.addEventListener("pointerout", function (e) { if (e.pointerType === "mouse" && cur && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".vdock button") === cur)) hideL(); });
     document.addEventListener("pointerdown", hideL, true); document.addEventListener("scroll", hideL, true);
   })();
+  /* touch: slide a finger over the docks and one highlight glides from icon to icon, showing each name. It only shows the names; a tap opens a tab as always.
+     The highlight is a window over a reel with every icon and name at its own place on the screen, so the names scroll past as it moves. */
+  (function () {
+    var G = null, box = null, reel = null, off = 0, slid = 0, coarse = window.matchMedia("(pointer:coarse)");
+    function build() {
+      var right = G.right, list = [];
+      G.docks.forEach(function (d) {
+        var dr = d.getBoundingClientRect();
+        [].forEach.call(d.querySelectorAll("button"), function (b) { var r = b.getBoundingClientRect(), mid = r.top + r.height / 2; if (r.height && mid > dr.top && mid < dr.bottom) list.push({ b: b, r: r }); });
+      });
+      reel.innerHTML = "";
+      G.rows = list.map(function (x) {
+        var row = document.createElement("div"), ic = document.createElement("span"), sv = x.b.querySelector("svg"); row.className = "dkrow"; row.style.top = x.r.top + "px"; row.style.height = x.r.height + "px"; ic.style.width = x.r.width + "px";
+        if (sv) { var c = sv.cloneNode(true), s = sv.getBoundingClientRect(); c.style.width = s.width + "px"; c.style.height = s.height + "px"; ic.appendChild(c); }
+        row.appendChild(ic); row.appendChild(document.createTextNode(x.b.getAttribute("aria-label") || x.b.getAttribute("title") || "")); reel.appendChild(row);
+        return { top: x.r.top, h: x.r.height, w: Math.min(row.offsetWidth, window.innerWidth - 16), edge: right ? window.innerWidth - x.r.right : x.r.left };
+      });
+    }
+    function show(y, jump) {
+      var best = -1, far = 1e9; G.rows.forEach(function (r, i) { var d = Math.abs(y - (r.top + r.h / 2)); if (d < far) { far = d; best = i; } });
+      if (best < 0 || (best === G.at && !jump)) return; G.at = best; var r = G.rows[best];
+      if (jump) { box.classList.remove("go"); void box.offsetWidth; }
+      box.style[G.right ? "right" : "left"] = r.edge + "px"; box.style[G.right ? "left" : "right"] = "auto";
+      box.style.width = r.w + "px"; box.style.height = r.h + "px"; box.style.transform = "translateY(" + r.top + "px)"; reel.style.transform = "translateY(" + -r.top + "px)";
+      if (jump) void box.offsetWidth; box.classList.add("go", "on");
+    }
+    function edge() {      // a dock too long for the screen: staying near its end brings the next icons
+      if (!G) return; G.raf = requestAnimationFrame(edge); var d = G.dock; if (!G.on || !d.classList.contains("scr")) return;
+      var r = d.getBoundingClientRect(), v = G.y > r.bottom - 24 ? 1 : G.y < r.top + 24 ? -1 : 0, was = d.scrollTop; if (!v) return;
+      d.scrollTop = was + v * 3; if (d.scrollTop !== was) { build(); show(G.y, true); }
+    }
+    document.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" || !coarse.matches || !e.isPrimary) return; var b = e.target.closest && e.target.closest("#docks .vdock button,.vdock button"); if (!b) return;
+      var dock = b.closest(".vdock"), right = dock.classList.contains("right");
+      G = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, dock: dock, right: right, on: false, at: -1, rows: [], raf: 0,
+        docks: dock.classList.contains("scr") ? [dock] : [].filter.call(document.querySelectorAll(".vdock"), function (d) { return !d.hidden && d.classList.contains("right") === right; }) };
+    }, true);
+    document.addEventListener("pointermove", function (e) {
+      if (!G || e.pointerId !== G.id) return; G.y = e.clientY;
+      if (!G.on) {
+        if (Math.abs(e.clientY - G.y0) < 8 && Math.abs(e.clientX - G.x0) < 8) return; G.on = true; clearTimeout(off);
+        if (!box) { box = document.createElement("div"); box.setAttribute("aria-hidden", "true"); reel = document.createElement("div"); reel.className = "reel"; box.appendChild(reel); document.body.appendChild(box); }
+        box.className = "dkglide" + (G.right ? " r" : ""); box.hidden = false; build(); show(G.y0, true); G.raf = requestAnimationFrame(edge);
+      }
+      show(e.clientY);
+    }, true);
+    function end(e) {
+      if (!G || e.pointerId !== G.id) return; cancelAnimationFrame(G.raf); if (G.on) { slid = Date.now(); off = setTimeout(function () { if (box) box.classList.remove("on"); }, 350); } G = null;
+    }
+    document.addEventListener("pointerup", end, true); document.addEventListener("pointercancel", end, true);
+    document.addEventListener("click", function (e) { if (Date.now() - slid < 400 && e.target.closest && e.target.closest(".vdock")) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);      // the end of a slide is not a tap
+  })();
   /* Patients tab: the search bar lives in a popup opened from the Search icon in its own small dock, next to a Clear button */
   function closeSearch() { var p = $("#spop"); if (p) p.remove(); var b = document.querySelector('#qdock [data-act="qsearch"]'); if (b) b.setAttribute("aria-pressed", "false"); }
   function applyQDock() {
@@ -1516,7 +1641,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   }
   document.addEventListener("pointerdown", function (e) { if ($("#spop") && !(e.target.closest && e.target.closest("#spop,#qdock"))) closeSearch(); }, true);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSearch(); });
-  function applySDock() { document.body.classList.toggle("cal-day", S.view === "calendar" && S.cal.mode === "day"); applySDock0(); applyQDock(); applyTDock(); dockScale(); padDocks(); }
+  function applySDock() { document.body.classList.toggle("cal-day", S.view === "calendar" && S.cal.mode === "day"); var sp = ["sdock", "tdock"].map(function (k) { return document.getElementById(k).scrollTop; }); applySDock0(); applyQDock(); applyTDock(); dockScale(); padDocks(); ["sdock", "tdock"].forEach(function (k, i) { if (sp[i]) document.getElementById(k).scrollTop = sp[i]; }); }
   function padDocks() {   // make room beside the docks whenever ANY of them is on the left, not only when the main dock is showing
     if (dockPos() === "bottom") return;
     document.body.classList.toggle("dp-left", ["vdock", "qdock", "sdock", "tdock"].some(function (k) { var d = document.getElementById(k); return d && !d.hidden && !d.classList.contains("right"); }));
@@ -1572,10 +1697,9 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   }
   document.addEventListener("click", function (e) { var a = e.target.closest && e.target.closest("#emdlink"); if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || !a.href || a.getAttribute("href") === "#") return; e.preventDefault(); var w = null; try { w = window.open(a.href, "_blank"); } catch (x) {} if (w) { try { w.opener = null; } catch (x) {} } else location.href = a.href; });
   try { (screen.orientation || window).addEventListener(screen.orientation ? "change" : "orientationchange", function () { setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 120); }); } catch (e) { /* no orientation events */ }
-  window.addEventListener("resize", function () { if (!S.me) return; var was = document.body.classList.contains("dp-bottom") + "" + document.body.classList.contains("dp-top"), now = (dockPos() === "bottom") + "" + (rotSide() === "top"); if (was !== now) render(); else applySDock(); });
+  window.addEventListener("resize", function () { if (S.me) applySDock(); });
   function render() {
-    var rl = $("#rotlock"); rl.hidden = !S.me; rl.setAttribute("aria-pressed", String(!!(S.me && S.me.prefs && S.me.prefs.dockLock === "1")));
-    applyDock(); var vd = $("#vdock"), showCal = can("calendar"), showQ = can("queue"), showAny = showCal || showQ; vd.hidden = !showAny; var dpos = dockPos(); vd.className = "vdock" + (dpos === "left" ? "" : " " + dpos); ["left", "right", "bottom"].forEach(function (k) { document.body.classList.toggle("dp-" + k, showAny && dpos === k); }); $("#docks").classList.toggle("bottom", dpos === "bottom"); $("#docks").classList.toggle("at-top", rotSide() === "top"); document.body.classList.toggle("dp-top", showAny && rotSide() === "top"); $("#vdcal").hidden = !showCal; $("#vdq").hidden = !showQ;
+    applyDock(); var vd = $("#vdock"), showCal = can("calendar"), showQ = can("queue"), showAny = showCal || showQ; vd.hidden = !showAny; var dpos = dockPos(); vd.className = "vdock" + (dpos === "left" ? "" : " " + dpos); ["left", "right", "bottom"].forEach(function (k) { document.body.classList.toggle("dp-" + k, showAny && dpos === k); }); $("#docks").classList.toggle("bottom", dpos === "bottom"); $("#vdcal").hidden = !showCal; $("#vdq").hidden = !showQ;
     markDock(); if (S.view !== "calendar") document.body.classList.remove("cal-combo", "cal-emb"); if (!(S.view === "patient" && S.tab === "lp") && S.view !== "newpt") hideLp();
     $("#back").hidden = S.view === "calendar" && !S.nav.length;   /* back goes to the tab you came from; only the start screen has nowhere to go back to */ $("#settings").setAttribute("aria-pressed", String(S.view === "settings"));
     if (S.view === "settings") renderSettings(); else if (S.view === "patient" && S.pt) renderPatient(); else if (S.view === "calendar") renderCal(); else if (S.view === "queue") renderQueue(); else if (S.view === "wa") renderWa(); else if (S.view === "newpt") $("#main").innerHTML = ""; else renderHome();
@@ -1619,7 +1743,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     
     
     
-    if (a === "refresh") { refreshView(t); return; }
+    if (a === "refresh") { askRefresh(t); return; }
     if (a === "wapsgo") return waSearch();
     if (a === "wapsx") { WAPS.phone = ""; WAPS.rows = null; return render(); }
     if (a === "wapsrow") { t.disabled = true; return waSetPick(WAPS.phone, t.dataset.u, ""); }
@@ -1704,7 +1828,6 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     if (a === "access") return accessShow();
     if (a === "accsave") return accessSave();
     if (a === "restore") return api("api/patients/" + t.dataset.u + "/" + (t.dataset.k === "note" ? "notes" : t.dataset.k === "chart" ? "chart" : "imaging") + "/" + id + "/restore", "POST").then(function () { toast("Restored."); binShow(); }).catch(fail);
-    if (a === "rotlock") { S.me.prefs = S.me.prefs || {}; var lk = S.me.prefs.dockLock === "1" ? "0" : "1"; S.me.prefs.dockLock = lk; api("api/prefs", "PUT", { dockLock: lk }).catch(function () {}); toast(lk === "1" ? "Docks locked: they stay on the left when the phone turns." : "Docks follow the phone when it turns."); return render(); }
     if (a === "dockpos") { S.me.prefs = S.me.prefs || {}; S.me.prefs.dockPos = t.dataset.p; api("api/prefs", "PUT", { dockPos: t.dataset.p }).catch(function () {}); return render(); }
     if (a === "dentprefsreset") return api("api/prefs", "PUT", { dentPri: "5", dentMix: "12" }).then(function (j) { S.me.prefs = j.prefs; toast("Odontogram ages reset."); renderSettings(); }).catch(fail);
     if (a === "calprefsreset") { var bd = { showSun: "0", calExtra: "0", calShow: "", calColors: "" }; return api("api/prefs", "PUT", bd).then(function (j) { S.me.prefs = j.prefs; toast("Calendar settings reset."); renderSettings(); }).catch(fail); }
