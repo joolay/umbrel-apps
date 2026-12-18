@@ -148,6 +148,7 @@ const push = require("./push")({ dataDir: DATA_DIR, subject: process.env.PUSH_SU
 const watching = new Map();      // userId -> number of open, visible BDS screens
 const look = (id, d) => { const n = (watching.get(id) || 0) + d; if (n > 0) watching.set(id, n); else watching.delete(id); };
 const recall = require("./recall")({ dataDir: DATA_DIR, cal, visits, wa, log: m => console.log(m) });
+const guideClient = require("./guideclient")({ dataDir: DATA_DIR, bundled: require("./guide") });
 const waFor = id => { const u = accounts.get(id); return !!u && !u.disabled && wa.isAllowed(u) && can(u, "search"); };
 /* Baileys update check (owner, 11/12/2026): admins are told once per new version, in Settings > WhatsApp and by push */
 const bUpd = require("./baileys-update")({ dataDir: DATA_DIR, notify: i => push.notify("update", { title: "BDS Database", body: "WhatsApp library update: Baileys " + i.latest + " is out (BDS has " + i.installed + "). Ask Claude to update BDS.", tag: "bds-update", view: "" }, id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "settings"); }) });
@@ -244,7 +245,7 @@ async function linkRoutes(req, res, p, user, q, J) {
 
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
-  if (p === "/api/guide" && m === "GET") { need(user, "search"); return send(res, 200, require("./guide")); }
+  if (p === "/api/guide" && m === "GET") { need(user, "search"); return send(res, 200, await guideClient.get()); }
   if (p === "/api/recall" && m === "GET") { need(user, "recall"); return send(res, 200, recall.list()); }
   if (p === "/api/recall/rules" && m === "GET") { need(user, "recall"); const r = recall.rules(); try { r.doctors = (await cal.doctors()).map(d => ({ id: d.id, name: d.name })); } catch { r.doctors = []; } return send(res, 200, r); }
   if (p === "/api/recall/rules" && m === "PUT") { need(user, "settings"); const r = recall.setRules(JSON.parse((await readBody(req)).toString() || "{}")); audit(user, "recall.rules"); return send(res, 200, r); }
