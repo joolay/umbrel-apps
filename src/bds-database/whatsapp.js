@@ -16,13 +16,14 @@ module.exports = function whatsapp(opts) {
 
   /* ---------- settings (admin) ---------- */
   let cfg = null;
-  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [], keepDays: [0, 30, 90, 180].includes(Number(j.keepDays)) ? Number(j.keepDays) : 90 }; })());
+  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [], keepDays: [0, 30, 90, 180].includes(Number(j.keepDays)) ? Number(j.keepDays) : 90, viaGateway: !!j.viaGateway, noGateway: !!j.noGateway }; })());
   function setConfig(b) {
     const c = { ...config() };
     if ("enabled" in b) c.enabled = !!b.enabled;
     if ("cc" in b) { const v = String(b.cc || "").replace(/\D/g, ""); if (!/^\d{1,3}$/.test(v)) throw fail(400, "The country code is a number such as 27."); c.cc = v; }
     if ("allowed" in b) { if (!Array.isArray(b.allowed)) throw fail(400, "Pick people from the list."); c.allowed = [...new Set(b.allowed.map(String))].filter(x => /^[\w-]{4,64}$/.test(x)).slice(0, 200); }
     if ("keepDays" in b) { const v = Number(b.keepDays); if (![0, 30, 90, 180].includes(v)) throw fail(400, "Pick 30, 90 or 180 days, or forever."); c.keepDays = v; }
+    for (const k of ["viaGateway", "noGateway"]) if (k in b) c[k] = !!b[k];
     cfg = c; writeJson(CFG, c); return c;
   }
   const isAllowed = u => !!u && (u.role === "admin" || config().allowed.includes(u.id));
@@ -137,11 +138,15 @@ module.exports = function whatsapp(opts) {
     if (fresh.length) sendReceipts(c, fresh).catch(() => {});
   }
 
-  /* ---------- the live link ---------- */
+  /* ---------- the live link ----------
+     Either BDS's own Baileys link, or (owner, 17/12/2026) the one held by the BDS WhatsApp Gateway app, which looks the same from here (gateway-lib.js) */
+  const gw = require("./gateway-lib")({ dataDir: dir, ...(opts.gateway || {}) }), remote = () => config().viaGateway;
+  const OLD_AUTH = AUTH + ".before-gateway";
+  let moving = false;
   const st = { state: "off", qr: "", qrSvg: "", number: "", name: "", error: "", at: 0 };
   const seen = { phoneReads: 0, phoneReadAt: 0, chatReads: 0, chatReadAt: 0, receipts: 0, receiptAt: 0 };      // counts only, for checking that WhatsApp reports reads (no names or text)
   let sock = null, lib = null, wantOn = false, retry = null, starting = false;
-  const loadLib = async () => lib || (lib = opts.lib || (await import("@whiskeysockets/baileys")));
+  const loadLib = async () => remote() ? gw.lib : lib || (lib = opts.lib || (await import("@whiskeysockets/baileys")));
   const qrSvg = async s => { try { return opts.qr ? await opts.qr(s) : String(await (require("qrcode")).toString(s, { type: "svg", margin: 1, width: 280 })); } catch { return ""; } };
   const numOf = jid => String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
 
@@ -163,6 +168,7 @@ module.exports = function whatsapp(opts) {
       s.ev.on("creds.update", saveCreds);
       s.ev.on("connection.update", async u => {
         if (s !== sock) return;
+        if (u.connection === "close-wait") { st.state = "closed"; st.error = "Connection lost, trying again."; st.qr = ""; st.qrSvg = ""; }
         if (u.qr) { st.state = "qr"; st.qr = u.qr; st.qrSvg = await qrSvg(u.qr); st.at = Date.now(); }
         if (u.connection === "open") { st.state = "connected"; st.qr = ""; st.qrSvg = ""; st.error = ""; st.at = Date.now(); const me = (s.user || {}); st.number = numOf(me.id); st.name = String(me.name || me.notify || ""); flushReceipts().catch(() => {}); }
         if (u.connection === "close") {
@@ -206,12 +212,39 @@ module.exports = function whatsapp(opts) {
   async function stop(unlink) {
     wantOn = false; clearTimeout(retry); const s = sock; sock = null;
     if (s) { try { if (unlink) await s.logout(); else s.end(undefined); } catch {} }
+    else if (remote()) { try { await (unlink ? gw.logout() : gw.stop()); } catch {} }
     if (unlink) wipeAuth(); st.state = "off"; st.qr = ""; st.qrSvg = ""; if (unlink) { st.number = ""; st.name = ""; } st.error = "";
   }
-  const linkedBefore = () => { try { return fs.existsSync(path.join(AUTH, "creds.json")); } catch { return false; } };
+  const linkedBefore = () => { if (remote()) return gw.linked(); try { return fs.existsSync(path.join(AUTH, "creds.json")); } catch { return false; } };
+
+  /* the move to the Gateway, once it is installed: BDS's own link is stopped first, then the Gateway copies the session, so no new QR code is needed
+     and WhatsApp never sees both at once. BDS remembers it moved, so it never starts its own link again by itself, even if the Gateway is down */
+  async function moveToGateway() {
+    if (moving || remote() || config().noGateway || !gw.configured()) return false;
+    moving = true;
+    try {
+      const state = await gw.state();      // throws while the Gateway is not running: BDS carries on with its own link
+      if (!state.adopted) { await stop(false); await new Promise(r => setTimeout(r, opts.settleMs ?? 2000)); await gw.adopt(); } else await stop(false);
+      setConfig({ viaGateway: true });
+      if (fs.existsSync(AUTH)) { fs.rmSync(OLD_AUTH, { recursive: true, force: true }); fs.renameSync(AUTH, OLD_AUTH); }
+      if (config().enabled) await start();
+      return true;
+    } catch (e) { console.error("whatsapp gateway move", String(e.message || e).slice(0, 120)); if (!remote() && config().enabled && linkedBefore()) await start(); return false; }
+    finally { moving = false; }
+  }
+  /* the way back (Settings, admin): the Gateway hands the session back and BDS links by itself again */
+  async function leaveGateway() {
+    if (!remote()) { setConfig({ noGateway: true }); return; }
+    gw.detach(); const s = sock; sock = null; wantOn = false; clearTimeout(retry); void s;
+    let handed = false; try { await gw.release(); handed = true; } catch (e) { console.error("whatsapp gateway release", String(e.message || e).slice(0, 120)); }
+    if (!handed && !fs.existsSync(AUTH) && fs.existsSync(OLD_AUTH)) fs.renameSync(OLD_AUTH, AUTH);      // Gateway gone: the copy from before the move (may need a new scan)
+    setConfig({ viaGateway: false, noGateway: true }); st.state = "off"; st.error = ""; st.qr = ""; st.qrSvg = "";
+    if (config().enabled) await start();
+  }
+  async function useGateway(on) { if (!on) return leaveGateway(); setConfig({ noGateway: false }); if (!await moveToGateway() && !remote()) throw fail(409, "BDS WhatsApp Gateway is not running yet."); }
 
   /* ---------- what the routes use ---------- */
-  const status = () => ({ enabled: config().enabled, state: st.state, number: st.number, name: st.name, error: st.error, linked: linkedBefore(), qrSvg: st.state === "qr" ? st.qrSvg : "", seen: Object.assign({}, seen) });
+  const status = () => ({ enabled: config().enabled, state: st.state, number: st.number, name: st.name, error: st.error, linked: linkedBefore(), gateway: { available: gw.configured(), using: remote(), version: remote() ? gw.versions().version : "", baileys: remote() ? gw.versions().baileys : "" }, qrSvg: st.state === "qr" ? st.qrSvg : "", seen: Object.assign({}, seen) });
   async function setEnabled(on) { const c = setConfig({ enabled: on }); if (on) await start(); else await stop(false); return c; }
   const attemptTimes = new Map();
   function rate(userId) { const now = Date.now(), a = (attemptTimes.get(userId) || []).filter(t => now - t < 60e3); a.push(now); attemptTimes.set(userId, a); if (a.length > 20) throw fail(429, "Slow down: WhatsApp can restrict a number that sends too fast."); }
@@ -225,7 +258,8 @@ module.exports = function whatsapp(opts) {
   async function deliver(jid, content) { try { return await sock.sendMessage(jid, content); } catch (e) { throw fail(502, "WhatsApp did not accept the message (" + String(e.message || e).slice(0, 80) + ")."); } }
   function sent(r, num, jid, t, user, unid, cell) {
     const m = { id: String((r && r.key && r.key.id) || "l" + Date.now()), d: "out", t, at: Date.now(), by: user.id, byName: String(user.name || user.email || "").slice(0, 60), st: 1 }; if (r && r.status) outStatus(m, r.status);
-    addMsg(num, m, jid); if (unid) { data().pats[num] = unid; if (!cell) data().links[unid] = num; save(); } return m;
+    if (!addMsg(num, m, jid)) { const k = data().chats[num].msgs.find(x => x.id === m.id); if (k && !k.by) { k.by = m.by; k.byName = m.byName; save(); } }      // WhatsApp's own copy can arrive first
+    if (unid) { data().pats[num] = unid; if (!cell) data().links[unid] = num; save(); } return m;
   }
   const ready = () => { if (st.state !== "connected" || !sock) throw fail(409, "WhatsApp is not connected. Ask the admin to link it in Settings, WhatsApp."); };
   async function sendText(phone, text, user, unid, cell) {      // unid: the patient whose screen it was sent from; cell: sent to the cell number on file (so not saved as an alternative number)
@@ -321,6 +355,8 @@ module.exports = function whatsapp(opts) {
   }
   const unreadTotal = () => Object.values(data().chats).reduce((n, c) => n + (c.unread || 0), 0);
   const flush = () => { clearTimeout(saveT); try { writeJson(CHATS, data()); } catch {} };
-  const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); if (config().enabled && linkedBefore()) start().catch(() => {}); };
-  return { config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, sendVoice, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
+  const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); const own = () => { if (config().enabled && (remote() || linkedBefore())) start().catch(() => {}); };
+    if (!remote() && !config().noGateway && gw.configured()) moveToGateway().catch(() => {}); else own();
+    const g = setInterval(() => { moveToGateway().catch(() => {}); }, 15000); if (g.unref) g.unref(); };
+  return { useGateway, moveToGateway, config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, sendVoice, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
 };

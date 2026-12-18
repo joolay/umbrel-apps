@@ -1,0 +1,19 @@
+# BDS WhatsApp Gateway: holds the practice's WhatsApp link for BDS Database. Source: src/bds-whatsapp-gateway.
+# Keep the image tag equal to `version` in umbrel-app.yml.
+# The status page sits behind Umbrel's sign-in. The API (port 3950) is not published: only BDS calls it, on the Umbrel's internal network, with a key.
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-bds-whatsapp-gateway_web_1
+      APP_PORT: 3949
+
+  web:
+    image: ghcr.io/joolay/bds-whatsapp-gateway:1.0.0
+    restart: on-failure
+    stop_grace_period: 10s
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      # BDS's data folder: the Gateway takes over its WhatsApp session from here and leaves its address and key.
+      - ${UMBREL_ROOT}/app-data/joolay-bds-database/data:/bds
+    environment:
+      - JOOLZAPP_DASHBOARD=hidden

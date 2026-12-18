@@ -1,0 +1,6 @@
+{
+  "id": "install-joolay-bds-whatsapp-gateway",
+  "title": "Install BDS WhatsApp Gateway",
+  "summary": "Adds BDS WhatsApp Gateway, which takes over BDS Database's WhatsApp link and declines incoming calls. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-bds-whatsapp-gateway" } ]
+}
