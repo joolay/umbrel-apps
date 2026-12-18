@@ -3,7 +3,7 @@
 //  - Every change goes through the hub like a change from a PC, so all PCs get it and the history keeps the old value.
 //  - An adjusted picture is a new file made from the original. The original is never changed or removed, and can always be put back.
 //  - Nothing is destroyed: a deleted record waits in the recycle bin, whether it was deleted here or in DS Viewer on a PC.
-const crypto = require("crypto"), fs = require("fs"), { Readable } = require("stream"), wrap = require("./dicomwrap");
+const tidy = require("./tidyname"), crypto = require("crypto"), fs = require("fs"), { Readable } = require("stream"), wrap = require("./dicomwrap");
 const NEUTRAL = { rot: 0, flip: false, inv: false, b: 100, c: 100, s: 0, g: 100 };
 const LAYOUTS = { 1: "1 picture", 2: "1 x 2", 4: "2 x 2", 5: "4 + 1", 6: "4-BWW", 7: "Edo-FMX", 15: "15 pictures", 18: "18 pictures", 20: "4 x 5" };
 
@@ -33,7 +33,7 @@ module.exports = function makeEdit({ P, load, own, putFile, readFile, fileRow, b
   // what the page shows about an adjusted picture
   function about(i) { const e = row(i.uid); return e && e.ops && e.current === i.fields.File ? JSON.parse(e.ops) : null; }
 
-  const FIELDS = { patient: { FirstName: v => line(v, 60, "the first name"), LastName: v => line(v, 60, "the last name"), PatientNo: v => line(v, 60, "the number"), PComments: v => text(v, 2000, "the comment") }, study: { StudyDate: when, SComments: v => text(v, 2000, "the comment") }, image: { IComments: v => text(v, 2000, "the comment"), TLocation: v => { if (!/^0[01]{32}$/.test(v)) throw bad("bad teeth"); return v; } } };
+  const FIELDS = { patient: { FirstName: v => tidy(line(v, 60, "the first name")), LastName: v => tidy(line(v, 60, "the last name")), PatientNo: v => line(v, 60, "the number"), PComments: v => text(v, 2000, "the comment") }, study: { StudyDate: when, SComments: v => text(v, 2000, "the comment") }, image: { IComments: v => text(v, 2000, "the comment"), TLocation: v => { if (!/^0[01]{32}$/.test(v)) throw bad("bad teeth"); return v; } } };
   const named = f => { if (!f.FirstName && !f.LastName && !f.PatientNo) throw bad("give a name or a number"); };
   // old: what the owner saw when the window opened; a value that a PC changed since is never overwritten unseen
   function change(uid, fields, old) {

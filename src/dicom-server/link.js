@@ -1,4 +1,5 @@
 "use strict";
+const tidy = require("./tidyname");
 // What BDS Database needs to link image patients to their eMD record: who has images here, one person's studies, and one picture.
 // It can change two things: correct a person's name to the spelling in eMD (and put it back), and add a patient who is booked in eMD to DS Viewer.
 // Keys: "v" + a DS Viewer patient uid, or "d" + the DICOM engine's patient id for studies that did not come from DS Viewer.
@@ -65,7 +66,7 @@ module.exports = function makeLink({ sync, orthanc, changed = () => {} }) {     
   // old: the name BDS saw; a name that somebody changed meanwhile is never overwritten
   const busy = new Map();
   async function rename(b) {
-    const key = String(b.key || ""), old = { first: String((b.old || {}).first || ""), last: String((b.old || {}).last || "") }, to = { first: text(b.first, 60), last: text(b.last, 60) }; if (!KEY.test(key)) throw bad("bad key"); if (!to.first && !to.last) throw bad("give a name"); if (busy.has(key)) throw bad("this name is being corrected already", 503); const id = key.slice(1); busy.set(key, 1);
+    const key = String(b.key || ""), old = { first: String((b.old || {}).first || ""), last: String((b.old || {}).last || "") }, to = { first: tidy(text(b.first, 60)), last: tidy(text(b.last, 60)) }; if (!KEY.test(key)) throw bad("bad key"); if (!to.first && !to.last) throw bad("give a name"); if (busy.has(key)) throw bad("this name is being corrected already", 503); const id = key.slice(1); busy.set(key, 1);
     try {
       if (key[0] === "v") {
         const r = sync.load(id); if (!r || r.kind !== "patient" || r.fields.Deleted) throw bad("no such patient", 404); const now = { first: r.fields.FirstName || "", last: r.fields.LastName || "" }; if (same(now, to)) return { ok: true, ...to };
@@ -76,7 +77,7 @@ module.exports = function makeLink({ sync, orthanc, changed = () => {} }) {     
   }
   // id: chosen by BDS before it asks, so that asking again after a lost answer never makes the same patient twice
   function add(b) {
-    const id = String(b.id || ""), first = text(b.first, 60), last = text(b.last, 60); if (!HEX.test(id)) throw bad("bad id"); if (!first && !last) throw bad("give a name"); const r = sync.load(id); if (r) { if (r.kind !== "patient" || r.fields.Deleted) throw bad("this patient was deleted", 409); return { key: "v" + id }; }
+    const id = String(b.id || ""), first = tidy(text(b.first, 60)), last = tidy(text(b.last, 60)); if (!HEX.test(id)) throw bad("bad id"); if (!first && !last) throw bad("give a name"); const r = sync.load(id); if (r) { if (r.kind !== "patient" || r.fields.Deleted) throw bad("this patient was deleted", 409); return { key: "v" + id }; }
     sync.editing.addPatient({ first, last, number: text(b.number, 60), comment: "", at: b.at }, id); return { key: "v" + id };
   }
   async function api(res, u, send, body) {

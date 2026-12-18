@@ -12,6 +12,7 @@ const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
 const AGE = new Map(), PENDING = { t: 0, v: null }, QUEUE = { t: 0, rows: null, job: null };
 const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v), firstFile: require("path").join(DATA_DIR, "first-visit.json") }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
+try { store.tidyLabels(); } catch (e) { console.error("tidy names", e.message); }
 
 const calProxy = require("./calproxy")({ config: () => cal.config() });
 const lp = require("./lpproxy")({ emd });

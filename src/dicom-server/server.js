@@ -26,6 +26,7 @@ const version = makeVersion({ dataDir: DATA, version: VERSION, id: "joolay-dicom
 const SYNC_PORT = +(process.env.SYNC_PORT || 7785);
 const ENGINE = process.env.ORTHANC_URL !== "none";   // a PC can be the server for the PCs without the DICOM engine (see pc.js)
 const sync = makeSync({ dataDir: DATA, orthanc: ENGINE ? orthanc : null, log });   // keeps the practice PCs' DS Viewer databases in step (own encrypted port, one key per PC)
+const tidyNames = require("./tidynames");
 const linker = makeLink({ sync, orthanc: ENGINE ? orthanc : null, changed: () => { statCache.clear(); thumbs.clear(); log("edit", "A name was corrected to the spelling in eMD"); } });   // BDS Database links these patients to eMD
 if (process.env.NO_WATCH !== "1") { importer.watch(IMPORT_DIR); importer.housekeeping(IMPORT_DIR); setInterval(() => importer.housekeeping(IMPORT_DIR), 6 * 3600e3).unref(); }
 
@@ -35,7 +36,7 @@ const readJson = (req, max = 1e6) => new Promise((resolve, reject) => { let n = 
 const idOk = s => /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$/.test(s);
 const nameOk = s => /^[\w .@-]{1,64}$/.test(s);
 const tag = (o, k) => (o && o[k]) || "";
-const pn = s => String(s || "").replace(/\^/g, " ").trim();
+const tidy = require("./tidyname"), pn = s => tidy(String(s || "").replace(/\^/g, " ").trim());      // shown the practice's way: Smith John
 
 // ---- studies ----
 const statCache = new Map();   // study id + LastUpdate -> { modalities, series, instances, mb }
@@ -124,6 +125,9 @@ async function api(req, res, u) {
   if (m !== "GET" && m !== "HEAD" && req.headers["x-requested-with"] !== "jz") return send(res, 403, { error: "missing header" });
   if (p === "/api/sync" || p.startsWith("/api/sync/")) return sync.api(req, res, u, { send, readJson });
   if (p.startsWith("/api/link/")) return m === "GET" ? linker.api(res, u, send) : m === "POST" ? linker.api(res, u, send, await readJson(req)) : send(res, 405, { error: "look-ups only" });
+  if (p === "/api/names" && m === "GET") { const items = await tidyNames.list(); return send(res, 200, { items, job: tidyNames.state() }); }
+  if (p === "/api/names/apply" && m === "POST") { const b = await readJson(req); return send(res, 200, await tidyNames.apply(b.keys)); }
+  if (p === "/api/names/job" && m === "GET") return send(res, 200, tidyNames.state());
   if (p === "/api/version") return send(res, 200, version.info());
   if (p === "/api/claude" && claude) {   // the owner's key: only its existence can be asked for, the key itself is shown once
     if (m === "GET") return send(res, 200, claude.status());
@@ -148,7 +152,7 @@ async function api(req, res, u) {
     if (sub === "/archive" && m === "GET") { const st = await orthanc.get("/studies/" + id), name = pn((st.PatientMainDicomTags || {}).PatientName) + "_" + ((st.MainDicomTags || {}).StudyDate || "") + ".zip"; return orthanc.pipeTo("GET", "/studies/" + id + "/archive", res, { download: name, type: "application/zip" }); }
     if (sub === "/media" && m === "GET") { const st = await orthanc.get("/studies/" + id), name = pn((st.PatientMainDicomTags || {}).PatientName) + "_" + ((st.MainDicomTags || {}).StudyDate || "") + "_CD.zip"; return orthanc.pipeTo("GET", "/studies/" + id + "/media", res, { download: name, type: "application/zip" }); }
     if (sub === "/assign" && m === "POST") {
-      const b = await readJson(req), pid = String(b.patientId || "").trim().slice(0, 64), pname = String(b.patientName || "").trim().slice(0, 128); if (!pid && !pname) return send(res, 400, { error: "give a patient ID or name" });
+      const b = await readJson(req), pid = String(b.patientId || "").trim().slice(0, 64), pname = tidy(String(b.patientName || "").trim().slice(0, 128)); if (!pid && !pname) return send(res, 400, { error: "give a patient ID or name" });
       const Replace = {}; if (pid) Replace.PatientID = pid; if (pname) Replace.PatientName = pname.includes("^") ? pname : pname.replace(" ", "^");
       const out = await orthanc.post("/studies/" + id + "/modify", { Replace, Force: true, KeepSource: false, Asynchronous: false }, { timeout: 10 * 60000 }); statCache.clear(); thumbs.delete(id);
       log("modify", "Study moved to " + (pname || pid)); return send(res, 200, { ok: true, id: out.ID });
