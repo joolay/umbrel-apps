@@ -471,7 +471,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     if (WA.open) {
       var T = WA.thread; $("#main").innerHTML = '<div class="card ph"><div class="row" style="margin-bottom:6px"><button class="btn" data-act="waall">All chats</button>' + (T && T.unid ? '<button class="btn" data-act="waopenpt" data-u="' + esc(T.unid) + '">Open patient</button>' : "") + '</div><div class="wahead">' + waAv(WA.open, T && T.pp) + '<div><h1 style="margin:0">' + esc((T && T.name) || "+" + WA.open) + (T ? waAlias(T) : "") + "</h1><p style=\"margin:0\">+" + esc(WA.open) + "</p>" + (T ? waPick(T) : "") + '</div></div><div class="wam" id="wamsgs">' + (T ? waMsgsHtml(T.messages) : '<p class="hint">Loading…</p>') + "</div>" + (T ? waComposer(WA.open, T.unid || "", false, S.wa.connected) : "") + "</div>"; var el = $("#wamsgs"); if (el) el.scrollTop = el.scrollHeight; return;
     }
-    $("#main").innerHTML = '<div class="card ph"><h1>WhatsApp</h1><p>Patient replies and the messages you have sent. Open a patient to start a new chat.</p></div><div id="walist"><p class="empty">Loading…</p></div>';
+    $("#main").innerHTML = '<div id="walist"><p class="empty">Loading…</p></div>';
     waList();
   }
   function waList() {
