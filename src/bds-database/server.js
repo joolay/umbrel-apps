@@ -153,6 +153,7 @@ const bUpd = require("./baileys-update")({ dataDir: DATA_DIR, notify: i => push.
 { const f = require("path").join(DATA_DIR, "gateway-switch.json"); let told = 0; try { told = Number(JSON.parse(require("fs").readFileSync(f, "utf8")).at) || 0; } catch {}
   const t = setInterval(() => { try { const l = wa.status().gateway.lib; if (!l || !l.failed || !(l.at > told)) return; told = l.at; try { require("fs").writeFileSync(f, JSON.stringify({ at: told })); } catch {}
     push.notify("update", { title: "BDS Database", body: "WhatsApp Gateway: Baileys " + l.failed + " could not connect, so it went back to " + l.version + ". Nothing for you to do.", tag: "bds-gw-switch", view: "" }, id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "settings"); }); } catch {} }, 60e3); if (t.unref) t.unref(); }
+const webBrowser = require("./webbrowser")({ dataDir: DATA_DIR });
 let pushT = null;
 const pushWa = () => { clearTimeout(pushT); pushT = setTimeout(() => {      // a burst of messages becomes one notification
   const n = wa.unreadTotal(); if (!n) return;
@@ -280,7 +281,7 @@ async function api(req, res, p, user, url) {
       return;
     }
     if (p === "/api/whatsapp" && m === "GET") { waMatch();
-      const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, unread: ok ? wa.unreadTotal() : 0 };
+      const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, web: ok && webBrowser.available(), unread: ok ? wa.unreadTotal() : 0 };
       if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, gateway: s.gateway, baileys: bUpd.info(), cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
       return send(res, 200, o);
     }
@@ -290,7 +291,7 @@ async function api(req, res, p, user, url) {
     if (p === "/api/whatsapp/unlink" && m === "POST") { need(user, "settings"); await wa.stop(true); audit(user, "whatsapp.unlink"); if (wa.config().enabled) await wa.start(); return send(res, 200, { ok: true }); }
     if (!ok) throw Object.assign(new Error("You have not been given WhatsApp access. Ask the admin."), { status: 403 });
     if (!cfg.enabled) throw Object.assign(new Error("WhatsApp is switched off."), { status: 409 });
-    if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); waMatch(); return send(res, 200, { chats: wa.inbox(nameOf), connected: s.state === "connected" }); }
+    if (p === "/api/whatsapp/inbox" && m === "GET") { need(user, "search"); waMatch(); return send(res, 200, { web: webBrowser.available(), chats: wa.inbox(nameOf), connected: s.state === "connected" }); }
     if (p === "/api/whatsapp/save-image" && m === "POST") {      // copy a shared photo or PDF into the patient's own images (kept for good, with the bin and audit trail)
       need(user, "search"); need(user, "img.write"); const b = await J2(), f = wa.media(String(b.id || "")), unid = String(b.unid || "");
       if (!f) return send(res, 404, { code: "not_found", message: "That file is no longer available." }); if (!/^[0-9A-F]{32}$/.test(unid) || !store.patient(unid)) return send(res, 404, { code: "not_found", message: "Open the patient first." });
@@ -629,6 +630,13 @@ const server = http.createServer(async (req, res) => {
     if (p === "/emdcal" || p.startsWith("/emdcal/")) return await emdCal(req, res, url);
     if (p.startsWith("/emd/")) return await emdLp(req, res, url);
     if (p.startsWith("/emdlp/")) return emdLpAsset(req, res, url);
+    if (p === "/whatsapp-web" || p.startsWith("/whatsapp-web/")) {      // the hosted WhatsApp Web (fallback), only for people who may use WhatsApp
+      const wu = currentUser(req); if (!wu) return send(res, 401, { code: "signin_required", message: "Sign in to continue." });
+      if (wu.disabled || !waFor(wu.id)) return send(res, 403, { code: "forbidden", message: "You do not have WhatsApp access." });
+      if (p === "/whatsapp-web") { res.writeHead(302, { location: "/whatsapp-web/view" }); return res.end(); }
+      if (p === "/whatsapp-web/view" && req.method === "GET") audit(wu, "whatsapp.web");
+      return webBrowser.pass(req, res);
+    }
     const isPage = p === "/" || p === "/index.html", isData = p.startsWith("/api/") && !p.startsWith("/api/account/") && p !== "/api/app-config";
     if (p === "/api/app-config") return send(res, 200, { accounts: true, signups: false, google: false, portalUrl: "", setup: accounts.count() === 0 });
     if (await accountRoutes(req, res, p)) return;
@@ -651,6 +659,10 @@ const server = http.createServer(async (req, res) => {
     if (!e.status) console.error(e);
     if (!res.headersSent) send(res, e.status || 500, { code: "server_error", message: e.status ? e.message : "Something went wrong." }); else res.end();
   }
+});
+server.on("upgrade", (req, socket, head) => {
+  try { const p = new URL(req.url, "http://x").pathname; const u = p === "/whatsapp-web/websockify" ? currentUser(req) : null;
+    if (!u || u.disabled || !waFor(u.id)) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); webBrowser.upgrade(req, socket, head); } catch { try { socket.destroy(); } catch {} }
 });
 if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); bUpd.start(); links.boot(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
 module.exports = { server, accounts, store, emd, wa, links, wait };

@@ -477,7 +477,8 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   function waList() {
     api("api/whatsapp/inbox").then(function (j) {
       var box = $("#walist"); if (!box || S.view !== "wa" || WA.open) return;
-      box.innerHTML = j.chats.length ? '<div class="card" style="padding:6px">' + j.chats.map(function (c) { return '<button class="wal" data-act="waopen" data-phone="' + esc(c.phone) + '" data-unid="' + esc(c.unid) + '">' + waAv(c.phone, c.pp) + '<span class="wt">' + waNames(c) + "<span>" + (c.dir === "out" ? waTicks({ d: "out", st: c.st }) + " " : "") + esc(c.preview) + '</span></span><span class="wawhen"><span class="wtm' + (c.unread ? " un" : "") + '">' + esc(waWhen(c.last)) + "</span>" + (c.unread ? '<span class="wn">' + c.unread + "</span>" : "") + "</span></button>"; }).join("") + "</div>" : '<p class="empty">No WhatsApp messages yet.</p>';
+      var wweb = j.web ? '<div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:10px;margin-bottom:8px"><span class="hint" style="flex:1;margin:0">If messaging here is not working, use the real WhatsApp Web (it starts when opened).</span><button type="button" class="btn" data-act="waweb">WhatsApp Web</button></div>' : "";
+      box.innerHTML = wweb + (j.chats.length ? '<div class="card" style="padding:6px">' + j.chats.map(function (c) { return '<button class="wal" data-act="waopen" data-phone="' + esc(c.phone) + '" data-unid="' + esc(c.unid) + '">' + waAv(c.phone, c.pp) + '<span class="wt">' + waNames(c) + "<span>" + (c.dir === "out" ? waTicks({ d: "out", st: c.st }) + " " : "") + esc(c.preview) + '</span></span><span class="wawhen"><span class="wtm' + (c.unread ? " un" : "") + '">' + esc(waWhen(c.last)) + "</span>" + (c.unread ? '<span class="wn">' + c.unread + "</span>" : "") + "</span></button>"; }).join("") + "</div>" : '<p class="empty">No WhatsApp messages yet.</p>');
     }).catch(function (e) { var box = $("#walist"); if (box) box.innerHTML = '<p class="empty bad">' + esc(e.message) + "</p>"; });
   }
   function waRefresh() { if (WA.open) { api("api/whatsapp/thread?phone=" + encodeURIComponent(WA.open)).then(function (j) { WA.thread = j; if (S.view === "wa" && WA.open === j.phone) waPaint("wamsgs", j.messages); }).catch(function () {}); } else waList(); }
@@ -1809,6 +1810,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     if (a === "warx") { WARX = WARX === t.dataset.id ? "" : t.dataset.id; var wl = S.view === "wa" ? WA.thread && WA.thread.messages : WA.pt && WA.pt.thread && WA.pt.thread.messages; waPaint(S.view === "wa" ? "wamsgs" : "wamsgs", wl || []); return; }
     if (a === "warxs") { var rid = t.dataset.id, re = t.dataset.e, rm0 = waFind(rid), rth = S.view === "wa" ? WA.thread : WA.pt && WA.pt.thread; if (!rm0 || !rth) return; if (rm0.rx && rm0.rx.us === re) re = ""; WARX = "";
       return api("api/whatsapp/react", "POST", { phone: rth.phone, id: rid, emoji: re }).then(function (j) { rm0.rx = j.message && j.message.rx; if (!rm0.rx) delete rm0.rx; waPaint("wamsgs", rth.messages); }).catch(fail); }
+    if (a === "waweb") { window.open("whatsapp-web/view", "_blank"); return; }
     if (a === "wainfo") { var wm = waFind(t.dataset.id); if (wm) waInfo(wm); return; }
     if (a === "waopen") return waOpenThread(t.dataset.phone);      /* always the chat itself (0.13.1): matched patients used to jump to the eMD patient screen instead */
     if (a === "waopenpt") return openPatient(t.dataset.u);

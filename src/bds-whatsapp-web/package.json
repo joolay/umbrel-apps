@@ -1,0 +1,9 @@
+{
+  "name": "bds-whatsapp-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BDS WhatsApp Web: the real WhatsApp Web in a locked-down browser on the Umbrel, started only while someone has it open. BDS Database shows it behind its own sign-in.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "license": "MIT"
+}

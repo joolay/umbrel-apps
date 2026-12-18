@@ -1,0 +1,1 @@
+{ "name": "BDS WhatsApp Web", "short_name": "WA Web", "display": "standalone", "start_url": "./", "background_color": "#0f1420", "theme_color": "#166534", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
