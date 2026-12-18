@@ -303,6 +303,9 @@ module.exports = function whatsapp(opts) {
     return { message: m, phone: num };
   }
   /* whose number is this: an alternative number linked to a patient, else the patient whose cell number on file it is (learnt when their screen is opened or a message is sent from it) */
+  // for the recall list: how a message we sent is doing (ticks), and what the patient wrote back after it
+  function msgInfo(phone, id) { let num; try { num = normalise(phone); } catch { return null; } const c = data().chats[num], m = c && c.msgs.find(x => x.id === id); return m ? { st: m.st || 0, sa: m.sa || 0, da: m.da || 0, ra: m.ra || 0 } : null; }
+  function repliesAfter(phone, since) { let num; try { num = normalise(phone); } catch { return []; } const c = data().chats[num]; return c ? c.msgs.filter(m => m.d === "in" && m.at > since && typeof m.t === "string" && !/^\[/.test(m.t)).map(m => ({ id: m.id, at: m.at, t: m.t.slice(0, 200) })) : []; }
   function patientOf(num) { for (const [u, n] of Object.entries(data().links)) if (n === num) return u; return data().pats[num] || ""; }
   function notePatient(num, unid) { if (num && unid && data().pats[num] !== unid) { data().pats[num] = unid; delete data().auto[num]; save(); } }
   /* chats matched to patients from eMD (owner, 08/12/2026): only patients whose own record carries this number count, so a main member with a different number
@@ -376,5 +379,5 @@ module.exports = function whatsapp(opts) {
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); const own = () => { if (config().enabled && (remote() || linkedBefore())) start().catch(() => {}); };
     if (!remote() && !config().noGateway && gw.configured()) moveToGateway().catch(() => {}); else own();
     const g = setInterval(() => { moveToGateway().catch(() => {}); }, 15000); if (g.unref) g.unref(); };
-  return { useGateway, moveToGateway, config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, sendVoice, react, REACTIONS, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
+  return { useGateway, moveToGateway, config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, msgInfo, repliesAfter, sendVoice, react, REACTIONS, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
 };

@@ -12,7 +12,6 @@ const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
 const AGE = new Map(), PENDING = { t: 0, v: null }, QUEUE = { t: 0, rows: null, job: null };
 const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v), firstFile: require("path").join(DATA_DIR, "first-visit.json") }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
-const recall = require("./recall")({ dataDir: DATA_DIR, cal, visits, log: m => console.log(m) });
 try { store.tidyLabels(); } catch (e) { console.error("tidy names", e.message); }
 
 const calProxy = require("./calproxy")({ config: () => cal.config() });
@@ -148,6 +147,7 @@ const remember = rows => { const t = Date.now(); for (const r of rows) lastSeen.
 const push = require("./push")({ dataDir: DATA_DIR, subject: process.env.PUSH_SUBJECT || "mailto:bds@localhost" });
 const watching = new Map();      // userId -> number of open, visible BDS screens
 const look = (id, d) => { const n = (watching.get(id) || 0) + d; if (n > 0) watching.set(id, n); else watching.delete(id); };
+const recall = require("./recall")({ dataDir: DATA_DIR, cal, visits, wa, log: m => console.log(m) });
 const waFor = id => { const u = accounts.get(id); return !!u && !u.disabled && wa.isAllowed(u) && can(u, "search"); };
 /* Baileys update check (owner, 11/12/2026): admins are told once per new version, in Settings > WhatsApp and by push */
 const bUpd = require("./baileys-update")({ dataDir: DATA_DIR, notify: i => push.notify("update", { title: "BDS Database", body: "WhatsApp library update: Baileys " + i.latest + " is out (BDS has " + i.installed + "). Ask Claude to update BDS.", tag: "bds-update", view: "" }, id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "settings"); }) });
@@ -246,8 +246,11 @@ async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
   if (p === "/api/guide" && m === "GET") { need(user, "search"); return send(res, 200, require("./guide")); }
   if (p === "/api/recall" && m === "GET") { need(user, "recall"); return send(res, 200, recall.list()); }
-  if (p === "/api/recall/rules" && m === "GET") { need(user, "recall"); return send(res, 200, recall.rules()); }
+  if (p === "/api/recall/rules" && m === "GET") { need(user, "recall"); const r = recall.rules(); try { r.doctors = (await cal.doctors()).map(d => ({ id: d.id, name: d.name })); } catch { r.doctors = []; } return send(res, 200, r); }
   if (p === "/api/recall/rules" && m === "PUT") { need(user, "settings"); const r = recall.setRules(JSON.parse((await readBody(req)).toString() || "{}")); audit(user, "recall.rules"); return send(res, 200, r); }
+  if (p === "/api/recall/preview" && m === "POST") { need(user, "recall"); if (!waFor(user.id)) throw Object.assign(new Error("You do not have WhatsApp access."), { status: 403 }); const b = JSON.parse((await readBody(req)).toString() || "{}"); return send(res, 200, await recall.preview(b.unid, b)); }
+  if (p === "/api/recall/send" && m === "POST") { need(user, "recall"); if (!waFor(user.id)) throw Object.assign(new Error("You do not have WhatsApp access."), { status: 403 }); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = await recall.sendReminder(b.unid, b, user); audit(user, "recall.remind", String(b.unid || "").toUpperCase()); return send(res, 200, r); }
+  if (p === "/api/recall/book" && m === "POST") { need(user, "recall"); need(user, "calendar.new"); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = await recall.bookChoice(b.unid, user); PENDING.v = null; off.stale(); audit(user, "recall.book", String(b.unid || "").toUpperCase()); return send(res, 200, r); }
   if (p === "/api/recall/patient" && m === "PUT") { need(user, "recall"); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = recall.setPatient(b.unid, b); audit(user, "recall.edit", String(b.unid || "").toUpperCase()); return send(res, 200, r); }
   if (p === "/api/recall/add" && m === "POST") { need(user, "recall"); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = recall.add(b); audit(user, "recall.add", r.unid); return send(res, 200, r); }
   if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });

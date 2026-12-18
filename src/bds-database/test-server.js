@@ -268,6 +268,9 @@ const fake = http.createServer((req, res) => {
       assert.strictEqual((await call("GET", "/api/recall", null, T.rec)).s, 403, "this receptionist's saved list has no recall");
       assert.ok((await call("GET", "/api/recall/rules", null, T.admin)).j.rules.length >= 30);
       assert.strictEqual((await call("PUT", "/api/recall/rules", { defaultMonths: 12 }, T.rec)).s, 403); assert.strictEqual((await call("PUT", "/api/recall/rules", { defaultMonths: 12 }, T.admin)).s, 200); assert.strictEqual((await call("PUT", "/api/recall/rules", { defaultMonths: 6 }, T.admin)).s, 200);
+      assert.strictEqual((await call("POST", "/api/recall/preview", { unid: "F".repeat(32) }, T.admin)).s >= 400, true, "preview needs a patient on the list and WhatsApp");
+      assert.strictEqual((await call("POST", "/api/recall/send", { unid: "F".repeat(32) }, T.admin)).s >= 400, true, "sending needs a confirmed preview");
+      assert.strictEqual((await call("POST", "/api/recall/book", { unid: "F".repeat(32) }, T.rec)).s, 403, "booking needs the recall and calendar rights");
       assert.strictEqual((await call("PUT", "/api/recall/patient", { unid: "F".repeat(32), months: 6 }, T.admin)).s, 404, "not on the list");
       assert.strictEqual((await call("POST", "/api/recall/add", { unid: "F".repeat(32), name: "Test Person" }, T.admin)).s, 200); assert.strictEqual((await call("PUT", "/api/recall/patient", { unid: "F".repeat(32), months: 9 }, T.admin)).s, 400);
     }

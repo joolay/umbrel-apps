@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.26.1"
+version: "0.27.0"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "New Benefit Guide tab: what Discovery KeyCare, Polmed, Bestmed, Resolution, GEMS and Momentum Ingwe pay for in basic dentistry (cleanings, fillings, extractions and codes 8937, 8131, 8132, 8941), with the source for each. New Recall list (clock icon): patients seen in the last 24 months who are due for a cleaning, worked out from their last 8159 or 8155 and what their medical aid allows (once or twice a year, 6 months for private patients). Edit each patient (contacted, snooze, interval, note) and the medical aid table. Everyone with a BDS account can also use WhatsApp by default."
+releaseNotes: "Recall list: send the patient a personal WhatsApp reminder (edit it first, with a preview) offering free one-hour times from the diary. The list shows Sent, Delivered, Read, the time they chose and Booked, and one tap books their choice. Settings for hours, doctor and wording are under Medical aid rules. Also: WhatsApp for everyone by default, Benefit Guide."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
