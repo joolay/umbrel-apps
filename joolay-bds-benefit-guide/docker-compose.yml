@@ -1,0 +1,19 @@
+# BDS Benefit Guide: the guide data for BDS Database. Source: src/bds-benefit-guide.
+# Keep the image tag equal to `version` in umbrel-app.yml.
+# The status page sits behind Umbrel's sign-in. The API (port 3953) is not published: only BDS calls it, on the Umbrel's internal network, with a key.
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-bds-benefit-guide_web_1
+      APP_PORT: 3952
+
+  web:
+    image: ghcr.io/joolay/bds-benefit-guide:1.0.0
+    restart: on-failure
+    stop_grace_period: 5s
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      # BDS's data folder: this app leaves its address and key there so BDS can read the guide.
+      - ${UMBREL_ROOT}/app-data/joolay-bds-database/data:/bds
+    environment:
+      - JOOLZAPP_DASHBOARD=hidden

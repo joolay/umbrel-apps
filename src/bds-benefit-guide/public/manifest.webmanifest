@@ -1,0 +1,1 @@
+{ "name": "BDS Benefit Guide", "short_name": "Benefit Guide", "display": "standalone", "start_url": "./", "background_color": "#0f1420", "theme_color": "#0f766e", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

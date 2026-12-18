@@ -1,0 +1,6 @@
+{
+  "id": "install-joolay-bds-benefit-guide",
+  "title": "Install BDS Benefit Guide",
+  "summary": "Adds BDS Benefit Guide, which holds the guide shown in BDS Database's Benefit Guide tab so it can update on its own. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-bds-benefit-guide" } ]
+}

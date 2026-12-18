@@ -1,0 +1,9 @@
+{
+  "name": "bds-benefit-guide",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BDS Benefit Guide: what each medical aid pays for in basic dentistry, served to BDS Database so the guide updates without a BDS release.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "license": "MIT"
+}

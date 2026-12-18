@@ -16,17 +16,18 @@ module.exports = function whatsapp(opts) {
 
   /* ---------- settings (admin) ---------- */
   let cfg = null;
-  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [], keepDays: [0, 30, 90, 180].includes(Number(j.keepDays)) ? Number(j.keepDays) : 90, viaGateway: !!j.viaGateway, noGateway: !!j.noGateway }; })());
+  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [], blocked: Array.isArray(j.blocked) ? j.blocked.filter(x => typeof x === "string").slice(0, 200) : [], keepDays: [0, 30, 90, 180].includes(Number(j.keepDays)) ? Number(j.keepDays) : 90, viaGateway: !!j.viaGateway, noGateway: !!j.noGateway }; })());
   function setConfig(b) {
     const c = { ...config() };
     if ("enabled" in b) c.enabled = !!b.enabled;
     if ("cc" in b) { const v = String(b.cc || "").replace(/\D/g, ""); if (!/^\d{1,3}$/.test(v)) throw fail(400, "The country code is a number such as 27."); c.cc = v; }
+    if ("blocked" in b) { if (!Array.isArray(b.blocked)) throw fail(400, "Pick people from the list."); c.blocked = [...new Set(b.blocked.map(String))].filter(x => /^[\w-]{4,64}$/.test(x)).slice(0, 200); }
     if ("allowed" in b) { if (!Array.isArray(b.allowed)) throw fail(400, "Pick people from the list."); c.allowed = [...new Set(b.allowed.map(String))].filter(x => /^[\w-]{4,64}$/.test(x)).slice(0, 200); }
     if ("keepDays" in b) { const v = Number(b.keepDays); if (![0, 30, 90, 180].includes(v)) throw fail(400, "Pick 30, 90 or 180 days, or forever."); c.keepDays = v; }
     for (const k of ["viaGateway", "noGateway"]) if (k in b) c[k] = !!b[k];
     cfg = c; writeJson(CFG, c); return c;
   }
-  const isAllowed = u => !!u && (u.role === "admin" || config().allowed.includes(u.id));
+  const isAllowed = u => !!u && (u.role === "admin" || !config().blocked.includes(u.id))   // everyone may use WhatsApp unless an admin switched them off (owner, 18/12/2026);
 
   /* ---------- numbers ---------- */
   function normalise(raw) {      // 082 123 4567, +27 82 123 4567, 0027821234567 -> 27821234567
@@ -302,6 +303,9 @@ module.exports = function whatsapp(opts) {
     return { message: m, phone: num };
   }
   /* whose number is this: an alternative number linked to a patient, else the patient whose cell number on file it is (learnt when their screen is opened or a message is sent from it) */
+  // for the recall list: how a message we sent is doing (ticks), and what the patient wrote back after it
+  function msgInfo(phone, id) { let num; try { num = normalise(phone); } catch { return null; } const c = data().chats[num], m = c && c.msgs.find(x => x.id === id); return m ? { st: m.st || 0, sa: m.sa || 0, da: m.da || 0, ra: m.ra || 0 } : null; }
+  function repliesAfter(phone, since) { let num; try { num = normalise(phone); } catch { return []; } const c = data().chats[num]; return c ? c.msgs.filter(m => m.d === "in" && m.at > since && typeof m.t === "string" && !/^\[/.test(m.t)).map(m => ({ id: m.id, at: m.at, t: m.t.slice(0, 200) })) : []; }
   function patientOf(num) { for (const [u, n] of Object.entries(data().links)) if (n === num) return u; return data().pats[num] || ""; }
   function notePatient(num, unid) { if (num && unid && data().pats[num] !== unid) { data().pats[num] = unid; delete data().auto[num]; save(); } }
   /* chats matched to patients from eMD (owner, 08/12/2026): only patients whose own record carries this number count, so a main member with a different number
@@ -375,5 +379,5 @@ module.exports = function whatsapp(opts) {
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); const own = () => { if (config().enabled && (remote() || linkedBefore())) start().catch(() => {}); };
     if (!remote() && !config().noGateway && gw.configured()) moveToGateway().catch(() => {}); else own();
     const g = setInterval(() => { moveToGateway().catch(() => {}); }, 15000); if (g.unref) g.unref(); };
-  return { useGateway, moveToGateway, config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, sendVoice, react, REACTIONS, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
+  return { useGateway, moveToGateway, config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, msgInfo, repliesAfter, sendVoice, react, REACTIONS, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
 };

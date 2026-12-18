@@ -115,12 +115,15 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 const FEATURES = [
   ["search", "Search and open patients"], ["queue", "See the visit queue"], ["calendar", "See the calendar"], ["calendar.book", "Accept or decline online bookings (texts the patient)"], ["calendar.new", "Make new appointments by clicking the calendar"], ["calendar.edit", "Cancel or move appointments (can text the patient)"], ["patients.create", "Create new patients in eMD (from a new appointment)"], ["visits", "See visit history"], ["benefits", "Check medical aid membership and benefits (asks the scheme)"],
   ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"],
-  ["launchpad", "Open eMD's patient launchpad (all its tabs)"], ["launchpad.edit", "Edit patients in eMD's launchpad (saves into eMD)"]
+  ["recall", "See and manage the recall list (patients due for cleanings)"], ["launchpad", "Open eMD's patient launchpad (all its tabs)"], ["launchpad.edit", "Edit patients in eMD's launchpad (saves into eMD)"]
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
 const autoMem = new Map();
-const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "img.read", "img.write", "launchpad", "launchpad.edit"] };
-const NEWKEYS = ["launchpad", "launchpad.edit"];   // introduced in 0.10.0: a saved access list that predates them gets them switched on
+/* Defaults (owner, 18/12/2026): EVERY feature, present or future, is on for every role unless it is listed here as off-by-default. Add a new feature to FEATURES and it is on for all users
+   (and on for saved access lists too, see `fresh` below) until the admin unticks it in Settings > Access. Never list a new feature here unless the owner asks for it to start off. */
+const OFF = { assistant: ["calendar.book", "calendar.new", "calendar.edit", "patients.create"], receptionist: ["calendar.book", "calendar.new", "calendar.edit", "patients.create", "visits", "notes.read", "notes.write", "chart.read", "chart.write"] };
+const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => !OFF.assistant.includes(k)), receptionist: KEYS.filter(k => !OFF.receptionist.includes(k)) };
+const NEWKEYS = ["launchpad", "launchpad.edit", "recall"];   // introduced in 0.10.0: a saved access list that predates them gets them switched on
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
 function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("launchpad.edit")) set.add("launchpad"); if (set.has("launchpad")) set.add("search"); if (set.has("queue")) set.add("search"); if (set.has("benefits")) set.add("search"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
@@ -147,6 +150,8 @@ const remember = rows => { const t = Date.now(); for (const r of rows) lastSeen.
 const push = require("./push")({ dataDir: DATA_DIR, subject: process.env.PUSH_SUBJECT || "mailto:bds@localhost" });
 const watching = new Map();      // userId -> number of open, visible BDS screens
 const look = (id, d) => { const n = (watching.get(id) || 0) + d; if (n > 0) watching.set(id, n); else watching.delete(id); };
+const recall = require("./recall")({ dataDir: DATA_DIR, cal, visits, wa, log: m => console.log(m) });
+const guideClient = require("./guideclient")({ dataDir: DATA_DIR, bundled: require("./guide") });
 const waFor = id => { const u = accounts.get(id); return !!u && !u.disabled && wa.isAllowed(u) && can(u, "search"); };
 /* Baileys update check (owner, 11/12/2026): admins are told once per new version, in Settings > WhatsApp and by push */
 const bUpd = require("./baileys-update")({ dataDir: DATA_DIR, notify: i => push.notify("update", { title: "BDS Database", body: "WhatsApp library update: Baileys " + i.latest + " is out (BDS has " + i.installed + "). Ask Claude to update BDS.", tag: "bds-update", view: "" }, id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "settings"); }) });
@@ -243,6 +248,15 @@ async function linkRoutes(req, res, p, user, q, J) {
 
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
+  if (p === "/api/guide" && m === "GET") { need(user, "search"); return send(res, 200, await guideClient.get()); }
+  if (p === "/api/recall" && m === "GET") { need(user, "recall"); return send(res, 200, recall.list()); }
+  if (p === "/api/recall/rules" && m === "GET") { need(user, "recall"); const r = recall.rules(); try { r.doctors = (await cal.doctors()).map(d => ({ id: d.id, name: d.name })); } catch { r.doctors = []; } return send(res, 200, r); }
+  if (p === "/api/recall/rules" && m === "PUT") { need(user, "settings"); const r = recall.setRules(JSON.parse((await readBody(req)).toString() || "{}")); audit(user, "recall.rules"); return send(res, 200, r); }
+  if (p === "/api/recall/preview" && m === "POST") { need(user, "recall"); if (!waFor(user.id)) throw Object.assign(new Error("You do not have WhatsApp access."), { status: 403 }); const b = JSON.parse((await readBody(req)).toString() || "{}"); return send(res, 200, await recall.preview(b.unid, b)); }
+  if (p === "/api/recall/send" && m === "POST") { need(user, "recall"); if (!waFor(user.id)) throw Object.assign(new Error("You do not have WhatsApp access."), { status: 403 }); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = await recall.sendReminder(b.unid, b, user); audit(user, "recall.remind", String(b.unid || "").toUpperCase()); return send(res, 200, r); }
+  if (p === "/api/recall/book" && m === "POST") { need(user, "recall"); need(user, "calendar.new"); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = await recall.bookChoice(b.unid, user); PENDING.v = null; off.stale(); audit(user, "recall.book", String(b.unid || "").toUpperCase()); return send(res, 200, r); }
+  if (p === "/api/recall/patient" && m === "PUT") { need(user, "recall"); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = recall.setPatient(b.unid, b); audit(user, "recall.edit", String(b.unid || "").toUpperCase()); return send(res, 200, r); }
+  if (p === "/api/recall/add" && m === "POST") { need(user, "recall"); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = recall.add(b); audit(user, "recall.add", r.unid); return send(res, 200, r); }
   if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
   if (p === "/api/caldebug" && m === "GET") { need(user, "settings"); return send(res, 200, { note: "Appointment lists eMD sent to the calendar, newest last. count -1 = eMD gave an error. shared = answered from another screen's request a moment earlier.", log: CALLOG }); }
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
@@ -283,10 +297,10 @@ async function api(req, res, p, user, url) {
     }
     if (p === "/api/whatsapp" && m === "GET") { waMatch();
       const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, web: ok && webBrowser.available(), unread: ok ? wa.unreadTotal() : 0 };
-      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, gateway: s.gateway, baileys: bUpd.info(), cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
+      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, gateway: s.gateway, baileys: bUpd.info(), cc: cfg.cc, blockedIds: cfg.blocked, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
       return send(res, 200, o);
     }
-    if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "allowed", "keepDays"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed, keepDays: c.keepDays }); }
+    if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "blocked", "keepDays"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed, keepDays: c.keepDays }); }
     if (p === "/api/whatsapp/gateway" && m === "POST") { need(user, "settings"); const b = await J2(); await wa.useGateway(!!b.use); audit(user, b.use ? "whatsapp.gateway.on" : "whatsapp.gateway.off"); return send(res, 200, { ok: true }); }
     if (p === "/api/whatsapp/enable" && m === "POST") { need(user, "settings"); const b = await J2(); await wa.setEnabled(!!b.on); audit(user, b.on ? "whatsapp.on" : "whatsapp.off"); return send(res, 200, { ok: true }); }
     if (p === "/api/whatsapp/unlink" && m === "POST") { need(user, "settings"); await wa.stop(true); audit(user, "whatsapp.unlink"); if (wa.config().enabled) await wa.start(); return send(res, 200, { ok: true }); }
@@ -665,5 +679,5 @@ server.on("upgrade", (req, socket, head) => {
   try { const p = new URL(req.url, "http://x").pathname; const u = p === "/whatsapp-web/websockify" ? currentUser(req) : null;
     if (!u || u.disabled || !waFor(u.id)) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); webBrowser.upgrade(req, socket, head); } catch { try { socket.destroy(); } catch {} }
 });
-if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); bUpd.start(); links.boot(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
+if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); recall.start(() => !!emd.publicSettings().configured); bUpd.start(); links.boot(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
 module.exports = { server, accounts, store, emd, wa, links, wait };
