@@ -149,6 +149,10 @@ const look = (id, d) => { const n = (watching.get(id) || 0) + d; if (n > 0) watc
 const waFor = id => { const u = accounts.get(id); return !!u && !u.disabled && wa.isAllowed(u) && can(u, "search"); };
 /* Baileys update check (owner, 11/12/2026): admins are told once per new version, in Settings > WhatsApp and by push */
 const bUpd = require("./baileys-update")({ dataDir: DATA_DIR, notify: i => push.notify("update", { title: "BDS Database", body: "WhatsApp library update: Baileys " + i.latest + " is out (BDS has " + i.installed + "). Ask Claude to update BDS.", tag: "bds-update", view: "" }, id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "settings"); }) });
+/* the Gateway fell back to its previous Baileys (18/12/2026): tell admins once per switch */
+{ const f = require("path").join(DATA_DIR, "gateway-switch.json"); let told = 0; try { told = Number(JSON.parse(require("fs").readFileSync(f, "utf8")).at) || 0; } catch {}
+  const t = setInterval(() => { try { const l = wa.status().gateway.lib; if (!l || !l.failed || !(l.at > told)) return; told = l.at; try { require("fs").writeFileSync(f, JSON.stringify({ at: told })); } catch {}
+    push.notify("update", { title: "BDS Database", body: "WhatsApp Gateway: Baileys " + l.failed + " could not connect, so it went back to " + l.version + ". Nothing for you to do.", tag: "bds-gw-switch", view: "" }, id => { const u = accounts.get(id); return !!u && !u.disabled && can(u, "settings"); }); } catch {} }, 60e3); if (t.unref) t.unref(); }
 let pushT = null;
 const pushWa = () => { clearTimeout(pushT); pushT = setTimeout(() => {      // a burst of messages becomes one notification
   const n = wa.unreadTotal(); if (!n) return;
@@ -323,6 +327,7 @@ async function api(req, res, p, user, url) {
     }      // staff pick who a number belongs to, from the list of linked people
     if (p === "/api/whatsapp/link" && m === "PUT") { need(user, "search"); const b = await J2(); if (!store.patient(String(b.unid || ""))) return send(res, 404, { code: "not_found" }); const n = wa.linkPatient(String(b.unid), b.phone ? String(b.phone) : ""); audit(user, "whatsapp.link", String(b.unid)); return send(res, 200, { phone: n || "" }); }
     if (p === "/api/whatsapp/voice" && m === "POST") { need(user, "search"); const q = url.searchParams, u = String(q.get("unid") || ""), unid = /^[0-9A-F]{32}$/.test(u) && store.patient(u) ? u : ""; const buf = await readBody(req, MAX_VOICE); const r = await wa.sendVoice(String(q.get("phone") || ""), buf, q.get("secs"), user, unid, q.get("cell") === "1"); audit(user, "whatsapp.voice", unid || undefined); return send(res, 201, r); }
+    if (p === "/api/whatsapp/react" && m === "POST") { need(user, "search"); const b = await J2(); const r = await wa.react(String(b.phone || ""), String(b.id || ""), String(b.emoji || ""), user); audit(user, "whatsapp.react"); return send(res, 200, { message: r }); }
     if (p === "/api/whatsapp/send" && m === "POST") { need(user, "search"); const b = await J2(), unid = /^[0-9A-F]{32}$/.test(String(b.unid || "")) && store.patient(String(b.unid)) ? String(b.unid) : ""; const r = await wa.sendText(String(b.phone || ""), String(b.text || ""), user, unid, !!b.cell); /* sending to the saved cell number does not make it an alternative number, but does tie the number to the patient's name */ audit(user, "whatsapp.send", unid || undefined); return send(res, 201, r); }
     return send(res, 404, { code: "not_found" });
   }

@@ -292,6 +292,22 @@ const fake = http.createServer((req, res) => {
       const g = await fetch(`http://127.0.0.1:${port}/api/whatsapp/media/${v.j.message.id}`, { headers: { "x-gd-token": T.assistant, range: "bytes=0-3" } });
       assert.strictEqual(g.status, 206); assert.strictEqual(await g.text(), "OggS"); assert.strictEqual(g.headers.get("content-type"), "audio/ogg");
     }
+    { // reactions: the patient's arrives as a reaction message, the practice's goes out through WhatsApp
+      const th = async () => (await call("GET", "/api/whatsapp/thread?phone=27821234567", null, T.assistant)).j.messages, tid = (await th()).filter(x => x.d === "out").pop().id, before = (await th()).length;
+      sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27821234567@s.whatsapp.net", id: "RX1", fromMe: false }, message: { reactionMessage: { key: { id: tid }, text: "\u{1F44D}" } } }] }); await new Promise(r => setTimeout(r, 50));
+      let l = await th(); assert.strictEqual(l.length, before, "a reaction is not a message of its own"); assert.strictEqual(l.find(x => x.id === tid).rx.them, "\u{1F44D}");
+      const body = { phone: "27821234567", id: tid, emoji: "\u2764\uFE0F" };
+      assert.strictEqual((await call("POST", "/api/whatsapp/react", body, T.rec)).s, 403, "only people with WhatsApp access");
+      assert.strictEqual((await call("POST", "/api/whatsapp/react", { ...body, emoji: "x" }, T.assistant)).s, 400, "only the offered reactions");
+      assert.strictEqual((await call("POST", "/api/whatsapp/react", { ...body, id: "NOPE" }, T.assistant)).s, 404);
+      const lastC = []; const orig = sk.sendMessage; sk.sendMessage = async (j, c) => { lastC.push(c); return orig(j, c); };
+      assert.strictEqual((await call("POST", "/api/whatsapp/react", body, T.assistant)).s, 200);
+      assert.ok(lastC[0].react && lastC[0].react.text === "\u2764\uFE0F" && lastC[0].react.key.id === tid && lastC[0].react.key.fromMe === true, "sent as a WhatsApp reaction");
+      l = await th(); assert.strictEqual(l.find(x => x.id === tid).rx.us, "\u2764\uFE0F"); assert.ok(l.find(x => x.id === tid).rx.usBy);
+      assert.strictEqual((await call("POST", "/api/whatsapp/react", { ...body, emoji: "" }, T.assistant)).s, 200); sk.sendMessage = orig;
+      sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27821234567@s.whatsapp.net", id: "RX2", fromMe: false }, message: { reactionMessage: { key: { id: tid }, text: "" } } }] }); await new Promise(r => setTimeout(r, 50));
+      assert.ok(!(await th()).find(x => x.id === tid).rx, "removed reactions disappear");
+    }
     const sv = await call("POST", "/api/whatsapp/save-image", { id: "DOC12345", unid: UNID }, T.assistant); assert.ok([415, 403].includes(sv.s), "a file that is not a photo or PDF is not saved to the patient: " + sv.s);
     const sv2 = await call("POST", "/api/whatsapp/save-image", { id: "IMG12345", unid: UNID }, T.assistant); console.log("save-image", sv2.s); assert.ok([201, 403].includes(sv2.s));
     assert.ok(wa.sweep(Date.now() + 400 * 864e5) >= 2, "old shared files are removed after the keep period"); assert.strictEqual((await call("GET", "/api/whatsapp/media/IMG12345", null, T.assistant)).s, 404);

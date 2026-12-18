@@ -7,7 +7,7 @@ const wire = require("./wire");
 module.exports = function makeGatewayLib({ dataDir, errorMs = 3000, gapMs = 400 }) {
   const file = path.join(dataDir, "whatsapp-gateway.json");
   const conf = () => { try { const j = JSON.parse(fs.readFileSync(file, "utf8")); return /^https?:\/\//.test(j.url) && j.key ? j : null; } catch { return null; } };
-  let seen = { linked: false, version: "", baileys: "" }, live = null, after = 0;
+  let seen = { linked: false, version: "", baileys: "", lib: null }, live = null, after = 0;
 
   async function req(p, body, ms = 90000) {
     const c = conf(); if (!c) throw new Error("BDS WhatsApp Gateway is not set up.");
@@ -40,7 +40,7 @@ module.exports = function makeGatewayLib({ dataDir, errorMs = 3000, gapMs = 400 
         let j; try { j = await req("/poll?after=" + after + "&rev=" + rev, undefined, 40000); failed = 0; }
         catch { if (me.gone) return; if (++failed >= 3) return close(0); await new Promise(r => setTimeout(r, errorMs)); continue; }
         if (me.gone) return;
-        const s = j.state; rev = s.rev; seen = { linked: s.linked, version: j.version, baileys: j.baileys };
+        const s = j.state; rev = s.rev; seen = { linked: s.linked, version: j.version, baileys: j.baileys, lib: j.state.lib || null };
         const now = s.state + "|" + s.qr;
         if (now !== last) {
           last = now;
@@ -64,5 +64,5 @@ module.exports = function makeGatewayLib({ dataDir, errorMs = 3000, gapMs = 400 
     DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
     makeWASocket,
   };
-  return { lib, configured: () => !!conf(), linked: () => seen.linked, versions: () => seen, state: () => req("/poll?after=" + after + "&rev=-1", undefined, 10000).then(j => { seen = { linked: j.state.linked, version: j.version, baileys: j.baileys }; return j.state; }), logout: () => post("/logout"), adopt: () => post("/adopt"), release: () => post("/release"), detach: () => { if (live) live.gone = true; }, stop: () => post("/stop") };
+  return { lib, configured: () => !!conf(), linked: () => seen.linked, versions: () => seen, state: () => req("/poll?after=" + after + "&rev=-1", undefined, 10000).then(j => { seen = { linked: j.state.linked, version: j.version, baileys: j.baileys, lib: j.state.lib || null }; return j.state; }), logout: () => post("/logout"), adopt: () => post("/adopt"), release: () => post("/release"), detach: () => { if (live) live.gone = true; }, stop: () => post("/stop") };
 };

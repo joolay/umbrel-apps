@@ -8,13 +8,22 @@ const REPLY = "Sorry, we can't take WhatsApp calls on this number. Please send u
 const QUEUED = ["messages.upsert", "messages.update", "message-receipt.update", "chats.update", "lid-mapping.update"];
 const MAX_QUEUE = 5000, REPLY_EVERY = 3600e3;
 
-module.exports = function makeLink({ dataDir, bdsDir, lib: injected, logger: injectedLogger, now = Date.now, retryMs = 5000, settleMs = 2000 }) {
+/* Two Baileys builds travel in the image: the newest ("current") and the one that was working before it ("previous", an npm alias).
+   If the current one has not connected within five minutes (and WhatsApp can be reached at all), the Gateway switches to the previous one by itself and tells BDS.
+   A newer current build is tried again; the same one is not. */
+const versionOf = n => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "node_modules", ...n.split("/"), "package.json"), "utf8")).version; } catch { return ""; } };
+const realLibs = () => ({ current: { version: versionOf("@whiskeysockets/baileys"), load: () => import("@whiskeysockets/baileys") }, previous: { version: versionOf("baileys-previous"), load: () => import("baileys-previous") } });
+const reachable = async () => { try { await fetch("https://web.whatsapp.com", { method: "HEAD", signal: AbortSignal.timeout(8000) }); return true; } catch { return false; } };
+
+module.exports = function makeLink({ dataDir, bdsDir, lib: injected, libs: injectedLibs, logger: injectedLogger, now = Date.now, retryMs = 5000, settleMs = 2000, watchdogMs = 5 * 60e3, canReach = reachable }) {
   const AUTH = path.join(dataDir, "whatsapp-auth"), STATE = path.join(dataDir, "gateway.json"), QUEUE = path.join(dataDir, "queue.json"), SENT = path.join(dataDir, "sent.json");
   const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
   const write = (f, o) => { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + ".tmp", typeof o === "string" ? o : JSON.stringify(o)); fs.renameSync(f + ".tmp", f); } catch (e) { console.error("gateway save", e.message); } };
   const wire = require("./wire");
 
-  const saved = Object.assign({ on: false, adopted: false, declined: 0, replied: {} }, read(STATE, {}));
+  const saved = Object.assign({ on: false, adopted: false, declined: 0, replied: {}, lib: "current", failed: "", switchedAt: 0 }, read(STATE, {}));
+  const libs = injectedLibs || (injected ? { current: { version: "test", load: async () => injected }, previous: { version: "", load: async () => injected } } : realLibs());
+  if (saved.lib === "previous" && saved.failed !== libs.current.version) { saved.lib = "current"; saved.failed = ""; }      // a newer build arrived with this image: give it a go
   const keep = () => write(STATE, saved);
   let queue = read(QUEUE, []), seq = Math.max(queue.length ? queue[queue.length - 1].n : 0, now()), qT = null;      // never goes back, also across restarts
   const sent = new Map(read(SENT, []).map(([k, v]) => [k, wire.unpack(v)]));
@@ -30,7 +39,19 @@ module.exports = function makeLink({ dataDir, bdsDir, lib: injected, logger: inj
   const st = { state: "off", qr: "", closeCode: 0, rev: now(), user: null, version: "" };
   const set = o => { Object.assign(st, o); st.rev++; wake(); };
   let sock = null, B = null, retry = null, starting = false;
-  const loadLib = async () => B || (B = injected || (await import("@whiskeysockets/baileys")));
+  const using = () => (saved.lib === "previous" ? libs.previous : libs.current);
+  const loadLib = async () => B || (B = await using().load());
+  let wd = null;
+  const disarm = () => { clearTimeout(wd); wd = null; };
+  const arm = () => { if (wd || saved.lib === "previous" || !libs.previous.version || libs.previous.version === libs.current.version) return; wd = setTimeout(guard, watchdogMs); if (wd.unref) wd.unref(); };
+  async function guard() {
+    wd = null; if (!saved.on || st.state === "connected" || st.state === "qr" || !have() || saved.lib === "previous") return;
+    if (!(await canReach())) return arm();      // no internet is not Baileys' fault
+    saved.lib = "previous"; saved.failed = libs.current.version; saved.switchedAt = now(); keep();
+    console.error("gateway: Baileys " + saved.failed + " did not connect, using " + libs.previous.version);
+    const s = sock; sock = null; if (s) { try { s.end(undefined); } catch {} }
+    B = null; clearTimeout(retry); set({ state: "closed" }); connect();
+  }
   const have = () => fs.existsSync(path.join(AUTH, "creds.json"));
 
   function remember(m) {
@@ -53,7 +74,7 @@ module.exports = function makeLink({ dataDir, bdsDir, lib: injected, logger: inj
 
   async function connect() {
     if (!saved.on || starting || sock) return;
-    starting = true; set({ state: "starting", qr: "", closeCode: 0 });
+    starting = true; set({ state: "starting", qr: "", closeCode: 0 }); if (have()) arm();
     try {
       const L = await loadLib(), M = L.default && !L.makeWASocket ? L.default : L, make = L.makeWASocket || L.default;
       fs.mkdirSync(AUTH, { recursive: true });
@@ -70,11 +91,11 @@ module.exports = function makeLink({ dataDir, bdsDir, lib: injected, logger: inj
       s.ev.on("connection.update", u => {
         if (s !== sock) return;
         if (u.qr) set({ state: "qr", qr: u.qr });
-        if (u.connection === "open") { const me = s.user || {}; set({ state: "connected", qr: "", closeCode: 0, user: { id: me.id || "", name: me.name || me.notify || "" } }); }
+        if (u.connection === "open") { disarm(); const me = s.user || {}; set({ state: "connected", qr: "", closeCode: 0, user: { id: me.id || "", name: me.name || me.notify || "" } }); }
         if (u.connection === "close") {
           const code = (u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output && u.lastDisconnect.error.output.statusCode) || 0, DR = M.DisconnectReason || {};
           sock = null;
-          if (code === (DR.loggedOut || 401)) { saved.on = false; keep(); wipe(); return set({ state: "off", qr: "", closeCode: code, user: null }); }
+          if (code === (DR.loggedOut || 401)) { disarm(); saved.on = false; keep(); wipe(); return set({ state: "off", qr: "", closeCode: code, user: null }); }
           set({ state: "closed", qr: "", closeCode: code });
           if (saved.on && code !== (DR.connectionReplaced || 440)) again();
         }
@@ -85,7 +106,7 @@ module.exports = function makeLink({ dataDir, bdsDir, lib: injected, logger: inj
   const again = () => { clearTimeout(retry); retry = setTimeout(() => connect(), retryMs); if (retry.unref) retry.unref(); };
   function wipe() { try { fs.rmSync(AUTH, { recursive: true, force: true }); } catch {} }
   async function halt(unlink) {
-    saved.on = false; keep(); clearTimeout(retry); const s = sock; sock = null;
+    saved.on = false; keep(); disarm(); clearTimeout(retry); const s = sock; sock = null;
     if (s) { try { if (unlink) await s.logout(); else s.end(undefined); } catch {} }
     if (unlink) { wipe(); set({ user: null }); }
     set({ state: "off", qr: "", closeCode: 0 });
@@ -119,7 +140,7 @@ module.exports = function makeLink({ dataDir, bdsDir, lib: injected, logger: inj
       t = setTimeout(done, waitMs); waiting.add(done);
     });
   }
-  const snapshot = () => ({ ...st, on: saved.on, adopted: saved.adopted, linked: have(), declined: saved.declined });
+  const snapshot = () => ({ ...st, on: saved.on, adopted: saved.adopted, linked: have(), declined: saved.declined, lib: { using: saved.lib, version: using().version, current: libs.current.version, previous: libs.previous.version, failed: saved.failed, at: saved.switchedAt } });
 
   async function rpc(method, args) {
     if (!sock || st.state !== "connected") throw Object.assign(new Error("WhatsApp is not connected."), { status: 409 });
@@ -133,6 +154,6 @@ module.exports = function makeLink({ dataDir, bdsDir, lib: injected, logger: inj
     void c; throw Object.assign(new Error("Unknown request."), { status: 404 });
   }
 
-  const stop = () => { clearTimeout(retry); if (qT) flushQueue(); const s = sock; sock = null; if (s) { try { s.end(undefined); } catch {} } wake(); };
+  const stop = () => { clearTimeout(retry); disarm(); if (qT) flushQueue(); const s = sock; sock = null; if (s) { try { s.end(undefined); } catch {} } wake(); };
   return { start, halt, adopt, release, poll, rpc, snapshot, boot: connect, stop, REPLY };
 };
