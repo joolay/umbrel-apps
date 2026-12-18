@@ -244,6 +244,7 @@ async function linkRoutes(req, res, p, user, q, J) {
 
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
+  if (p === "/api/guide" && m === "GET") { need(user, "search"); return send(res, 200, require("./guide")); }
   if (p === "/api/recall" && m === "GET") { need(user, "recall"); return send(res, 200, recall.list()); }
   if (p === "/api/recall/rules" && m === "GET") { need(user, "recall"); return send(res, 200, recall.rules()); }
   if (p === "/api/recall/rules" && m === "PUT") { need(user, "settings"); const r = recall.setRules(JSON.parse((await readBody(req)).toString() || "{}")); audit(user, "recall.rules"); return send(res, 200, r); }

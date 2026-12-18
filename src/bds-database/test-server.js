@@ -2,7 +2,8 @@
 // node test-server.js: runs BDS Database against a fake eMD (no real eMD is ever contacted).
 const assert = require("assert"), http = require("http"), fs = require("fs"), os = require("os"), path = require("path");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bds-")); process.env.DATA_DIR = path.join(tmp, "data"); process.env.JAB_DIR = path.join(tmp, "jab");
-const UNID = "A".repeat(32), UNID2 = "B".repeat(32);
+const m_ok = x => !!x && ["yes", "limited", "no", "none"].includes(x.state) && !!x.text;
+  const UNID = "A".repeat(32), UNID2 = "B".repeat(32);
 const row = (u, n, id) => `<tr><td onclick="softDeleteFile('${u}')"><i title="Patient">person</i> ${n}</a></p><p>ID: ${id}</p><p>Discovery</p><p>Med Aid#: 123</p><p>ZJ000001</p><p>F-77</p></td></tr>`
   .replace('<tr><td onclick="softDeleteFile(\'' + u + '\')"><i title="Patient">person</i>', '<a href="#" onclick="softDeleteFile(\'' + u + '\')"><i class="material-icons" title="Patient">person</i>');
 let loggedIn = 0, searches = 0;
@@ -258,6 +259,10 @@ const fake = http.createServer((req, res) => {
       downloadMediaMessage: async () => Buffer.from("FILEDATA"),
       makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); if (c.audio) voices.push(c); if (c.audio) return { key: { id: "VOICE" + sent.length } }; return { key: { id: "M" + sent.length } }; }, readMessages: async keys => { readSent.push(...keys); }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
     const voices = [];
+    {      // Benefit Guide: read-only facts for anyone who can search; every card names its source
+      const bg = await call("GET", "/api/guide", null, T.rec); assert.strictEqual(bg.s, 200); assert.deepStrictEqual(bg.j.CODES.map(c => c.code), ["8937", "8131", "8132", "8941"]);
+      assert.ok(bg.j.GUIDE.length >= 6 && bg.j.GUIDE.every(m => m.cleanings && m.source && /^https:/.test(m.url) && bg.j.CODES.every(c => m_ok(m.codes[c.code]))));
+    }
     {      // recall list: only people whose role has "recall" see it; only an admin edits the medical aid table
       const g = await call("GET", "/api/recall", null, T.admin); assert.strictEqual(g.s, 200); assert.ok(Array.isArray(g.j.rows) && g.j.codes.includes("8159"));
       assert.strictEqual((await call("GET", "/api/recall", null, T.rec)).s, 403, "this receptionist's saved list has no recall");
