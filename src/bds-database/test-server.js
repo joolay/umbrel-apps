@@ -258,6 +258,14 @@ const fake = http.createServer((req, res) => {
       downloadMediaMessage: async () => Buffer.from("FILEDATA"),
       makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); if (c.audio) voices.push(c); if (c.audio) return { key: { id: "VOICE" + sent.length } }; return { key: { id: "M" + sent.length } }; }, readMessages: async keys => { readSent.push(...keys); }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
     const voices = [];
+    {      // recall list: only people whose role has "recall" see it; only an admin edits the medical aid table
+      const g = await call("GET", "/api/recall", null, T.admin); assert.strictEqual(g.s, 200); assert.ok(Array.isArray(g.j.rows) && g.j.codes.includes("8159"));
+      assert.strictEqual((await call("GET", "/api/recall", null, T.rec)).s, 403, "this receptionist's saved list has no recall");
+      assert.ok((await call("GET", "/api/recall/rules", null, T.admin)).j.rules.length >= 30);
+      assert.strictEqual((await call("PUT", "/api/recall/rules", { defaultMonths: 12 }, T.rec)).s, 403); assert.strictEqual((await call("PUT", "/api/recall/rules", { defaultMonths: 12 }, T.admin)).s, 200); assert.strictEqual((await call("PUT", "/api/recall/rules", { defaultMonths: 6 }, T.admin)).s, 200);
+      assert.strictEqual((await call("PUT", "/api/recall/patient", { unid: "F".repeat(32), months: 6 }, T.admin)).s, 404, "not on the list");
+      assert.strictEqual((await call("POST", "/api/recall/add", { unid: "F".repeat(32), name: "Test Person" }, T.admin)).s, 200); assert.strictEqual((await call("PUT", "/api/recall/patient", { unid: "F".repeat(32), months: 9 }, T.admin)).s, 400);
+    }
     const UA = (await call("GET", "/api/account/me", null, T.assistant)).j.user.id, UR = (await call("GET", "/api/account/me", null, T.rec)).j.user.id;
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.allowed, true, "everyone may use WhatsApp by default");
     const g0 = await call("GET", "/api/whatsapp", null, T.admin); assert.ok(g0.j.users.length >= 3 && g0.j.cc === "27" && !g0.j.qrSvg);

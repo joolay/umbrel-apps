@@ -12,6 +12,7 @@ const accounts = require("./accounts")({ dataDir: JAB_DIR });
 const idInfo = require("./idinfo");
 const AGE = new Map(), PENDING = { t: 0, v: null }, QUEUE = { t: 0, rows: null, job: null };
 const store = require("./store")(DATA_DIR), emd = require("./emd")({ dataDir: DATA_DIR }), cal = require("./cal")({ dataDir: DATA_DIR, notify: o => emd.calendarAction(o) }), visits = require("./visits")({ detail: (p, v) => emd.visit(p, v), firstFile: require("path").join(DATA_DIR, "first-visit.json") }), wa = require("./whatsapp")({ dataDir: DATA_DIR }), versionInfo = require("./version")({ dataDir: DATA_DIR, version: require("./package.json").version, id: "joolay-bds-database" });
+const recall = require("./recall")({ dataDir: DATA_DIR, cal, visits, log: m => console.log(m) });
 try { store.tidyLabels(); } catch (e) { console.error("tidy names", e.message); }
 
 const calProxy = require("./calproxy")({ config: () => cal.config() });
@@ -115,12 +116,12 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 const FEATURES = [
   ["search", "Search and open patients"], ["queue", "See the visit queue"], ["calendar", "See the calendar"], ["calendar.book", "Accept or decline online bookings (texts the patient)"], ["calendar.new", "Make new appointments by clicking the calendar"], ["calendar.edit", "Cancel or move appointments (can text the patient)"], ["patients.create", "Create new patients in eMD (from a new appointment)"], ["visits", "See visit history"], ["benefits", "Check medical aid membership and benefits (asks the scheme)"],
   ["notes.read", "Read clinical notes"], ["notes.write", "Write and edit clinical notes"], ["img.read", "View imaging"], ["img.write", "Add and edit imaging"], ["chart.read", "See the odontogram and treatment plan"], ["chart.write", "Edit the odontogram and treatment plan"],
-  ["launchpad", "Open eMD's patient launchpad (all its tabs)"], ["launchpad.edit", "Edit patients in eMD's launchpad (saves into eMD)"]
+  ["recall", "See and manage the recall list (patients due for cleanings)"], ["launchpad", "Open eMD's patient launchpad (all its tabs)"], ["launchpad.edit", "Edit patients in eMD's launchpad (saves into eMD)"]
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
 const autoMem = new Map();
-const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "img.read", "img.write", "launchpad", "launchpad.edit"] };
-const NEWKEYS = ["launchpad", "launchpad.edit"];   // introduced in 0.10.0: a saved access list that predates them gets them switched on
+const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "recall", "img.read", "img.write", "launchpad", "launchpad.edit"] };
+const NEWKEYS = ["launchpad", "launchpad.edit", "recall"];   // introduced in 0.10.0: a saved access list that predates them gets them switched on
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
 function normalise(list) { const set = new Set((Array.isArray(list) ? list : []).filter(k => KEYS.includes(k))); if (set.has("notes.write")) set.add("notes.read"); if (set.has("img.write")) set.add("img.read"); if (set.has("chart.write")) set.add("chart.read"); if (set.has("calendar.book")) set.add("calendar"); if (set.has("calendar.new")) { set.add("calendar"); set.add("search"); } if (set.has("calendar.edit")) set.add("calendar"); if (set.has("launchpad.edit")) set.add("launchpad"); if (set.has("launchpad")) set.add("search"); if (set.has("queue")) set.add("search"); if (set.has("benefits")) set.add("search"); if (set.has("patients.create")) { set.add("calendar.new"); set.add("calendar"); set.add("search"); } return KEYS.filter(k => set.has(k)); }
@@ -243,6 +244,11 @@ async function linkRoutes(req, res, p, user, q, J) {
 
 async function api(req, res, p, user, url) {
   const m = req.method, J = async () => JSON.parse((await readBody(req)).toString() || "{}");
+  if (p === "/api/recall" && m === "GET") { need(user, "recall"); return send(res, 200, recall.list()); }
+  if (p === "/api/recall/rules" && m === "GET") { need(user, "recall"); return send(res, 200, recall.rules()); }
+  if (p === "/api/recall/rules" && m === "PUT") { need(user, "settings"); const r = recall.setRules(JSON.parse((await readBody(req)).toString() || "{}")); audit(user, "recall.rules"); return send(res, 200, r); }
+  if (p === "/api/recall/patient" && m === "PUT") { need(user, "recall"); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = recall.setPatient(b.unid, b); audit(user, "recall.edit", String(b.unid || "").toUpperCase()); return send(res, 200, r); }
+  if (p === "/api/recall/add" && m === "POST") { need(user, "recall"); const b = JSON.parse((await readBody(req)).toString() || "{}"); const r = recall.add(b); audit(user, "recall.add", r.unid); return send(res, 200, r); }
   if (p === "/api/info" && m === "GET") return send(res, 200, { me: { ...accounts.publicUser(user), perms: permsOf(user.role) }, emd: can(user, "settings") ? emd.publicSettings() : { configured: emd.publicSettings().configured }, emdUrl: emd.webUrl(), imageTypes: store.IMG_TYPES, conditions: store.CONDITIONS });
   if (p === "/api/caldebug" && m === "GET") { need(user, "settings"); return send(res, 200, { note: "Appointment lists eMD sent to the calendar, newest last. count -1 = eMD gave an error. shared = answered from another screen's request a moment earlier.", log: CALLOG }); }
   if (p === "/api/access" && m === "GET") { need(user, "settings"); return send(res, 200, { features: FEATURES.map(f => ({ key: f[0], label: f[1] })), roles: access() }); }
@@ -665,5 +671,5 @@ server.on("upgrade", (req, socket, head) => {
   try { const p = new URL(req.url, "http://x").pathname; const u = p === "/whatsapp-web/websockify" ? currentUser(req) : null;
     if (!u || u.disabled || !waFor(u.id)) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); webBrowser.upgrade(req, socket, head); } catch { try { socket.destroy(); } catch {} }
 });
-if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); bUpd.start(); links.boot(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
+if (require.main === module) { server.listen(PORT, () => { console.log(`BDS Database running on http://0.0.0.0:${PORT}`); wa.boot(); off.start(); recall.start(() => !!emd.publicSettings().configured); bUpd.start(); links.boot(); let lt = Date.now(); setInterval(() => { const l = Date.now() - lt - 1000; lt = Date.now(); if (l > 500) console.log("event loop stalled " + l + " ms"); }, 1000).unref(); }); for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { wa.flush(); process.exit(0); }); }
 module.exports = { server, accounts, store, emd, wa, links, wait };
