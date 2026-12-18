@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#166534"><title>WhatsApp Web</title>
+<style>html,body{margin:0;height:100%;background:#0f1420;color:#e8ecf5;font:16px system-ui,sans-serif}
+#top{position:fixed;top:0;left:0;right:0;height:44px;display:flex;align-items:center;gap:8px;padding:0 10px;padding-top:env(safe-area-inset-top);background:#166534;z-index:2}
+#top b{flex:1;font-size:15px}#top button{font:inherit;font-size:14px;font-weight:600;border:0;border-radius:10px;padding:6px 12px;background:rgba(255,255,255,.18);color:#fff}
+#msg{position:fixed;inset:44px 0 0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
+iframe{position:fixed;top:calc(44px + env(safe-area-inset-top));left:0;width:100%;height:calc(100% - 44px - env(safe-area-inset-top));border:0;background:#000}</style></head>
+<body>
+<div id="top"><b>WhatsApp Web</b><button id="close" type="button">Close WhatsApp Web</button></div>
+<div id="msg">Starting WhatsApp Web. This takes about 15 seconds.</div>
+<script>
+// Everything is relative to this page, so it works behind BDS Database's /whatsapp-web/ address.
+var base = location.pathname.replace(/view$/, ""), frame = null, opened = false, closed = false;
+function call(p) { return fetch(base + p, { method: "POST", credentials: "same-origin", cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
+function say(t) { var m = document.getElementById("msg"); m.textContent = t; m.style.display = "flex"; }
+function tick() {
+  if (closed) return;
+  call(opened ? "ping" : "open").then(function (s) {
+    opened = true;
+    if (s.state === "running") {
+      if (!frame) { document.getElementById("msg").style.display = "none"; frame = document.createElement("iframe"); frame.allow = "clipboard-read; clipboard-write"; frame.src = base + "novnc/vnc.html?autoconnect=1&resize=scale&reconnect=1&reconnect_delay=1500&show_dot=1&path=" + encodeURIComponent(base.replace(/^\//, "") + "websockify"); document.body.appendChild(frame); }
+    } else if (s.state === "off") { if (frame) { frame.remove(); frame = null; } opened = false; say(s.error ? "WhatsApp Web could not start (" + s.error + "). Trying again." : "Starting WhatsApp Web."); }
+  }).catch(function () { opened = false; say("Cannot reach WhatsApp Web. Trying again."); });
+}
+document.getElementById("close").onclick = function () { closed = true; call("close").catch(function () {}).then(function () { if (frame) frame.remove(); say("WhatsApp Web is closed. It starts again when you open it."); }); };
+tick(); setInterval(tick, 3000);
+</script></body></html>

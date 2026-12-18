@@ -1,0 +1,24 @@
+manifestVersion: 1
+id: joolay-bds-whatsapp-web
+category: productivity
+name: BDS WhatsApp Web
+version: "1.0.0"
+tagline: The real WhatsApp Web, as a fallback for BDS Database
+description: >-
+  A locked-down browser on the Umbrel that shows only WhatsApp Web, as a fallback when the WhatsApp link in BDS Database or the BDS WhatsApp Gateway is not working.
+  It runs only while someone has it open and stops about a minute after the last person leaves. Open it from BDS Database, under WhatsApp. Link it once with the QR code;
+  the login is kept on the Umbrel. Install BDS Database first.
+developer: joolay
+website: https://github.com/joolay/umbrel-apps/tree/main/src/bds-whatsapp-web
+dependencies: []
+repo: https://github.com/joolay/umbrel-apps
+support: https://github.com/joolay/umbrel-apps/issues
+port: 3951
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: "First version: WhatsApp Web in a locked-down browser on the Umbrel, started only while someone has it open."
+submitter: joolay
+submission: https://github.com/joolay/umbrel-apps
+icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-whatsapp-web/icon.svg

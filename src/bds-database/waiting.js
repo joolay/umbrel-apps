@@ -3,6 +3,7 @@
 // Two ways in: (1) someone marks Present in eMD's calendar shown inside BDS (seen as it is saved, so the person who did it is known and gets no chime);
 // (2) today's calendar is read every minute while BDS is open, which also catches Present set in eMD itself (then nobody is "the marker").
 "use strict";
+const tidy = require("./tidyname");
 const fs = require("fs"), path = require("path");
 // eMD's word for it is not certain ("Present", "Patient Present", "Arrived"...): anything saying present, arrived or attended, but not "not ..." or "cancelled"
 const isPresent = st => { st = String(st || ""); return /present|arrived|attend|\bmet\b/i.test(st) && !/\bnot\b|cancel|declin/i.test(st); };
@@ -19,7 +20,7 @@ module.exports = function waiting({ dataDir, today, now } = {}) {
   function save() { try { fs.writeFileSync(FILE + ".tmp", JSON.stringify(load())); fs.renameSync(FILE + ".tmp", FILE); } catch (e) { console.error("waiting save", e.message); } }
   function changed(added) { rev++; save(); for (const f of listeners) { try { f(rev, added || []); } catch {} } }      // added: the patients just marked Present
   const clean = (v, n) => String(v == null || typeof v === "object" ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
-  const entry = (e, by) => ({ id: clean(e.id, 40), unid: /^[0-9A-Fa-f]{32}$/.test(String(e.unid || "")) ? String(e.unid).toUpperCase() : "", name: clean(e.name, 120), start: clean(e.start, 30), doctor: clean(e.doctor, 80), at: clock(), by: by || "" });
+  const entry = (e, by) => ({ id: clean(e.id, 40), unid: /^[0-9A-Fa-f]{32}$/.test(String(e.unid || "")) ? String(e.unid).toUpperCase() : "", name: tidy(clean(e.name, 120)), start: clean(e.start, 30), doctor: clean(e.doctor, 80), at: clock(), by: by || "" });
 
   /* someone marked an appointment Present (or took it off again) */
   function mark(e, by) {

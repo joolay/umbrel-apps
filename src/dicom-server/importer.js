@@ -23,7 +23,7 @@ const sniff = h => {
 const isTextual = h => { let bad = 0; for (let i = 0; i < Math.min(h.length, 200); i++) { const c = h[i]; if (c === 0 || (c < 9) || (c > 13 && c < 32 && c !== 27)) bad++; } return bad === 0 && h.length > 0; };
 const nameFromFolder = f => { const s = String(f || "").split("/").pop().replace(/[_]+/g, " ").replace(/\s+/g, " ").trim(); return s; };
 const idFromFolder = f => { const m = /(?:^|[^\d])(\d{3,12})(?!\d)/.exec(String(f || "")); return m ? m[1] : ""; };
-const dicomName = n => { n = String(n || "").replace(/\d{3,12}/g, "").replace(/[()\[\]]/g, " ").replace(/\s+/g, " ").trim(); if (!n) return ""; if (n.includes(",")) { const [a, b] = n.split(",", 2); return (a.trim() + "^" + b.trim()).replace(/\s+/g, " "); } const p = n.split(" "); return p.length > 1 ? p[0] + "^" + p.slice(1).join(" ") : n; };
+const tidy = require("./tidyname"), dicomName = n => tidy(dicomNameRaw(n)), dicomNameRaw = n => { n = String(n || "").replace(/\d{3,12}/g, "").replace(/[()\[\]]/g, " ").replace(/\s+/g, " ").trim(); if (!n) return ""; if (n.includes(",")) { const [a, b] = n.split(",", 2); return (a.trim() + "^" + b.trim()).replace(/\s+/g, " "); } const p = n.split(" "); return p.length > 1 ? p[0] + "^" + p.slice(1).join(" ") : n; };
 
 module.exports = function makeImporter({ orthanc, dataDir, log = () => {}, getSettings = () => ({}), python = "python3", repairPy = path.join(__dirname, "repair.py"), concurrency = 3, maxZipBytes = 40e9, maxZipFiles = 200000 }) {
   const jobs = new Map(), order = [];

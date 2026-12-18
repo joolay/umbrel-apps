@@ -1,0 +1,17 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": ["https://web.whatsapp.com", "https://*.whatsapp.com", "https://*.whatsapp.net", "https://*.fbcdn.net", "wss://web.whatsapp.com", "blob:*", "data:*"],
+  "DeveloperToolsAvailability": 2,
+  "ExtensionInstallBlocklist": ["*"],
+  "PasswordManagerEnabled": false,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "TranslateEnabled": false,
+  "DefaultBrowserSettingEnabled": false,
+  "MetricsReportingEnabled": false,
+  "PrintingEnabled": false,
+  "DownloadRestrictions": 3,
+  "IncognitoModeAvailability": 1,
+  "BackgroundModeEnabled": false,
+  "PromotionalTabsEnabled": false
+}

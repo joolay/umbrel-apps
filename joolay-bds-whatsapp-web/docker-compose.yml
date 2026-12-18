@@ -1,0 +1,21 @@
+# BDS WhatsApp Web: WhatsApp Web in a locked-down Chromium, only while someone has it open. Source: src/bds-whatsapp-web.
+# Keep the image tag equal to `version` in umbrel-app.yml.
+# People never reach the browser from here: BDS Database shows it behind its own sign-in (it finds this app's address and key in its data folder).
+services:
+  app_proxy:
+    environment:
+      APP_HOST: joolay-bds-whatsapp-web_web_1
+      APP_PORT: 3951
+
+  web:
+    image: ghcr.io/joolay/bds-whatsapp-web:1.0.0
+    restart: on-failure
+    stop_grace_period: 15s
+    shm_size: 512mb
+    mem_limit: 1536m
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      # BDS's data folder: this app leaves its address and key there.
+      - ${UMBREL_ROOT}/app-data/joolay-bds-database/data:/bds
+    environment:
+      - JOOLZAPP_DASHBOARD=hidden

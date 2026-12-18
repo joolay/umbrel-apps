@@ -180,6 +180,12 @@
       <label>After a watched file is imported<select id="stAfter"><option value="move">Move it to _imported (safe)</option><option value="delete">Delete it</option></select></label>
       <label>Keep moved and failed copies for (days)<input type="number" id="stDays" min="1" max="3650"></label>
     </section>
+    <section class="card" id="tnCard"><h2>Tidy names</h2>
+      <p class="muted small">New and corrected names are always written with a capital first letter and the rest small (Smith-Jones, O'Brien). This lists people already stored another way. Nothing changes until you tap Correct.</p>
+      <div id="tnList" class="small"></div>
+      <div class="row"><button id="tnLoad" class="btn">Look for names to tidy</button> <button id="tnGo" class="btn primary" hidden>Correct ticked names</button></div>
+      <div id="tnState" class="small muted"></div>
+    </section>
     <section class="card"><h2>Server</h2><div class="kv2" id="srv"></div><p class="muted small">Images live in this app's data folder on the Umbrel, so Umbrel backups include them. Change the AE title or port in the app's compose file.</p></section>
     <section class="card" id="clCard" hidden><h2>Claude</h2>
       <p class="muted small">A private connection that lets your own Claude look up patients and X-rays on this server. It can only look, never change or delete. It is off until you make a key, and it works with one key at a time. What Claude opens is sent to Anthropic so it can read it.</p>

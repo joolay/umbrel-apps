@@ -1,4 +1,5 @@
 "use strict";
+const tidy = require("./tidyname");
 // Live, READ-ONLY look-ups in the eMD (Domino) patient search. Nothing from eMD is copied into BDS Database: a search result is shown and,
 // only when the person opens that patient, its small label (name, ID number, plan) and eMD record ID are kept next to the local notes and imaging.
 // The eMD login is entered once in BDS Database > Settings (admin) and stored only in <data>/emd.json (0600). It never goes through chat or any API response.
@@ -49,7 +50,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
   const searchUrl = (c, s) => baseOf(c) + DB + "/(LoadData)?OpenAgent&WF_Params=" + encodeURIComponent(`searchParam=${s} $$ searchTextBoolean=false $$ userLNFull=${c.username}/Doctor/eMD $$ multiDBSelectInput=undefined $$ ACLUserRoles=$$WebClient; [v3 Rollout] $$ `) + "&lookuptype=LoadSearchPatient&lookupkey=&shortname=&" + Date.now();
   function parse(h) {
     const out = [], re = /softDeleteFile\('([0-9A-F]{32})'[\s\S]*?title="([^"]*)"[^>]*>(?:person|people)<\/i>\s*([^<]*)<\/a><\/p><p[^>]*>ID:\s*([^<]*)<\/p><p[^>]*>([^<]*)<\/p><p[^>]*>Med Aid#:\s*([^<]*)<\/p><p[^>]*>([^<]*)<\/p><p[^>]*>([^<]*)<\/p>/g; let m;
-    while ((m = re.exec(h))) out.push({ unid: m[1], role: m[2].trim(), name: m[3].trim(), id: m[4].trim(), plan: m[5].trim(), member: m[6].trim(), acc: m[7].trim(), file: m[8].trim() });
+    while ((m = re.exec(h))) out.push({ unid: m[1], role: m[2].trim(), name: tidy(m[3].trim()), id: m[4].trim(), plan: m[5].trim(), member: m[6].trim(), acc: m[7].trim(), file: m[8].trim() });
     return out;
   }
   const looksLikeLogin = (res, t) => res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400) || /names\.nsf\?Login|name="Password"/i.test(t.slice(0, 4000));
@@ -142,7 +143,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
   // A new patient, saved the way eMD's own calendar quick form saves one (recorded 30/11/2026): the form fields are posted as a short "DASshorty" document, then eMD's create-patient agent is called with that document's ID.
   const clean = (v, n) => String(v == null ? "" : v).replace(/\$[~|]\$/g, " ").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
   async function createPatient(p, doctorLabel, startWall, endWall, doctorId) {
-    const nameRe = /^[A-Za-z\s]+$/, first = clean(p.first, 60), last = clean(p.last, 60), id = clean(p.id, 20), cell = clean(p.cell, 20), email = clean(p.email, 120), gen = p.gender === "Male" || p.gender === "Female" ? p.gender : "";
+    const nameRe = /^[A-Za-z\s]+$/, first = tidy(clean(p.first, 60)), last = tidy(clean(p.last, 60)), id = clean(p.id, 20), cell = clean(p.cell, 20), email = clean(p.email, 120), gen = p.gender === "Male" || p.gender === "Female" ? p.gender : "";
     if (!first || !last) throw fail(400, "Enter the patient's first name and surname.");
     if (!nameRe.test(first) || !nameRe.test(last)) throw fail(400, "eMD only accepts letters and spaces in a patient's name.");
     if (!id) throw fail(400, "Enter the ID number, the birthday or the passport number.");
@@ -260,7 +261,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
     if (!values.length || values.length > 12) throw fail(400, "Pick who to create.");
     const t = await agent("createPatList=" + values.map(v => v + "$|$").join("") + " $$ destSource=MeanCalendarAutoMem $$ MEANCalstartdatetime=" + startWall + " $$ MEANCalenddatetime=" + endWall + " $$ ", "MemberValidationCreatePat", "", 90000);
     for (const part of t.trim().split("$|$")) { const v = part.split("$~$"); if (v.length > 1 && /MEAN_AUTOMEMBER_PATIENT/.test(v[1])) { let j; try { j = JSON.parse(v[0]); } catch { continue; } const pl = j && j.payload || {}, ids = [].concat(pl.patunid || []), fn = [].concat(pl.firstname || []), ln = [].concat(pl.lastname || []);
-      const out = ids.map((u, i) => ({ unid: String(u).toUpperCase(), name: ((fn[i] || "") + " " + (ln[i] || "")).trim() })).filter(x => /^[0-9A-F]{32}$/.test(x.unid)); if (out.length) { cache.clear(); topCache.t = 0; return out; } } }
+      const out = ids.map((u, i) => ({ unid: String(u).toUpperCase(), name: tidy(((fn[i] || "") + " " + (ln[i] || "")).trim()) })).filter(x => /^[0-9A-F]{32}$/.test(x.unid)); if (out.length) { cache.clear(); topCache.t = 0; return out; } } }
     throw fail(502, "eMD did not confirm creating the patient. Check eMD before trying again, so nobody is entered twice.");
   }
   // eMD's Visit Queue page (menu "Visit Queue"): the open visits per doctor. Read-only: the same list agent the page loads (LoadVisitQueue), parsed into rows.
@@ -272,7 +273,7 @@ module.exports = function makeEmd({ dataDir, fetchImpl }) {
       for (const row of d.split(/<p class='col-lg-12 col-md-6 col-sm-12 '/).slice(1)) {
         const when = /<strong>(\d{4})\/(\d\d)\/(\d\d) (\d\d:\d\d)<\/strong><br>([^<]*)/.exec(row), u = /LoadInclusivePatientMain\('read', '([0-9A-Fa-f]{32})'/.exec(row); if (!when || !u) continue;
         const name = /LoadInclusivePatientMain\('read'[^>]*>\s*<i[^>]*title="([^"]*)"[^>]*>[^<]*<\/i>\s*([^<]*)</.exec(row), id = /ID:\s*([^<]*)<\/p>\s*<p[^>]*>([^<]*)<\/p>/.exec(row), ma = /Medical Aid No:\s*([^<]*)</.exec(row), acc = /Acc No:\s*([^<]*)</.exec(row), mod = /Last modified:\s*([^<]*)</.exec(row), vis = /loadVisitinfo\('[0-9A-Fa-f]{32}',\s*'claimIndex','([0-9A-Fa-f]{32})'/.exec(row);
-        out.push({ unid: u[1].toUpperCase(), visit: vis ? vis[1].toUpperCase() : "", doctor, doctorRole: role, date: when[1] + "-" + when[2] + "-" + when[3], time: when[4], status: strip(when[5]), name: name ? strip(name[2]) : "", role: name ? strip(name[1]) : "", id: id ? strip(id[1]) : "", plan: id ? strip(id[2]) : "", member: ma ? strip(ma[1]) : "", acc: acc ? strip(acc[1]) : "", file: "", modified: mod ? strip(mod[1]) : "" });
+        out.push({ unid: u[1].toUpperCase(), visit: vis ? vis[1].toUpperCase() : "", doctor, doctorRole: role, date: when[1] + "-" + when[2] + "-" + when[3], time: when[4], status: strip(when[5]), name: name ? tidy(strip(name[2])) : "", role: name ? strip(name[1]) : "", id: id ? strip(id[1]) : "", plan: id ? strip(id[2]) : "", member: ma ? strip(ma[1]) : "", acc: acc ? strip(acc[1]) : "", file: "", modified: mod ? strip(mod[1]) : "" });
       }
     }
     return out;

@@ -471,6 +471,29 @@
   $("bnBack").onclick = function () { api("POST", "/api/sync/restore", { uids: Object.keys(B.sel) }).then(function () { toast("Put back on every PC"); D.key = ""; D.list = ""; loadBin(true); }, function (e) { toast(e.message, true); loadBin(true); }); };
 
   // ---------- settings ----------
+  // ---------- tidy names ----------
+  var tnTimer = null;
+  function tnEsc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function tnLoad() {
+    $("tnState").textContent = "Looking…";
+    api("GET", "/api/names").then(function (r) {
+      var l = $("tnList"); $("tnGo").hidden = !r.items.length; $("tnState").textContent = r.items.length ? r.items.length + " to tidy" : "All names are already tidy.";
+      l.innerHTML = r.items.map(function (i) { return '<label class="chk"><input type="checkbox" checked data-k="' + tnEsc(i.key) + '"> ' + tnEsc((i.old.first + " " + i.old.last).trim()) + " → <b>" + tnEsc((i.to.first + " " + i.to.last).trim()) + '</b> <span class="muted">' + tnEsc(i.from) + "</span></label>"; }).join("");
+      if (r.job && r.job.running) tnPoll();
+    }).catch(function (e) { $("tnState").textContent = e.message || "Could not look"; });
+  }
+  function tnPoll() {
+    clearTimeout(tnTimer);
+    api("GET", "/api/names/job").then(function (j) {
+      $("tnState").textContent = (j.running ? "Correcting " : "Corrected ") + j.done + " of " + j.total + (j.failed.length ? " · " + j.failed.length + " could not be changed: " + j.failed[0].why : "");
+      if (j.running) tnTimer = setTimeout(tnPoll, 1500); else tnLoad();
+    });
+  }
+  $("tnLoad").onclick = tnLoad;
+  $("tnGo").onclick = function () {
+    var keys = Array.prototype.map.call($("tnList").querySelectorAll("input:checked"), function (x) { return x.getAttribute("data-k"); }); if (!keys.length) return;
+    api("POST", "/api/names/apply", { keys: keys }).then(tnPoll).catch(function (e) { toast(e.message || "Could not start"); });
+  };
   function loadSettings() {
     loadClaude();
     api("GET", "/api/settings").then(function (s) { $("stWatch").checked = s.watch; $("stPics").checked = s.convertImages; $("stAfter").value = s.afterImport; $("stDays").value = s.keepDays; });

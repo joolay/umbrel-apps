@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-dicom-server
 category: productivity
 name: DICOM Server
-version: "1.7.0"
+version: "1.8.0"
 tagline: Receive, store and view dental X-rays on your own Umbrel
 description: >-
   A private DICOM server (PACS) for the practice, built on Orthanc. Imaging software such as Handy Dentist sends X-rays and photos to it over the network
@@ -22,8 +22,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: >-
-  Possibly the same patient, on the PC Sync page, now also finds records whose names differ by a few letters, or with first name and surname the other way round. Compare the X-rays and details, then merge or choose Different people. A merge can be undone. Family members on one account and people with different ID numbers are left out. Nothing is merged by itself. DS Viewer Sync 1.4.0 shows the same list on a PC.
+releaseNotes: "Names are now written with a capital first letter and the rest small (also after - and '), for example Smith-Jones and O'Brien, when patients are imported, edited, added or corrected from BDS. New Settings > Tidy names lists people already stored another way and corrects only the ones you tick."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-dicom-server/icon.svg

@@ -1,4 +1,5 @@
 "use strict";
+const tidy = require("./tidyname");
 // What BDS Database keeps on the Umbrel: ONLY the clinical notes and imaging saved through this app, keyed to the eMD record (UNID),
 // plus a small label (name, ID number, plan) so the list is readable. Nothing is ever hard-deleted: notes and images are hidden into a bin an admin can restore from.
 // <data>/patients/<UNID>/{patient.json, notes.json, imaging.json, images/<id>}
@@ -21,7 +22,7 @@ module.exports = function makeStore(dataDir) {
 
   function upsertPatient(row) {                    // row comes from a live eMD search done by the server, never from the browser
     const d = dir(row.unid), f = path.join(d, "patient.json"), cur = rj(f, null);
-    const p = { unid: row.unid, label: { name: clean(row.name, 120), id: clean(row.id, 40), plan: clean(row.plan, 80) }, acc: clean(row.acc, 30), file: clean(row.file, 30), createdAt: cur ? cur.createdAt : now(), updatedAt: now() }; if (cur && cur.address) p.address = cur.address;      // kept when the patient is opened again
+    const p = { unid: row.unid, label: { name: tidy(clean(row.name, 120)), id: clean(row.id, 40), plan: clean(row.plan, 80) }, acc: clean(row.acc, 30), file: clean(row.file, 30), createdAt: cur ? cur.createdAt : now(), updatedAt: now() }; if (cur && cur.address) p.address = cur.address;      // kept when the patient is opened again
     wj(f, p); return p;
   }
   function setAddress(unid, a) {      // the address typed in New patient; eMD's quick form has no address, so it is kept here with the notes
@@ -137,5 +138,11 @@ module.exports = function makeStore(dataDir) {
   }
   const bin = () => { const out = []; for (const p of listPatients(true)) { for (const n of notesOf(p.unid).notes) if (n.deleted) out.push({ kind: "note", unid: p.unid, patient: p.label.name, id: n.id, text: n.text.slice(0, 80), deleted: n.deleted }); for (const i of imgOf(p.unid).items) if (i.deleted) out.push({ kind: "image", unid: p.unid, patient: p.label.name, id: i.id, text: i.name, deleted: i.deleted }); for (const c of chartOf(p.unid).items) if (c.deleted) out.push({ kind: "chart", unid: p.unid, patient: p.label.name, id: c.id, text: "Tooth " + c.tooth + " · " + c.label, deleted: c.deleted }); } return out; };
 
-  return { upsertPatient, setAddress, patient, listPatients, recentList, touchRecent, clearRecent, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, fixesOf, setSurfaceFix, CONDITIONS, IMG_TYPES, MIME, UNID };
+  // the small name labels kept here are only copies of eMD's: write them the practice's way once (owner, 18/12/2026); eMD itself is never changed from here
+  function tidyLabels() {
+    let n = 0; try { for (const u of fs.readdirSync(ROOT)) { if (!UNID.test(u)) continue; const f = path.join(ROOT, u, "patient.json"), p = rj(f, null); if (p && p.label && p.label.name && tidy(p.label.name) !== p.label.name) { p.label.name = tidy(p.label.name); wj(f, p); n++; } } } catch { /* next start */ }
+    const l = recentList(); if (l.some(x => x.name && tidy(x.name) !== x.name)) { for (const x of l) if (x.name) x.name = tidy(x.name); wj(RECENT, l); n++; }
+    return n;
+  }
+  return { tidyLabels, upsertPatient, setAddress, patient, listPatients, recentList, touchRecent, clearRecent, notesOf, addNote, editNote, binNote, imgOf, addImage, editImage, binImage, imageFile, bin, chartOf, addChart, editChart, binChart, fixesOf, setSurfaceFix, CONDITIONS, IMG_TYPES, MIME, UNID };
 };

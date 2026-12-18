@@ -308,6 +308,18 @@ const fake = http.createServer((req, res) => {
       sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27821234567@s.whatsapp.net", id: "RX2", fromMe: false }, message: { reactionMessage: { key: { id: tid }, text: "" } } }] }); await new Promise(r => setTimeout(r, 50));
       assert.ok(!(await th()).find(x => x.id === tid).rx, "removed reactions disappear");
     }
+    { // WhatsApp Web fallback: behind BDS's own sign-in, only for people with WhatsApp access, passed on to the browser app with its key
+      const seen = []; const up = require("http").createServer((rq, rs) => { seen.push({ url: rq.url, key: rq.headers["x-key"], cookie: rq.headers.cookie, tok: rq.headers["x-gd-token"] }); rs.writeHead(200, { "content-type": "text/html" }); rs.end("<b>viewer</b>"); });
+      await new Promise(r => up.listen(0, "127.0.0.1", r)); const upPort = up.address().port;
+      assert.strictEqual((await call("GET", "/whatsapp-web/view", null, "")).s, 401, "sign in first"); assert.strictEqual((await call("GET", "/whatsapp-web/view", null, T.rec)).s, 403, "only people with WhatsApp access");
+      assert.strictEqual((await call("GET", "/whatsapp-web/view", null, T.assistant)).s, 503, "not installed yet"); assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.web, false);
+      fs.writeFileSync(path.join(process.env.DATA_DIR, "whatsapp-browser.json"), JSON.stringify({ url: "http://127.0.0.1:" + upPort, key: "K".repeat(64) })); await new Promise(r => setTimeout(r, 2100));
+      const v = await call("GET", "/whatsapp-web/view?x=1", null, T.assistant); assert.strictEqual(v.s, 200); assert.strictEqual(v.t, "<b>viewer</b>");
+      assert.deepStrictEqual([seen[0].url, seen[0].key, seen[0].cookie, seen[0].tok], ["/view?x=1", "K".repeat(64), undefined, undefined], "passed on with the browser app's key, not the person's sign-in");
+      assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.web, true); assert.strictEqual((await call("GET", "/api/whatsapp/inbox", null, T.assistant)).j.web, true);
+      assert.strictEqual((await call("GET", "/whatsapp-web/websockify", null, T.rec)).s, 403); up.close(); up.closeAllConnections();
+      fs.rmSync(path.join(process.env.DATA_DIR, "whatsapp-browser.json"), { force: true });
+    }
     const sv = await call("POST", "/api/whatsapp/save-image", { id: "DOC12345", unid: UNID }, T.assistant); assert.ok([415, 403].includes(sv.s), "a file that is not a photo or PDF is not saved to the patient: " + sv.s);
     const sv2 = await call("POST", "/api/whatsapp/save-image", { id: "IMG12345", unid: UNID }, T.assistant); console.log("save-image", sv2.s); assert.ok([201, 403].includes(sv2.s));
     assert.ok(wa.sweep(Date.now() + 400 * 864e5) >= 2, "old shared files are removed after the keep period"); assert.strictEqual((await call("GET", "/api/whatsapp/media/IMG12345", null, T.assistant)).s, 404);

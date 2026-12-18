@@ -1,0 +1,6 @@
+{
+  "id": "install-joolay-bds-whatsapp-web",
+  "title": "Install BDS WhatsApp Web",
+  "summary": "Adds BDS WhatsApp Web, the real WhatsApp Web in a locked-down browser on the Umbrel, opened from BDS Database. It runs only while someone has it open. App Updater installs it once umbrelOS lists it.",
+  "ops": [ { "op": "install-app", "id": "joolay-bds-whatsapp-web" } ]
+}
