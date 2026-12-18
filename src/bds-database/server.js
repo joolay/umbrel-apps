@@ -283,10 +283,10 @@ async function api(req, res, p, user, url) {
     }
     if (p === "/api/whatsapp" && m === "GET") { waMatch();
       const o = { enabled: cfg.enabled, connected: s.state === "connected", allowed: ok, web: ok && webBrowser.available(), unread: ok ? wa.unreadTotal() : 0 };
-      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, gateway: s.gateway, baileys: bUpd.info(), cc: cfg.cc, allowedIds: cfg.allowed, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
+      if (can(user, "settings")) Object.assign(o, { state: s.state, number: s.number, name: s.name, error: s.error, linked: s.linked, qrSvg: s.qrSvg, gateway: s.gateway, baileys: bUpd.info(), cc: cfg.cc, blockedIds: cfg.blocked, keepDays: cfg.keepDays, users: accounts.list().filter(u => !u.disabled).map(u => ({ id: u.id, name: u.name || u.email, email: u.email, role: u.role })) });
       return send(res, 200, o);
     }
-    if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "allowed", "keepDays"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed, keepDays: c.keepDays }); }
+    if (p === "/api/whatsapp/config" && m === "PUT") { need(user, "settings"); const b = await J2(); const c = wa.setConfig(Object.fromEntries(["cc", "blocked", "keepDays"].filter(k => k in b).map(k => [k, b[k]]))); audit(user, "whatsapp.config"); return send(res, 200, { ok: true, cc: c.cc, allowedIds: c.allowed, keepDays: c.keepDays }); }
     if (p === "/api/whatsapp/gateway" && m === "POST") { need(user, "settings"); const b = await J2(); await wa.useGateway(!!b.use); audit(user, b.use ? "whatsapp.gateway.on" : "whatsapp.gateway.off"); return send(res, 200, { ok: true }); }
     if (p === "/api/whatsapp/enable" && m === "POST") { need(user, "settings"); const b = await J2(); await wa.setEnabled(!!b.on); audit(user, b.on ? "whatsapp.on" : "whatsapp.off"); return send(res, 200, { ok: true }); }
     if (p === "/api/whatsapp/unlink" && m === "POST") { need(user, "settings"); await wa.stop(true); audit(user, "whatsapp.unlink"); if (wa.config().enabled) await wa.start(); return send(res, 200, { ok: true }); }

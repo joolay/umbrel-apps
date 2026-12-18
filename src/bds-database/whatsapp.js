@@ -16,17 +16,18 @@ module.exports = function whatsapp(opts) {
 
   /* ---------- settings (admin) ---------- */
   let cfg = null;
-  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [], keepDays: [0, 30, 90, 180].includes(Number(j.keepDays)) ? Number(j.keepDays) : 90, viaGateway: !!j.viaGateway, noGateway: !!j.noGateway }; })());
+  const config = () => cfg || (cfg = (() => { const j = readJson(CFG, {}); return { enabled: !!j.enabled, cc: /^\d{1,3}$/.test(String(j.cc || "")) ? String(j.cc) : "27", allowed: Array.isArray(j.allowed) ? j.allowed.filter(x => typeof x === "string").slice(0, 200) : [], blocked: Array.isArray(j.blocked) ? j.blocked.filter(x => typeof x === "string").slice(0, 200) : [], keepDays: [0, 30, 90, 180].includes(Number(j.keepDays)) ? Number(j.keepDays) : 90, viaGateway: !!j.viaGateway, noGateway: !!j.noGateway }; })());
   function setConfig(b) {
     const c = { ...config() };
     if ("enabled" in b) c.enabled = !!b.enabled;
     if ("cc" in b) { const v = String(b.cc || "").replace(/\D/g, ""); if (!/^\d{1,3}$/.test(v)) throw fail(400, "The country code is a number such as 27."); c.cc = v; }
+    if ("blocked" in b) { if (!Array.isArray(b.blocked)) throw fail(400, "Pick people from the list."); c.blocked = [...new Set(b.blocked.map(String))].filter(x => /^[\w-]{4,64}$/.test(x)).slice(0, 200); }
     if ("allowed" in b) { if (!Array.isArray(b.allowed)) throw fail(400, "Pick people from the list."); c.allowed = [...new Set(b.allowed.map(String))].filter(x => /^[\w-]{4,64}$/.test(x)).slice(0, 200); }
     if ("keepDays" in b) { const v = Number(b.keepDays); if (![0, 30, 90, 180].includes(v)) throw fail(400, "Pick 30, 90 or 180 days, or forever."); c.keepDays = v; }
     for (const k of ["viaGateway", "noGateway"]) if (k in b) c[k] = !!b[k];
     cfg = c; writeJson(CFG, c); return c;
   }
-  const isAllowed = u => !!u && (u.role === "admin" || config().allowed.includes(u.id));
+  const isAllowed = u => !!u && (u.role === "admin" || !config().blocked.includes(u.id))   // everyone may use WhatsApp unless an admin switched them off (owner, 18/12/2026);
 
   /* ---------- numbers ---------- */
   function normalise(raw) {      // 082 123 4567, +27 82 123 4567, 0027821234567 -> 27821234567

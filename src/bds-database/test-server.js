@@ -259,11 +259,11 @@ const fake = http.createServer((req, res) => {
       makeWASocket: () => { sk = { ev: new EE(), user: { id: "27821110000:5@s.whatsapp.net", name: "Berea Dental" }, sendMessage: async (jid, c) => { sent.push([jid, c.text]); if (c.audio) voices.push(c); if (c.audio) return { key: { id: "VOICE" + sent.length } }; return { key: { id: "M" + sent.length } }; }, readMessages: async keys => { readSent.push(...keys); }, onWhatsApp: async n => [{ exists: !/^27800/.test(n), jid: n + "@s.whatsapp.net" }], logout: async () => {}, end() {} }; sk.ev.on = sk.ev.on.bind(sk.ev); return sk; } } });
     const voices = [];
     const UA = (await call("GET", "/api/account/me", null, T.assistant)).j.user.id, UR = (await call("GET", "/api/account/me", null, T.rec)).j.user.id;
-    assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.allowed, false);
+    assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.allowed, true, "everyone may use WhatsApp by default");
     const g0 = await call("GET", "/api/whatsapp", null, T.admin); assert.ok(g0.j.users.length >= 3 && g0.j.cc === "27" && !g0.j.qrSvg);
     assert.ok(!("users" in (await call("GET", "/api/whatsapp", null, T.assistant)).j), "only the admin sees the people list and the link details");
-    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA] }, T.assistant)).s, 403); assert.strictEqual((await call("POST", "/api/whatsapp/enable", { on: true }, T.rec)).s, 403);
-    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA] }, T.admin)).s, 200);
+    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { blocked: [UR] }, T.assistant)).s, 403); assert.strictEqual((await call("POST", "/api/whatsapp/enable", { on: true }, T.rec)).s, 403);
+    assert.strictEqual((await call("PUT", "/api/whatsapp/config", { blocked: [UR] }, T.admin)).s, 200);
     assert.strictEqual((await call("POST", "/api/whatsapp/send", { phone: "0821234567", text: "hi" }, T.assistant)).s, 409, "switched off");
     assert.strictEqual((await call("POST", "/api/whatsapp/enable", { on: true }, T.admin)).s, 200); await new Promise(r => setTimeout(r, 50));
     sk.ev.emit("connection.update", { qr: "QR-1" }); await new Promise(r => setTimeout(r, 20));
@@ -329,14 +329,14 @@ const fake = http.createServer((req, res) => {
     {      // ticks: delivered/read times kept; an assistant opening the chat is recorded but sends no blue ticks, a receptionist opening it does (once)
       const o = pt.thread.messages[0], i1 = pt.thread.messages[1]; assert.ok(o.sa && o.da && o.ra, "each tick step has a time");
       assert.strictEqual(readSent.length, 0, "an assistant never sends the patient blue ticks"); assert.ok(i1.rb.some(x => x.r === "assistant"), "the assistant's read is recorded");
-      assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA, UR] }, T.admin)).s, 200);
+      assert.strictEqual((await call("PUT", "/api/whatsapp/config", { blocked: [] }, T.admin)).s, 200);
       await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.admin); assert.strictEqual(readSent.length, 0, "nor does an admin");
       const pr = (await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.rec)).j; await new Promise(r => setTimeout(r, 20));
       assert.deepStrictEqual(readSent.map(k => k.id), ["IN1", "IMG12345", "DOC12345"], "a receptionist opening the chat sends blue ticks for every patient message"); assert.ok(readSent[0].remoteJid === "27821234567@s.whatsapp.net" && readSent[0].fromMe === false);
       await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.rec); await new Promise(r => setTimeout(r, 20)); assert.strictEqual(readSent.length, 3, "only once");
       const after = (await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.admin)).j.thread.messages[1]; assert.ok(after.rs, "blue ticks time kept"); assert.deepStrictEqual(after.rb.map(x => x.r).sort(), ["admin", "assistant", "receptionist"]);
       sk.ev.emit("messages.update", [{ key: { id: "M1" }, update: { status: 0 } }]); assert.strictEqual((await call("GET", `/api/whatsapp/patient/${UNID}`, null, T.admin)).j.thread.messages[0].st, 4, "a read message never goes back to failed");
-      assert.strictEqual((await call("PUT", "/api/whatsapp/config", { allowed: [UA] }, T.admin)).s, 200);
+      assert.strictEqual((await call("PUT", "/api/whatsapp/config", { blocked: [UR] }, T.admin)).s, 200);
     }
     sk.ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "27829998888@s.whatsapp.net", id: "IN2" }, message: { extendedTextMessage: { text: "Hello?" } }, pushName: "Stranger" }] });
     assert.strictEqual((await call("GET", "/api/whatsapp", null, T.assistant)).j.unread, 1);
