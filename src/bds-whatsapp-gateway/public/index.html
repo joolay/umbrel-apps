@@ -31,7 +31,7 @@ var NAMES = { off: "Off", starting: "Starting", qr: "Waiting for a QR scan (see 
 function load() {
   fetch("api/status", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (s) {
     var set = function (id, t) { document.getElementById(id).textContent = t; };
-    set("state", NAMES[s.state] || s.state); set("session", s.linked ? "Linked" : "Not linked"); set("declined", s.declined); set("baileys", s.baileys || "-");
+    set("state", NAMES[s.state] || s.state); set("session", s.linked ? "Linked" : "Not linked"); set("declined", s.declined); set("baileys", (s.baileys || "-") + (s.lib && s.lib.failed ? " (went back from " + s.lib.failed + ")" : ""));
   }).catch(function () { document.getElementById("state").textContent = "Not reachable"; });
 }
 load(); setInterval(load, 5000);

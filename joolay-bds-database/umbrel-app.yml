@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-database
 category: productivity
 name: BDS Database
-version: "0.22.0"
+version: "0.23.0"
 tagline: Patient notes and imaging for Berea Dental Studio
 description: >-
   BDS Database looks patients up live in eMD (read-only, nothing is copied) and keeps only what the practice saves through it: clinical notes and imaging,
@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Works with the new BDS WhatsApp Gateway app: once it is installed, it takes over the WhatsApp link without a new QR code, and incoming calls are declined with a request for a voice note."
+releaseNotes: "You can now react to WhatsApp messages with an emoji (tap the smiley on a message), and the patient's reactions show on the message. If the WhatsApp Gateway had to go back to an earlier Baileys, admins are told."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg

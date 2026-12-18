@@ -192,6 +192,7 @@ module.exports = function whatsapp(opts) {
         function one(m, lidPn) {
           try {
             const k = m.key || {}, jid = String(k.remoteJid || ""); if (!jid || /@g\.us$|@broadcast$|@newsletter$/.test(jid)) return;
+            const rm = m.message && m.message.reactionMessage; if (rm) { reacted(m, rm, jid, lidPn); return; }      // a reaction (17/12/2026): shown on the message, never a message of its own
             const t = textOf(m); if (t == null) return;
             const pn = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || lidPn || "") : jid, num = numOf(pn || jid); if (!/^\d{6,20}$/.test(num)) return;
             const ts = Number(m.messageTimestamp && m.messageTimestamp.low !== undefined ? m.messageTimestamp.low : m.messageTimestamp), at = ts ? ts * 1000 : Date.now();
@@ -244,7 +245,7 @@ module.exports = function whatsapp(opts) {
   async function useGateway(on) { if (!on) return leaveGateway(); setConfig({ noGateway: false }); if (!await moveToGateway() && !remote()) throw fail(409, "BDS WhatsApp Gateway is not running yet."); }
 
   /* ---------- what the routes use ---------- */
-  const status = () => ({ enabled: config().enabled, state: st.state, number: st.number, name: st.name, error: st.error, linked: linkedBefore(), gateway: { available: gw.configured(), using: remote(), version: remote() ? gw.versions().version : "", baileys: remote() ? gw.versions().baileys : "" }, qrSvg: st.state === "qr" ? st.qrSvg : "", seen: Object.assign({}, seen) });
+  const status = () => ({ enabled: config().enabled, state: st.state, number: st.number, name: st.name, error: st.error, linked: linkedBefore(), gateway: { available: gw.configured(), using: remote(), version: remote() ? gw.versions().version : "", baileys: remote() ? gw.versions().baileys : "", lib: remote() ? gw.versions().lib : null }, qrSvg: st.state === "qr" ? st.qrSvg : "", seen: Object.assign({}, seen) });
   async function setEnabled(on) { const c = setConfig({ enabled: on }); if (on) await start(); else await stop(false); return c; }
   const attemptTimes = new Map();
   function rate(userId) { const now = Date.now(), a = (attemptTimes.get(userId) || []).filter(t => now - t < 60e3); a.push(now); attemptTimes.set(userId, a); if (a.length > 20) throw fail(429, "Slow down: WhatsApp can restrict a number that sends too fast."); }
@@ -260,6 +261,22 @@ module.exports = function whatsapp(opts) {
     const m = { id: String((r && r.key && r.key.id) || "l" + Date.now()), d: "out", t, at: Date.now(), by: user.id, byName: String(user.name || user.email || "").slice(0, 60), st: 1 }; if (r && r.status) outStatus(m, r.status);
     if (!addMsg(num, m, jid)) { const k = data().chats[num].msgs.find(x => x.id === m.id); if (k && !k.by) { k.by = m.by; k.byName = m.byName; save(); } }      // WhatsApp's own copy can arrive first
     if (unid) { data().pats[num] = unid; if (!cell) data().links[unid] = num; save(); } return m;
+  }
+  /* reactions (owner, 18/12/2026): m.rx = { them: emoji from the patient, us: emoji from the practice, usBy: who }. An empty reaction removes it. */
+  const REACTIONS = ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F62E}", "\u{1F622}", "\u{1F64F}"];
+  function reacted(m, rm, jid, lidPn) {
+    const k = m.key || {}, rk = rm.key || {}, id = String(rk.id || ""); if (!id) return;
+    const pn = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || lidPn || "") : jid, num = numOf(pn || jid), c = data().chats[num]; if (!c) return;
+    const t = c.msgs.find(x => x.id === id); if (!t) return; const e = String(rm.text || "").slice(0, 16); t.rx = t.rx || {};
+    if (k.fromMe) { if (e) { if (t.rx.us !== e) { t.rx.us = e; t.rx.usBy = ""; } } else { delete t.rx.us; delete t.rx.usBy; } }      // from the practice phone itself
+    else if (e) t.rx.them = e; else delete t.rx.them;
+    if (!t.rx.us && !t.rx.them) delete t.rx; save(); if (opts.onIncoming) opts.onIncoming(num);
+  }
+  async function react(phone, id, emoji, user) {
+    ready(); const num = normalise(phone), c = data().chats[num], m = c && c.msgs.find(x => x.id === String(id || "")); if (!m) throw fail(404, "That message is no longer here.");
+    const e = String(emoji || ""); if (e && REACTIONS.indexOf(e) < 0) throw fail(400, "That reaction is not available.");
+    const jid = c.jid || (num + "@s.whatsapp.net"); await deliver(jid, { react: { text: e, key: { remoteJid: jid, id: m.id, fromMe: m.d === "out" } } });
+    m.rx = m.rx || {}; if (e) { m.rx.us = e; m.rx.usBy = String(user.name || user.email || "").slice(0, 60); } else { delete m.rx.us; delete m.rx.usBy; } if (!m.rx.us && !m.rx.them) delete m.rx; save(); return m;
   }
   const ready = () => { if (st.state !== "connected" || !sock) throw fail(409, "WhatsApp is not connected. Ask the admin to link it in Settings, WhatsApp."); };
   async function sendText(phone, text, user, unid, cell) {      // unid: the patient whose screen it was sent from; cell: sent to the cell number on file (so not saved as an alternative number)
@@ -358,5 +375,5 @@ module.exports = function whatsapp(opts) {
   const boot = () => { try { sweep(); } catch {} const t = setInterval(() => { try { sweep(); } catch {} }, 6 * 3600e3); if (t.unref) t.unref(); const own = () => { if (config().enabled && (remote() || linkedBefore())) start().catch(() => {}); };
     if (!remote() && !config().noGateway && gw.configured()) moveToGateway().catch(() => {}); else own();
     const g = setInterval(() => { moveToGateway().catch(() => {}); }, 15000); if (g.unref) g.unref(); };
-  return { useGateway, moveToGateway, config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, sendVoice, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
+  return { useGateway, moveToGateway, config, setConfig, isAllowed, normalise, status, setEnabled, start, stop, sendText, sendVoice, react, REACTIONS, thread, media, profile, sweep, linkPatient, phoneOf, inbox, unreadTotal, onIncomingMsg, flush, boot, markRead, readElsewhere, patientOf, notePatient, matchFromCalendar, matchPatients, addCands, candidates, choose, unmatched, minorChat, pname, onChange, _inject: o => Object.assign(opts, o), _st: st, _merge: mergeChat };
 };

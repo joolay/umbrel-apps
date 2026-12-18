@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-whatsapp-gateway
 category: productivity
 name: BDS WhatsApp Gateway
-version: "1.0.0"
+version: "1.1.0"
 tagline: Holds the practice's WhatsApp link for BDS Database
 description: >-
   Keeps the practice's WhatsApp connection running on its own, so it stays linked while BDS Database is updated. Install BDS Database first: the Gateway
@@ -17,7 +17,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "First version: holds the WhatsApp link for BDS Database and declines incoming calls with a request for a voice note."
+releaseNotes: "Keeps the last working Baileys beside the newest one and switches back by itself if the new one cannot connect within five minutes. Baileys updates are now checked and released automatically every day."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-whatsapp-gateway/icon.svg

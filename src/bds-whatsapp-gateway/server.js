@@ -25,7 +25,7 @@ module.exports = function makeGateway({ dataDir, bdsDir, lib, logger, apiUrl, re
     try {
       if (!same(req.headers.authorization)) return send(res, 401, '{"message":"No."}');
       const u = new URL(req.url, "http://x"), p = u.pathname;
-      if (p === "/poll" && req.method === "GET") return send(res, 200, JSON.stringify({ ...(await link.poll(Number(u.searchParams.get("after")) || 0, Number(u.searchParams.get("rev") ?? -1), waitMs)), version, baileys: baileys() }));
+      if (p === "/poll" && req.method === "GET") return send(res, 200, JSON.stringify({ ...(await link.poll(Number(u.searchParams.get("after")) || 0, Number(u.searchParams.get("rev") ?? -1), waitMs)), version, baileys: link.snapshot().lib.version || baileys() }));
       if (req.method !== "POST") return send(res, 404, '{"message":"Not found."}');
       const b = wire.unpack(await body(req));
       if (p === "/start") await link.start();
@@ -45,7 +45,7 @@ module.exports = function makeGateway({ dataDir, bdsDir, lib, logger, apiUrl, re
     const p = new URL(req.url, "http://x").pathname;
     if (p === "/healthz") return send(res, 200, '{"ok":true}');
     if (p === "/api/version") return send(res, 200, JSON.stringify(versionInfo.info()));
-    if (p === "/api/status") { const s = link.snapshot(); return send(res, 200, JSON.stringify({ state: s.state, adopted: s.adopted, linked: s.linked, declined: s.declined, version, baileys: baileys() })); }
+    if (p === "/api/status") { const s = link.snapshot(); return send(res, 200, JSON.stringify({ state: s.state, adopted: s.adopted, linked: s.linked, declined: s.declined, version, baileys: s.lib.version || baileys(), lib: s.lib })); }
     const f = path.join(PUB, p === "/" ? "index.html" : path.basename(p));
     fs.readFile(f, (e, data) => { if (e) return send(res, 404, '{"message":"Not found."}'); res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" }); res.end(data); });
   });

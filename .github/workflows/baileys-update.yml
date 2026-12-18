@@ -1,0 +1,71 @@
+# Automatic Baileys updates for BDS WhatsApp Gateway (owner, 18/12/2026).
+# Every day: if npm has a newer Baileys release (same major version, not a pre-release), put it into the Gateway, keep the build that was
+# working as "baileys-previous" (the Gateway switches back to it by itself if the new one cannot connect), run the tests, bump the Gateway's
+# patch version, commit straight to main and start the image build. Majors and pre-releases are left for a person (BDS already pushes a notice).
+name: Baileys update
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Look for a newer Baileys
+        id: pick
+        working-directory: src/bds-whatsapp-gateway
+        run: |
+          latest=$(npm view @whiskeysockets/baileys version)
+          current=$(node -p "require('./package.json').dependencies['@whiskeysockets/baileys']")
+          echo "npm: $latest, Gateway: $current"
+          if node -e '
+            const [l, c] = process.argv.slice(1), p = v => /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
+            const a = p(l), b = p(c); if (!a || !b) process.exit(1);
+            if (a[1] !== b[1]) process.exit(1);
+            for (let i = 2; i <= 4; i++) { if (+a[i] !== +b[i]) process.exit(+a[i] > +b[i] ? 0 : 1); }
+            process.exit(1)' "$latest" "$current"; then
+            echo "update=yes" >> "$GITHUB_OUTPUT"; echo "latest=$latest" >> "$GITHUB_OUTPUT"; echo "current=$current" >> "$GITHUB_OUTPUT"
+          else
+            echo "update=no" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Put it in and test it
+        if: steps.pick.outputs.update == 'yes'
+        working-directory: src/bds-whatsapp-gateway
+        env:
+          LATEST: ${{ steps.pick.outputs.latest }}
+          CURRENT: ${{ steps.pick.outputs.current }}
+        run: |
+          set -e
+          npm pkg set "dependencies.@whiskeysockets/baileys=$LATEST" "dependencies.baileys-previous=npm:@whiskeysockets/baileys@$CURRENT"
+          npm install --package-lock-only --no-audit --no-fund
+          npm ci --omit=dev --no-audit --no-fund
+          node -e 'import("@whiskeysockets/baileys").then(m => { const M = m.default && !m.makeWASocket ? m.default : m; for (const k of ["useMultiFileAuthState", "DisconnectReason", "downloadMediaMessage"]) if (!(M[k] || m[k])) { console.error("missing " + k); process.exit(1); } if (!(m.makeWASocket || m.default)) process.exit(1); console.log("baileys loads"); })'
+          npm test
+          # the Gateway's own patch version, in every place it lives
+          old=$(node -p "require('./package.json').version"); new=$(node -p "const v=require('./package.json').version.split('.'); v[2]=+v[2]+1; v.join('.')")
+          sed -i "s/\"version\": \"$old\"/\"version\": \"$new\"/" package.json
+          node -e "const f='package-lock.json',l=JSON.parse(require('fs').readFileSync(f));l.version='$new';l.packages[''].version='$new';require('fs').writeFileSync(f,JSON.stringify(l,null,2)+'\n')"
+          cd ../../joolay-bds-whatsapp-gateway
+          sed -i "s/^version: \"$old\"/version: \"$new\"/; s#bds-whatsapp-gateway:$old#bds-whatsapp-gateway:$new#" umbrel-app.yml docker-compose.yml
+          sed -i "s#^releaseNotes: .*#releaseNotes: \"Baileys updated to $LATEST automatically (the previous build, $CURRENT, stays as the fallback).\"#" umbrel-app.yml
+          grep -n "^version\|^releaseNotes" umbrel-app.yml; grep -n "image:" docker-compose.yml
+      - name: Commit to main and build the image
+        if: steps.pick.outputs.update == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.pick.outputs.latest }}
+        run: |
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add -A src/bds-whatsapp-gateway joolay-bds-whatsapp-gateway
+          git commit -m "BDS WhatsApp Gateway: Baileys $LATEST (automatic update)"
+          git push origin HEAD:main
+          gh workflow run build-images.yml --ref main
