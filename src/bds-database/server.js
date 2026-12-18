@@ -119,7 +119,10 @@ const FEATURES = [
 ];
 const KEYS = FEATURES.map(f => f[0]), ADMIN_ONLY = ["settings", "bin"];
 const autoMem = new Map();
-const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => k !== "calendar.book" && k !== "calendar.new" && k !== "calendar.edit" && k !== "patients.create"), receptionist: ["search", "queue", "benefits", "calendar", "recall", "img.read", "img.write", "launchpad", "launchpad.edit"] };
+/* Defaults (owner, 18/12/2026): EVERY feature, present or future, is on for every role unless it is listed here as off-by-default. Add a new feature to FEATURES and it is on for all users
+   (and on for saved access lists too, see `fresh` below) until the admin unticks it in Settings > Access. Never list a new feature here unless the owner asks for it to start off. */
+const OFF = { assistant: ["calendar.book", "calendar.new", "calendar.edit", "patients.create"], receptionist: ["calendar.book", "calendar.new", "calendar.edit", "patients.create", "visits", "notes.read", "notes.write", "chart.read", "chart.write"] };
+const DEFAULTS = { doctor: KEYS.slice(), assistant: KEYS.filter(k => !OFF.assistant.includes(k)), receptionist: KEYS.filter(k => !OFF.receptionist.includes(k)) };
 const NEWKEYS = ["launchpad", "launchpad.edit", "recall"];   // introduced in 0.10.0: a saved access list that predates them gets them switched on
 const ACCESS_FILE = path.join(DATA_DIR, "access.json");
 let accessCache = null, accessSig = "";
