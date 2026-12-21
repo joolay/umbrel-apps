@@ -233,19 +233,7 @@ body.lp-over .lphead{display:flex;align-items:center;justify-content:space-betwe
 body.lp-over #lpwrap iframe{flex:1;min-height:0;width:100%;max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;box-shadow:0 18px 50px rgba(15,23,42,.35)}
 body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;position:absolute;top:72px;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:calc(100% - 16px);max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;color:#4a5468}
 .lpload i{width:34px;height:34px;border-radius:50%;border:3px solid #e1e5ee;border-top-color:var(--accent,#3b6df0);animation:lpspin .8s linear infinite}@keyframes lpspin{to{transform:rotate(360deg)}}
-/* phone held upright: a small tab hides or brings back the side docks (remembered on the account) */
-#dkt{display:none}
-@media (max-width:700px) and (orientation:portrait){
-#dkt{display:flex;align-items:center;justify-content:center;position:fixed;left:0;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:31;width:22px;height:48px;padding:0;border:1px solid var(--glass-line);border-left:0;border-radius:0 12px 12px 0;background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:var(--text,inherit);font-size:16px;line-height:1;cursor:pointer;opacity:.85}
-body.dk-min #docks .vdock{display:none!important}
-}
-/* phone held upright (owner, 24/12/2026): the side docks are slim so they cover as little of the screen as possible */
-@media (max-width:700px) and (orientation:portrait){
-.vdock:not(.bottom){padding:5px 3px;gap:3px;border-radius:0 12px 12px 0;opacity:.92}
-.vdock:not(.bottom) button{width:32px;height:32px;flex:0 0 32px;min-height:0;border-radius:10px}
-.vdock:not(.bottom) button svg{height:18px;width:auto;max-width:100%}
-}
-</style>
+.bgk{display:inline-block;padding:1px 8px;border-radius:8px;margin-right:4px}.bg-covered td,.bgk.bg-covered{background:rgba(52,211,153,.22)}.bg-not td,.bgk.bg-not{background:rgba(248,113,113,.26)}.bg-custom td,.bgk.bg-custom{background:rgba(251,191,36,.3)}.bgtab td,.bgtab th{border-top:1px solid rgba(128,128,128,.25)}</style>
 </head>
 <body>
 <header class="topbar">
@@ -264,7 +252,7 @@ body.dk-min #docks .vdock{display:none!important}
   <button class="tb-btn" data-theme-toggle aria-label="Switch theme"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg></button>
   <button id="logout" data-logout hidden>Sign out</button>
 </header>
-<button id="dkt" type="button" aria-label="Hide or show the docks" title="Hide or show the docks">‹</button><div id="docks"><nav class="vdock" id="vdock" aria-label="Sections" hidden>
+<div id="docks"><nav class="vdock" id="vdock" aria-label="Sections" hidden>
   <button type="button" data-act="main" data-v="home" aria-label="Patients" title="Patients"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M17 13.8c2.4.2 4 1.9 4 4.2"/></svg></button>
   <button type="button" data-act="main" data-v="queue" id="vdq" aria-label="Visit queue" title="Visit queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4.5h7M9 3h6v3H9zM6.5 5.5h-.5a1.5 1.5 0 0 0-1.5 1.5v12.5A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.5V7A1.5 1.5 0 0 0 18 5.5h-.5M8.5 12l1.6 1.6 3-3.2M8.5 17h7"/></svg></button>
   <button type="button" data-act="main" data-v="calendar" id="vdcal" aria-label="Calendar" title="Calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>
@@ -1889,38 +1877,57 @@ body.dk-min #docks .vdock{display:none!important}
   /* ---------- Benefit Guide (owner, 18/12/2026): what each researched medical aid pays for in basic dentistry ---------- */
   var BG = { data: null, err: "", scheme: "", option: "" };
   function loadGuide() { render(); if (BG.data) return; api("api/guide").then(function (j) { BG.data = j; if (S.view === "guide") render(); }).catch(function (e) { BG.err = e.message || "Could not load the guide."; if (S.view === "guide") render(); }); }
+  function bgMoney(n) { return n == null ? "" : "R " + Number(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, " ").replace(".", ","); }
+  function bgTable(tb) {
+    var st = { covered: "Covered", not: "Not covered", custom: "Custom amount" };
+    var h = '<div class="card"><b>Dentists (practice 054), ' + esc(tb.year) + '</b><div class="hint">Based on the ' + esc(tb.year) + " benefit year. " + tb.rows.length + ' codes. <span class="bgk bg-covered">Covered</span> <span class="bgk bg-not">Not covered</span> <span class="bgk bg-custom">Custom amount</span></div>';
+    h += '<label style="margin-top:6px"><input type="search" id="bgq" placeholder="Find a code or word" value="' + esc(BG.q || "") + '"></label><div style="overflow-x:auto"><table class="bgtab" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="text-align:left;padding:4px 6px">Code</th><th style="text-align:right;padding:4px 6px">Paid</th><th style="text-align:left;padding:4px 6px">Limitations</th></tr></thead><tbody>';
+    var q = (BG.q || "").toLowerCase(), n = 0;
+    tb.rows.forEach(function (r) { if (q && (r.code + " " + r.desc + " " + r.rule).toLowerCase().indexOf(q) < 0) return; n++;
+      h += '<tr class="bg-' + r.status + '" title="' + esc(st[r.status]) + '"><td style="padding:4px 6px;vertical-align:top"><b>' + esc(r.code) + "</b>" + (r.desc ? "<br><small>" + esc(r.desc) + "</small>" : "") + '</td><td style="padding:4px 6px;text-align:right;vertical-align:top;white-space:nowrap">' + (r.status === "not" ? "Not covered" : r.amount != null ? esc(bgMoney(r.amount)) : r.status === "custom" ? "Custom amount" : "") + '</td><td style="padding:4px 6px;vertical-align:top">' + esc(r.rule) + "</td></tr>"; });
+    if (!n) h += '<tr><td colspan="3" class="hint" style="padding:8px">Nothing matches.</td></tr>';
+    return h + "</tbody></table></div></div>";
+  }
   function renderGuide() {
     var g = BG.data, h = '<div class="row calbar"><b>Benefit Guide</b></div>';
     if (BG.err) return $("#main").innerHTML = h + '<p class="empty">' + esc(BG.err) + "</p>";
     if (!g) return $("#main").innerHTML = h + '<p class="empty">Loading…</p>';
     var mark = { yes: "Covered", limited: "Limits apply", no: "Not covered", none: "Not in the guide" };
-    var schemes = {}; g.GUIDE.forEach(function (m) { var k = m.scheme || m.name; (schemes[k] = schemes[k] || []).push(m); });
-    var done = Object.keys(schemes), todo = (g.NOT_RESEARCHED || []).filter(function (n) { return !schemes[n]; });
+    var S_ = {}; function sc(n) { return S_[n] || (S_[n] = { entries: [], tables: [] }); }
+    g.GUIDE.forEach(function (m) { sc(m.scheme || m.name).entries.push(m); }); (g.tables || []).forEach(function (t) { sc(t.scheme).tables.push(t); });
+    var done = Object.keys(S_), todo = (g.NOT_RESEARCHED || []).filter(function (n) { return !S_[n]; });
     var all = done.map(function (n) { return [n, true]; }).concat(todo.map(function (n) { return [n, false]; })).sort(function (a, b) { return a[0].localeCompare(b[0]); });
     if (!BG.scheme || !all.some(function (x) { return x[0] === BG.scheme; })) BG.scheme = "";
     h += '<div class="card"><label>Medical aid<select id="bgscheme"><option value="">Choose a medical aid…</option>' + all.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === BG.scheme ? " selected" : "") + ">" + esc(x[0]) + (x[1] ? "" : " (not researched yet)") + "</option>"; }).join("") + "</select></label>";
-    var entries = BG.scheme ? schemes[BG.scheme] : null, opts = [];
-    if (entries) entries.forEach(function (m) { (m.options && m.options.length ? m.options : [m.name]).forEach(function (o) { opts.push({ name: o, m: m }); }); (m.extra || []).forEach(function (x) { opts.push({ name: x.name, m: m, text: x.text }); }); });
+    var cur = BG.scheme ? S_[BG.scheme] : null, opts = [], names = {};
+    function addOpt(name, o) { var k = name.toLowerCase(); if (!names[k]) { names[k] = { name: name, entry: null, extra: null, tables: [] }; opts.push(names[k]); } var x = names[k]; if (o.entry) x.entry = o.entry; if (o.extra) x.extra = o.extra; if (o.table) x.tables.push(o.table); }
+    if (cur) { cur.entries.forEach(function (m) { (m.options && m.options.length ? m.options : [m.name]).forEach(function (o) { addOpt(o, { entry: m }); }); (m.extra || []).forEach(function (x) { addOpt(x.name, { extra: x }); }); });
+      cur.tables.forEach(function (t) { addOpt(t.option || "All plans", { table: t }); }); }
     if (opts.length && !opts.some(function (o) { return o.name === BG.option; })) BG.option = opts.length === 1 ? opts[0].name : "";
     if (opts.length) h += '<label>Plan<select id="bgoption">' + (opts.length > 1 ? '<option value="">Choose a plan…</option>' : "") + opts.map(function (o) { return '<option value="' + esc(o.name) + '"' + (o.name === BG.option ? " selected" : "") + ">" + esc(o.name) + "</option>"; }).join("") + "</select></label>";
     h += "</div>";
     if (!BG.scheme) h += '<p class="hint">' + esc(g.NOTE) + "</p>";
-    else if (!entries) h += '<div class="card"><b>' + esc(BG.scheme) + '</b><p class="hint">This medical aid has not been researched yet, so there is nothing to show. Its recall interval in the Recall list is 6 months until you set it.</p></div>';
+    else if (!cur) h += '<div class="card"><b>' + esc(BG.scheme) + '</b><p class="hint">This medical aid has not been researched yet, so there is nothing to show. Its recall interval in the Recall list is 6 months until you set it.</p></div>';
     else {
       var pick = opts.filter(function (o) { return o.name === BG.option; })[0];
       if (!pick) h += '<p class="hint">Choose a plan to see its benefits.</p>';
-      else if (pick.text) h += '<div class="card"><b>' + esc(pick.name) + '</b><p>' + esc(pick.text) + "</p></div>";
       else {
-        var m = pick.m;
-        h += '<div class="card"><b>' + esc(BG.scheme) + " · " + esc(pick.name) + "</b>" + (m.year ? ' <small class="hint">' + m.year + "</small>" : "") + '<dl class="kv2" style="margin-top:6px"><dt>Cleanings</dt><dd>' + esc(m.cleanings) + "</dd><dt>Fillings</dt><dd>" + esc(m.fillings) + "</dd><dt>Extractions</dt><dd>" + esc(m.extractions) + "</dd>" +
-          g.CODES.map(function (c) { var x = m.codes[c.code] || { state: "none", text: "Not in the guide" }; return "<dt>" + esc(c.code) + '</dt><dd><b>' + mark[x.state] + "</b>: " + esc(x.text) + (c.what ? ' <small class="hint">(' + esc(c.what) + ")</small>" : "") + "</dd>"; }).join("") + "<dt>Also</dt><dd>" + esc(m.other) + '</dd></dl><div class="hint">Source: <a href="' + esc(m.url || "#") + '" target="_blank" rel="noopener">' + esc(m.source) + "</a></div></div>";
+        var tb = pick.tables.slice().sort(function (a, b) { return b.year - a.year; })[0];      // the newest year for this plan
+        if (!tb && BG.scheme) { var any = cur.tables.filter(function (t) { return !t.option; }).sort(function (a, b) { return b.year - a.year; })[0]; if (any) tb = any; }      // a table for all of the aid's plans
+        if (tb) h += bgTable(tb);
+        if (pick.extra) h += '<div class="card"><b>' + esc(pick.extra.name) + "</b><p>" + esc(pick.extra.text) + "</p></div>";
+        if (pick.entry) { var m = pick.entry;
+          h += '<div class="card"><b>' + (tb ? "Summary" : esc(BG.scheme) + " · " + esc(pick.name)) + "</b>" + (m.year ? ' <small class="hint">' + m.year + "</small>" : "") + '<dl class="kv2" style="margin-top:6px"><dt>Cleanings</dt><dd>' + esc(m.cleanings) + "</dd><dt>Fillings</dt><dd>" + esc(m.fillings) + "</dd><dt>Extractions</dt><dd>" + esc(m.extractions) + "</dd>" +
+            g.CODES.map(function (c) { var x = m.codes[c.code] || { state: "none", text: "Not in the guide" }; return "<dt>" + esc(c.code) + '</dt><dd><b>' + mark[x.state] + "</b>: " + esc(x.text) + (c.what ? ' <small class="hint">(' + esc(c.what) + ")</small>" : "") + "</dd>"; }).join("") + "<dt>Also</dt><dd>" + esc(m.other) + '</dd></dl><div class="hint">Source: <a href="' + esc(m.url || "#") + '" target="_blank" rel="noopener">' + esc(m.source) + "</a></div></div>"; }
+        if (!tb && !pick.entry && !pick.extra) h += '<p class="hint">Nothing is stored for this plan yet.</p>';
       }
     }
     h += '<p class="hint">' + esc(g.NOTE) + "</p>";
     h += '<p class="hint">' + (g.source === "app" ? "From the BDS Benefit Guide app" + (g.appVersion ? " (version " + esc(g.appVersion) + ")" : "") + "." : g.source === "cache" ? "The BDS Benefit Guide app is not answering, so this is its last copy." : "Install the BDS Benefit Guide app to update this guide without updating BDS. This is the copy built into BDS.") + "</p>";
     $("#main").innerHTML = h;
+    var qi = $("#bgq"); if (qi) qi.oninput = function () { BG.q = this.value; var pos = this.selectionStart; renderGuide(); var n = $("#bgq"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
   }
-  document.addEventListener("change", function (e) { var t = e.target; if (!t || S.view !== "guide") return; if (t.id === "bgscheme") { BG.scheme = t.value; BG.option = ""; renderGuide(); } else if (t.id === "bgoption") { BG.option = t.value; renderGuide(); } });
+  document.addEventListener("change", function (e) { var t = e.target; if (!t || S.view !== "guide") return; if (t.id === "bgscheme") { BG.scheme = t.value; BG.option = ""; BG.q = ""; renderGuide(); } else if (t.id === "bgoption") { BG.option = t.value; BG.q = ""; renderGuide(); } });
   function go(v, back) { if (!back) pushHist(v); if (v === "home" && !back) { S.rows = null; S.q = ""; }   /* tapping Patients starts fresh: this replaces the old Clear button */ S.view = v; if (v !== "patient") hideLp(); markDock(); if (v !== "calendar") document.body.classList.remove("cal-combo", "cal-emb", "cal-day"); if (v === "home") loadRecent().then(render, render); else if (v === "queue") loadQueue(); else if (v === "recall") loadRecall(); else if (v === "guide") loadGuide(); else if (v === "calendar") { if (!S.cal.date) S.cal.date = iso(new Date()); loadCal(); } else render(); window.scrollTo(0, 0); }
   function setTok(t) { try { var inLocal = localStorage.getItem(TOKEN) !== null; (inLocal ? localStorage : sessionStorage).setItem(TOKEN, t); if (inLocal) sessionStorage.removeItem(TOKEN); } catch (e) {} }
   function pwDialog() {
@@ -2095,13 +2102,6 @@ body.dk-min #docks .vdock{display:none!important}
     return loadRecent();
   }).then(function () { if (can("calendar")) go("calendar"); else render(); startPending(); pollEmd(); pollWa();  if (QA) QA.offer(); })   /* the app starts on the calendar */.catch(function (e) { if (e.status === 401 || e.status === 403) location.reload(); else $("#main").innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
 })();
-
-  /* phone upright: hide / show the side docks */
-  (function () { var b = document.getElementById("dkt"); if (!b) return;
-    function paint(min) { document.body.classList.toggle("dk-min", min); b.textContent = min ? "\u203a" : "\u2039"; }
-    var iv = setInterval(function () { if (S && S.me) { clearInterval(iv); paint(((S.me.prefs || {}).dockMin) === "1"); } }, 300);
-    b.addEventListener("click", function () { var min = !document.body.classList.contains("dk-min"); paint(min); try { S.me.prefs = S.me.prefs || {}; S.me.prefs.dockMin = min ? "1" : "0"; api("api/prefs", "PUT", { dockMin: min ? "1" : "0" }).catch(function () {}); } catch (e) {} });
-  })();
 </script>
 </body>
 </html>
