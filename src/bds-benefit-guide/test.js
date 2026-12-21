@@ -10,7 +10,7 @@ const get = (port, p, auth) => new Promise((ok, bad) => http.get({ port, path: p
   const ap = g.api.address().port, wp = g.web.address().port;
   assert.strictEqual((await get(ap, "/guide")).s, 401, "no key, no guide"); assert.strictEqual((await get(ap, "/guide", "Bearer nope")).s, 401);
   const r = await get(ap, "/guide", "Bearer " + g.key); assert.strictEqual(r.s, 200); const j = JSON.parse(r.b);
-  assert.ok(j.GUIDE.length >= 6 && j.CODES.map(c => c.code).join() === "8937,8131,8132,8941" && j.appVersion && j.NOTE);
+  assert.ok(j.GUIDE.every(m => m.scheme && m.options.length), "every entry has its scheme and plan list"); assert.ok(j.GUIDE.length >= 6 && j.CODES.map(c => c.code).join() === "8937,8131,8132,8941" && j.appVersion && j.NOTE);
   assert.ok(g.announce()); const a = JSON.parse(fs.readFileSync(path.join(bds, "benefit-guide.json"), "utf8")); assert.deepStrictEqual(a, { url: "http://x:3953", key: g.key });
   assert.strictEqual(fs.readFileSync(path.join(data, "api-key"), "utf8").trim(), g.key, "the key is kept");
   const st = JSON.parse((await get(wp, "/api/status")).b); assert.strictEqual(st.linked, true); assert.ok(st.aids.length >= 6);
