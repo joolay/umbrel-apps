@@ -18,7 +18,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "The WhatsApp screen no longer has a WhatsApp Web button (the hosted WhatsApp Web belongs to its own app). Every new feature is now on for all users by default until you untick it in Settings > Access. The Benefit Guide tab now reads its guide from the new BDS Benefit Guide app, so the guide can be updated without updating BDS (the built-in copy is used until that app is installed). Also: recall reminders over WhatsApp with free times from the diary, Recall list, WhatsApp for everyone by default."
+releaseNotes: "Benefit Guide: pick the medical aid from a list, then the plan from a second list, and the benefits for that plan are shown. Every new feature is now on for all users by default until you untick it in Settings > Access. The Benefit Guide tab now reads its guide from the new BDS Benefit Guide app, so the guide can be updated without updating BDS (the built-in copy is used until that app is installed). Also: recall reminders over WhatsApp with free times from the diary, Recall list, WhatsApp for everyone by default."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-database/icon.svg
