@@ -11,26 +11,20 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Benefit Guide">
 <title>BDS Benefit Guide</title>
-<style>:root{--accent:#0f766e;--accent-2:#2dd4bf}main{max-width:560px;margin:auto;padding:16px}dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}dd{margin:0;font-weight:600}li{margin:4px 0}</style>
+<style>:root{--accent:#0f766e;--accent-2:#2dd4bf}main{max-width:900px;margin:auto;padding:12px 12px 80px}label{display:block;margin:6px 0}select,input,textarea{box-sizing:border-box;max-width:100%}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:end}.row>*{flex:1 1 140px}.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl th{text-align:left;padding:4px 6px;position:sticky;top:var(--dock-h,56px)}.tbl td{padding:3px 4px;border-top:1px solid #8883}
+.tbl input,.tbl select{width:100%;padding:4px}.s-covered td{background:rgba(52,211,153,.22)}.s-not td{background:rgba(248,113,113,.25)}.s-custom td{background:rgba(251,191,36,.28)}
+.key{display:inline-block;padding:2px 8px;border-radius:8px;font-size:12px;margin-right:6px}.k-covered{background:rgba(52,211,153,.4)}.k-not{background:rgba(248,113,113,.45)}.k-custom{background:rgba(251,191,36,.5)}.wrap{overflow-x:auto}
+.msg{padding:8px;border-radius:8px;margin:6px 0;background:#8882}.err{background:rgba(248,113,113,.3)}</style>
 </head>
 <body>
 <main>
-  <div class="card" style="padding:16px">
-    <h1>BDS Benefit Guide</h1>
-    <dl><dt>Linked to BDS</dt><dd id="linked">Checking…</dd><dt>Guide edition</dt><dd id="ed">-</dd></dl>
-    <p>BDS Database shows this guide in its Benefit Guide tab. A new version of this app updates the guide; BDS Database does not need an update.</p>
-    <h3>Medical aids in the guide</h3><ul id="aids"></ul>
-    <p id="nr"></p>
+  <div class="card" style="padding:14px">
+    <div class="row"><b style="flex:2 1 200px;font-size:18px">BDS Benefit Guide</b><label style="flex:0 0 auto"><span class="btn primary" id="upl">Upload PDF, Excel or CSV</span><input type="file" id="file" accept=".pdf,.csv,.tsv,.txt,.xlsx" hidden></label><button class="btn" id="new" type="button">New table</button><button class="btn" id="set" type="button">Settings</button></div>
+    <div id="msg"></div>
   </div>
+  <div id="view"></div>
 </main>
-<script>
-fetch("api/status").then(function (r) { return r.json(); }).then(function (s) {
-  var e = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
-  document.getElementById("linked").textContent = s.linked ? "Yes" : "Not yet (install BDS Database first)";
-  document.getElementById("ed").textContent = s.guide;
-  document.getElementById("aids").innerHTML = s.aids.map(function (a) { return "<li><b>" + e(a.name) + "</b> " + e(a.year) + "<br><small>" + e(a.source) + "</small></li>"; }).join("");
-  document.getElementById("nr").textContent = "Not researched yet: " + s.notResearched.join(", ") + ".";
-}).catch(function () { document.getElementById("linked").textContent = "Cannot reach the app"; });
-</script>
+<script src="app.js"></script>
 </body>
 </html>
