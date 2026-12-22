@@ -8,7 +8,7 @@ services:
       APP_PORT: 3949
 
   web:
-    image: ghcr.io/joolay/bds-whatsapp-gateway:1.1.1
+    image: ghcr.io/joolay/bds-whatsapp-gateway:1.1.2
     restart: on-failure
     stop_grace_period: 10s
     volumes:
