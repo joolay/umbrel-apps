@@ -17,7 +17,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Upload a medical aid's PDF, Excel or CSV file and it is read into an editable table of dentist (054) codes: covered, not covered or custom amount, the rand amount paid and the limitations, for the benefit year in the file. PDFs and unusual layouts are read by Claude with your own Anthropic key (Settings in the app); you check the draft before saving. BDS Database shows the saved tables in its Benefit Guide tab."
+releaseNotes: "Editable tables of dentist (054) codes per medical aid, plan and year (covered, not covered or custom amount, rand paid, limitations), shown colour-coded in BDS Database. Upload CSV or Excel files here, or hand a provider PDF to Claude in chat: Claude drops the table into the feed repo and this app imports it by itself within about 5 minutes and it goes live straight away. Everything can still be edited by hand here."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-benefit-guide/icon.svg

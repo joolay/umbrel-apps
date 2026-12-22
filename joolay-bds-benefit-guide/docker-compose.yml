@@ -17,3 +17,4 @@ services:
       - ${UMBREL_ROOT}/app-data/joolay-bds-database/data:/bds
     environment:
       - JOOLZAPP_DASHBOARD=hidden
+      - POCKETBASE_APP_ID=bds-benefit-guide

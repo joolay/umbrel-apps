@@ -22,6 +22,5 @@ const get = (port, p, auth) => new Promise((ok, bad) => http.get({ port, path: p
   assert.strictEqual((await put(wp, "/api/tables", "PUT", { scheme: "", year: 2026, rows: [] })).s, 400);
   assert.strictEqual((await put(wp, "/api/tables", "GET")).j.tables.length, 1);
   const g2 = JSON.parse((await get(ap, "/guide", "Bearer " + g.key)).b); assert.strictEqual(g2.tables.length, 1); assert.strictEqual(g2.tables[0].rows[0].amount, 300); assert.strictEqual(g2.tables[0].practice, "054");
-  assert.strictEqual((await put(wp, "/api/settings", "PUT", { apiKey: "sk-ant-" + "y".repeat(30) })).j.hasKey, true); assert.ok(!JSON.stringify((await put(wp, "/api/settings", "GET")).j).includes("yyyyy"));
   g.close(); fs.rmSync(d, { recursive: true, force: true }); console.log("benefit guide app tests passed");
 })().catch(e => { console.error(e); process.exit(1); });

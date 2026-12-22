@@ -1,12 +1,12 @@
 (function () {
   "use strict";
   var $ = function (s) { return document.querySelector(s); }, esc = function (t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
-  var T = { list: [], sch: "", opt: "", year: "", ed: null, settings: null, view: "tables" };
+  var T = { list: [], sch: "", opt: "", year: "", ed: null, view: "tables" };
   function api(p, m, b) { return fetch(p, { method: m || "GET", headers: b ? { "content-type": "application/json" } : {}, body: b ? JSON.stringify(b) : undefined }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.message || "Something went wrong (" + r.status + ")"); return j; }); }); }
   function say(t, bad) { $("#msg").innerHTML = t ? '<div class="msg' + (bad ? " err" : "") + '">' + esc(t) + "</div>" : ""; }
   function load() { return api("api/tables").then(function (j) { T.list = j.tables; render(); }).catch(function (e) { say(e.message, true); }); }
   var KEY = '<span class="key k-covered">Covered</span><span class="key k-not">Not covered</span><span class="key k-custom">Custom amount</span>';
-  function render() { if (T.view === "settings") return renderSettings(); if (T.ed) return renderEditor(); renderList(); }
+  function render() { if (T.ed) return renderEditor(); renderList(); }
   function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
   function renderList() {
     var schs = uniq(T.list.map(function (t) { return t.scheme; })).sort(), h = '<div class="card" style="padding:14px"><label>Medical aid<select id="fs"><option value="">Choose a medical aid…</option>' + schs.map(function (s) { return '<option' + (s === T.sch ? " selected" : "") + ">" + esc(s) + "</option>"; }).join("") + "</select></label>";
@@ -43,15 +43,6 @@
     var d = T.ed; if (!d || !$("#e-s")) return; d.scheme = $("#e-s").value; d.option = $("#e-o").value; d.year = +$("#e-y").value || "";
     document.querySelectorAll("#view tbody tr").forEach(function (tr) { var r = d.rows[+tr.dataset.i]; if (!r) return; r.code = tr.querySelector(".c-code").value.trim(); r.desc = tr.querySelector(".c-desc").value; r.status = tr.querySelector(".c-st").value; var a = tr.querySelector(".c-amt").value.trim(); r.amount = r.status === "not" || a === "" ? null : a; r.rule = tr.querySelector(".c-rule").value; });
   }
-  function renderSettings() {
-    var s = T.settings || {};
-    $("#view").innerHTML = '<div class="card" style="padding:14px"><b>Reading PDFs and unusual files</b><p class="hint">CSV and Excel files with columns such as code, description, amount, cover and rule are read without AI. PDFs and other layouts are read by Claude using your own Anthropic key, kept only in this app and never shown again. Whatever it reads is a draft that you check before saving.</p>' +
-      '<label>Anthropic API key ' + (s.hasKey ? "(saved, ends in " + esc(s.last4) + ")" : "(none yet)") + '<input id="k" type="password" autocomplete="off" placeholder="' + (s.hasKey ? "Type a new key to replace it" : "sk-ant-…") + '"></label><label>Model<input id="m" value="' + esc(s.model || "") + '"></label><div class="row"><button class="btn primary" id="ks" type="button">Save</button>' + (s.hasKey ? '<button class="btn" id="kc" type="button">Remove the key</button>' : "") + '<button class="btn" id="kb" type="button">Back</button></div></div>';
-    $("#ks").onclick = function () { api("api/settings", "PUT", { apiKey: $("#k").value, model: $("#m").value }).then(function (j) { T.settings = j; say("Saved."); renderSettings(); }).catch(function (e) { say(e.message, true); }); };
-    if ($("#kc")) $("#kc").onclick = function () { api("api/settings", "PUT", { clearKey: true }).then(function (j) { T.settings = j; renderSettings(); }); };
-    $("#kb").onclick = function () { T.view = "tables"; say(""); render(); };
-  }
-  $("#set").onclick = function () { api("api/settings").then(function (j) { T.settings = j; T.view = "settings"; T.ed = null; render(); }); };
   $("#new").onclick = function () { T.view = "tables"; T.ed = { scheme: "", option: "", year: new Date().getFullYear(), rows: [{ code: "", desc: "", status: "custom", amount: null, rule: "" }] }; say(""); render(); };
   $("#file").onchange = function () {
     var f = this.files[0]; this.value = ""; if (!f) return; if (f.size > 25e6) return say("That file is too large (25 MB at most).", true);
