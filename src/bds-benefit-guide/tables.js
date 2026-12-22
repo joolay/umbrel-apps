@@ -1,23 +1,15 @@
 "use strict";
-// The editable tariff / benefit tables (one per scheme, plan and year), the uploaded originals, the AI settings, and the import that turns a file into a DRAFT table.
+// The editable tariff / benefit tables (one per scheme, plan and year), the uploaded originals, and the import that turns a file into a DRAFT table.
 // Nothing an import finds is live until the owner has looked at it and saved it.
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const parse = require("./parse"), { clean } = parse;
 
 module.exports = function makeTables({ dataDir, fetchImpl, now = Date.now }) {
-  const FILE = path.join(dataDir, "tables.json"), SET = path.join(dataDir, "settings.json"), FILES = path.join(dataDir, "files");
+  const FILE = path.join(dataDir, "tables.json"), FILES = path.join(dataDir, "files");
   const fail = (status, m) => Object.assign(new Error(m), { status });
   let cache = null; const drafts = new Map();
   const load = () => { if (cache) return cache; try { const j = JSON.parse(fs.readFileSync(FILE, "utf8")); cache = { tables: Array.isArray(j.tables) ? j.tables : [] }; } catch { cache = { tables: [] }; } return cache; };
   const save = () => { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(FILE + ".tmp", JSON.stringify(load())); fs.renameSync(FILE + ".tmp", FILE); };
-  const settings = () => { try { const j = JSON.parse(fs.readFileSync(SET, "utf8")); return { apiKey: String(j.apiKey || ""), model: clean(j.model, 60) || "claude-sonnet-5-5" }; } catch { return { apiKey: "", model: "claude-sonnet-5-5" }; } };
-  function setSettings(b) {
-    const s = settings(); if (b.clearKey) s.apiKey = ""; else if (typeof b.apiKey === "string" && b.apiKey.trim()) { const k = b.apiKey.trim(); if (!/^[\w-]{20,300}$/.test(k)) throw fail(400, "That does not look like an API key."); s.apiKey = k; }
-    if (typeof b.model === "string" && b.model.trim()) s.model = clean(b.model, 60);
-    fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(SET + ".tmp", JSON.stringify(s), { mode: 0o600 }); fs.renameSync(SET + ".tmp", SET); return view();
-  }
-  const view = () => { const s = settings(); return { hasKey: !!s.apiKey, last4: s.apiKey ? s.apiKey.slice(-4) : "", model: s.model }; };
-  const ai = require("./ai")({ getSettings: settings, fetchImpl });
 
   function cleanRows(rows) {
     const seen = new Set(), out = []; if (!Array.isArray(rows)) throw fail(400, "The table has no rows.");
@@ -52,11 +44,11 @@ module.exports = function makeTables({ dataDir, fetchImpl, now = Date.now }) {
     const ext = name.toLowerCase().replace(/^.*\./, ""); if (!["pdf", "csv", "tsv", "txt", "xlsx"].includes(ext)) throw fail(400, "Upload a PDF, Excel (.xlsx) or CSV file. (An old .xls file: save it as .xlsx first.)");
     let r = null, via = "columns";
     try { r = await parse.fromFile({ name, type, buf }); } catch (e) { if (ext === "xlsx") throw fail(400, "That Excel file could not be opened: " + String(e.message).slice(0, 100)); throw e; }
-    if (!r) { via = "ai"; r = ext === "pdf" ? await ai.pdf(buf) : await ai.text(await parse.asText(buf, name)); }
+    if (!r) throw fail(422, ext === "pdf" ? "PDFs are not read here. Send the PDF to Claude in your chat and it will add the table for you (it lands here by itself)." : "The columns in that file were not recognised. Send it to Claude in your chat and it will add the table for you, or rename the columns code, description, cover, amount and rule.");
     if (!r.rows.length) throw fail(422, "No dentist (054) codes were found in that file.");
     fs.mkdirSync(FILES, { recursive: true }); const stored = crypto.randomBytes(6).toString("hex") + "-" + name; fs.writeFileSync(path.join(FILES, stored), buf);
     const id = crypto.randomBytes(8).toString("hex"), d = { draftId: id, scheme: r.scheme || "", option: r.option || "", year: r.year || 0, rows: r.rows, via, skipped: r.skipped || 0, notes: r.notes || "", file: { name, size: buf.length, at: now(), stored } };
     drafts.set(id, d); if (drafts.size > 20) drafts.delete(drafts.keys().next().value); return d;
   }
-  return { list, get, put, remove, forGuide, importFile, settings: view, setSettings };
+  return { list, get, put, remove, forGuide, importFile };
 };

@@ -10,7 +10,7 @@ LABEL org.opencontainers.image.source=https://github.com/joolay/umbrel-apps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY --from=deps /app/node_modules ./node_modules
-COPY server.js guide.js version.js tables.js parse.js ai.js ./
+COPY server.js guide.js version.js tables.js parse.js inbox.js status-feed.js ./
 COPY public ./public
 ENV PORT=3952 API_PORT=3953 DATA_DIR=/data BDS_DIR=/bds NODE_ENV=production
 EXPOSE 3952 3953

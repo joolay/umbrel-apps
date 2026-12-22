@@ -9,6 +9,7 @@ module.exports = function makeGuideApp({ dataDir, bdsDir, apiUrl, guide, fetchIm
   const keyFile = path.join(dataDir, "api-key"); let key = ""; try { key = fs.readFileSync(keyFile, "utf8").trim(); } catch {}
   if (key.length < 40) { key = crypto.randomBytes(32).toString("hex"); fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(keyFile, key, { mode: 0o600 }); }
   const tables = require("./tables")({ dataDir, fetchImpl });
+  const inbox = require("./inbox")({ dataDir, tables, fetchImpl, log: m => console.log(m) });
   const payload = () => ({ tables: tables.forGuide(), appVersion: version, VERSION: g.VERSION, CODES: g.CODES, GUIDE: g.GUIDE, NOT_RESEARCHED: g.NOT_RESEARCHED, NOTE: g.NOTE });
   function announce() {
     const f = path.join(bdsDir, "benefit-guide.json"), body = JSON.stringify({ url: apiUrl, key });
@@ -34,19 +35,17 @@ module.exports = function makeGuideApp({ dataDir, bdsDir, apiUrl, guide, fetchIm
       if (mm && m === "DELETE") { tables.remove(mm[1]); return send(res, 200, '{"ok":true}'); }
       if (p === "/api/tables" && m === "PUT") { const t = tables.put(await readJson(req)); return send(res, 200, JSON.stringify(t)); }
       if (p === "/api/import" && m === "POST") return send(res, 200, JSON.stringify(await tables.importFile(await readJson(req))));
-      if (p === "/api/settings" && m === "GET") return send(res, 200, JSON.stringify(tables.settings()));
-      if (p === "/api/settings" && m === "PUT") return send(res, 200, JSON.stringify(tables.setSettings(await readJson(req))));
     } catch (e) { return send(res, e.status || 500, JSON.stringify({ message: String(e.message || e).slice(0, 200) })); }
     if (p === "/healthz") return send(res, 200, '{"ok":true}');
     if (p === "/api/version") return send(res, 200, JSON.stringify(versionInfo.info()));
-    if (p === "/api/status") return send(res, 200, JSON.stringify({ version, guide: g.VERSION, linked: fs.existsSync(path.join(bdsDir, "benefit-guide.json")), aids: g.GUIDE.map(m => ({ name: m.name, year: m.year, source: m.source })), tables: tables.list().length, notResearched: g.NOT_RESEARCHED }));
+    if (p === "/api/status") return send(res, 200, JSON.stringify({ version, guide: g.VERSION, linked: fs.existsSync(path.join(bdsDir, "benefit-guide.json")), aids: g.GUIDE.map(m => ({ name: m.name, year: m.year, source: m.source })), tables: tables.list().length, inbox: inbox.status(), notResearched: g.NOT_RESEARCHED }));
     const f = path.join(PUB, p === "/" ? "index.html" : path.basename(p));
     fs.readFile(f, (e, data) => { if (e) return send(res, 404, '{"message":"Not found."}'); res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" }); res.end(data); });
   });
   let t = null;
-  const boot = () => { announce(); t = setInterval(announce, 15000); if (t.unref) t.unref(); };
+  const boot = () => { if (!fetchImpl) { inbox.start(); try { require("./status-feed")({ dataDir, getPayload: async () => ({ app: "bds-benefit-guide", version, tables: tables.list(), inbox: inbox.status() }) }); } catch {} } announce(); t = setInterval(announce, 15000); if (t.unref) t.unref(); };
   const close = () => { clearInterval(t); api.close(); web.close(); api.closeAllConnections(); web.closeAllConnections(); };
-  return { api, web, key, announce, boot, close, payload };
+  return { api, web, key, announce, boot, close, payload, inbox };
 };
 
 if (require.main === module) {
