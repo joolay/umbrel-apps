@@ -1,9 +1,15 @@
 {
   "name": "bds-benefit-guide",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "BDS Benefit Guide: what each medical aid pays for in basic dentistry, served to BDS Database so the guide updates without a BDS release.",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "test": "node test.js" },
-  "license": "MIT"
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js && node test-tables.js && node test-inbox.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "read-excel-file": "^9.3.30"
+  }
 }

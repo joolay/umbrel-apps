@@ -261,7 +261,7 @@ const fake = http.createServer((req, res) => {
     const voices = [];
     {      // Benefit Guide: read-only facts for anyone who can search; every card names its source
       const bg = await call("GET", "/api/guide", null, T.rec); assert.strictEqual(bg.s, 200); assert.deepStrictEqual(bg.j.CODES.map(c => c.code), ["8937", "8131", "8132", "8941"]);
-      assert.ok(bg.j.GUIDE.length >= 6 && bg.j.GUIDE.every(m => m.cleanings && m.source && /^https:/.test(m.url) && bg.j.CODES.every(c => m_ok(m.codes[c.code]))));
+      assert.ok(bg.j.GUIDE.every(m => m.scheme && Array.isArray(m.options) && m.options.length), "scheme and plan lists for the dropdowns"); assert.ok(bg.j.GUIDE.length >= 6 && bg.j.GUIDE.every(m => m.cleanings && m.source && /^https:/.test(m.url) && bg.j.CODES.every(c => m_ok(m.codes[c.code]))));
     }
     {      // recall list: only people whose role has "recall" see it; only an admin edits the medical aid table
       const g = await call("GET", "/api/recall", null, T.admin); assert.strictEqual(g.s, 200); assert.ok(Array.isArray(g.j.rows) && g.j.codes.includes("8159"));

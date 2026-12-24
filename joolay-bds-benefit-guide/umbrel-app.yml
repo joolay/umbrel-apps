@@ -2,7 +2,7 @@ manifestVersion: 1
 id: joolay-bds-benefit-guide
 category: productivity
 name: BDS Benefit Guide
-version: "1.0.0"
+version: "2.0.0"
 tagline: What each medical aid pays for in basic dentistry
 description: >-
   Holds the Benefit Guide that BDS Database shows in its Benefit Guide tab: cleanings, fillings, extractions and the codes 8937, 8131, 8132 and 8941 for each medical aid
@@ -17,7 +17,7 @@ gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "First version: the guide for Discovery KeyCare, Polmed, Bestmed, Resolution, GEMS and Momentum Ingwe, served to BDS Database."
+releaseNotes: "Editable tables of dentist (054) codes per medical aid, plan and year (covered, not covered or custom amount, rand paid, limitations), shown colour-coded in BDS Database. Upload CSV or Excel files here, or hand a provider PDF to Claude in chat: Claude drops the table into the feed repo and this app imports it by itself within about 5 minutes and it goes live straight away. Everything can still be edited by hand here."
 submitter: joolay
 submission: https://github.com/joolay/umbrel-apps
 icon: https://raw.githubusercontent.com/joolay/umbrel-apps/main/joolay-bds-benefit-guide/icon.svg

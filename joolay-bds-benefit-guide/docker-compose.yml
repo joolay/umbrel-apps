@@ -8,7 +8,7 @@ services:
       APP_PORT: 3952
 
   web:
-    image: ghcr.io/joolay/bds-benefit-guide:1.0.0
+    image: ghcr.io/joolay/bds-benefit-guide:2.0.0
     restart: on-failure
     stop_grace_period: 5s
     volumes:
@@ -17,3 +17,4 @@ services:
       - ${UMBREL_ROOT}/app-data/joolay-bds-database/data:/bds
     environment:
       - JOOLZAPP_DASHBOARD=hidden
+      - POCKETBASE_APP_ID=bds-benefit-guide
