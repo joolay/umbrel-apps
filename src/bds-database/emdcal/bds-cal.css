@@ -625,3 +625,9 @@ html body .cal-week-view .cal-event .bds-q,html body .cal-day-view .cal-event .b
 html body .cal-day-view .bds-date{text-align:center;font-weight:700;font-size:calc(17px / var(--bdsz,1));padding:8px 10px;color:var(--text,#1b2233);background:var(--glass-strong,rgba(255,255,255,.78));border-bottom:1px solid var(--glass-line,rgba(255,255,255,.65))}
 @media(pointer:coarse){html body .cal-event,html body .cal-event *,html body .cal-event-container{touch-action:pan-x pan-y!important;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
 html body .bds-held{outline:3px solid var(--accent,#3b6df0);box-shadow:0 10px 26px rgba(15,23,42,.35)}
+
+/* month view (owner, 24/12/2026): every day column is the same width whatever the names in it (long names are cut with "..."), the header row and the first week are never cut off */
+.cal-month-view .cal-header,.cal-month-view .cal-cell-row{display:grid!important;grid-auto-flow:column!important;grid-auto-columns:minmax(0,1fr)!important}
+.cal-month-view .cal-header>*,.cal-month-view .cal-day-cell{min-width:0!important;width:auto!important;max-width:none!important;flex:none!important;overflow:hidden!important;box-sizing:border-box}
+.cal-month-view .bds-mlist{overflow:hidden}
+@media (max-width:700px) and (orientation:portrait){.cal-month-view{overflow-y:hidden!important}.cal-month-view .cal-day-cell{min-height:0!important}.bds-mp{font-size:10px}}
