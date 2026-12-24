@@ -415,8 +415,8 @@
     var mv = doc.querySelector(".cal-month-view");
     if (mv) {   /* the weeks share the screen height, so every day has room for several lines */
       var z = parseFloat(root.getAttribute("data-bdsz")) || 1, nr = mv.querySelectorAll(".cal-days .cal-cell-row").length || mv.querySelectorAll(".cal-day-cell").length / 7 || 5, hh = 34;   /* hh: the weekday header row */
-      var avail = ((window.innerHeight || 700) / z) - mv.getBoundingClientRect().top / z - hh - 12, per = Math.max((window.innerHeight || 700) < 520 ? 44 : 96, Math.min(520, Math.floor(avail / nr)));
-      if (mv.getAttribute("data-mh") !== String(per)) { mv.setAttribute("data-mh", String(per)); mv.style.setProperty("--mh", per + "px"); }
+      var avail = ((window.innerHeight || 700) / z) - mv.getBoundingClientRect().top / z - hh - 12, per = Math.max((window.innerHeight || 700) < 520 ? 44 : (window.matchMedia("(max-width:700px) and (orientation:portrait)").matches ? 64 : 96), Math.min(520, Math.floor(avail / nr)));
+      if (mv.getAttribute("data-mh") !== String(per)) { mv.setAttribute("data-mh", String(per)); mv.style.setProperty("--mh", per + "px"); } if (mv.scrollTop) mv.scrollTop = 0;
     }
     [].forEach.call(doc.querySelectorAll("mwl-calendar-month-cell"), function (el) {
       try {

@@ -233,6 +233,12 @@ body.lp-over .lphead{display:flex;align-items:center;justify-content:space-betwe
 body.lp-over #lpwrap iframe{flex:1;min-height:0;width:100%;max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;box-shadow:0 18px 50px rgba(15,23,42,.35)}
 body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;position:absolute;top:72px;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:calc(100% - 16px);max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;color:#4a5468}
 .lpload i{width:34px;height:34px;border-radius:50%;border:3px solid #e1e5ee;border-top-color:var(--accent,#3b6df0);animation:lpspin .8s linear infinite}@keyframes lpspin{to{transform:rotate(360deg)}}
+/* phone held upright (owner, 24/12/2026): the side docks are slim so they cover as little of the screen as possible */
+@media (max-width:700px) and (orientation:portrait){
+.vdock:not(.bottom){padding:5px 3px;gap:3px;border-radius:0 12px 12px 0;opacity:.92}
+.vdock:not(.bottom) button{width:32px;height:32px;flex:0 0 32px;min-height:0;border-radius:10px}
+.vdock:not(.bottom) button svg{height:18px;width:auto;max-width:100%}
+}
 </style>
 </head>
 <body>
