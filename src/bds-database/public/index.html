@@ -233,6 +233,12 @@ body.lp-over .lphead{display:flex;align-items:center;justify-content:space-betwe
 body.lp-over #lpwrap iframe{flex:1;min-height:0;width:100%;max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;box-shadow:0 18px 50px rgba(15,23,42,.35)}
 body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;position:absolute;top:72px;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:calc(100% - 16px);max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;color:#4a5468}
 .lpload i{width:34px;height:34px;border-radius:50%;border:3px solid #e1e5ee;border-top-color:var(--accent,#3b6df0);animation:lpspin .8s linear infinite}@keyframes lpspin{to{transform:rotate(360deg)}}
+/* phone held upright: a small tab hides or brings back the side docks (remembered on the account) */
+#dkt{display:none}
+@media (max-width:700px) and (orientation:portrait){
+#dkt{display:flex;align-items:center;justify-content:center;position:fixed;left:0;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:31;width:22px;height:48px;padding:0;border:1px solid var(--glass-line);border-left:0;border-radius:0 12px 12px 0;background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:var(--text,inherit);font-size:16px;line-height:1;cursor:pointer;opacity:.85}
+body.dk-min #docks .vdock{display:none!important}
+}
 /* phone held upright (owner, 24/12/2026): the side docks are slim so they cover as little of the screen as possible */
 @media (max-width:700px) and (orientation:portrait){
 .vdock:not(.bottom){padding:5px 3px;gap:3px;border-radius:0 12px 12px 0;opacity:.92}
@@ -258,7 +264,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
   <button class="tb-btn" data-theme-toggle aria-label="Switch theme"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg></button>
   <button id="logout" data-logout hidden>Sign out</button>
 </header>
-<div id="docks"><nav class="vdock" id="vdock" aria-label="Sections" hidden>
+<button id="dkt" type="button" aria-label="Hide or show the docks" title="Hide or show the docks">‹</button><div id="docks"><nav class="vdock" id="vdock" aria-label="Sections" hidden>
   <button type="button" data-act="main" data-v="home" aria-label="Patients" title="Patients"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M17 13.8c2.4.2 4 1.9 4 4.2"/></svg></button>
   <button type="button" data-act="main" data-v="queue" id="vdq" aria-label="Visit queue" title="Visit queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4.5h7M9 3h6v3H9zM6.5 5.5h-.5a1.5 1.5 0 0 0-1.5 1.5v12.5A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.5V7A1.5 1.5 0 0 0 18 5.5h-.5M8.5 12l1.6 1.6 3-3.2M8.5 17h7"/></svg></button>
   <button type="button" data-act="main" data-v="calendar" id="vdcal" aria-label="Calendar" title="Calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>
@@ -2051,6 +2057,13 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
     return loadRecent();
   }).then(function () { if (can("calendar")) go("calendar"); else render(); startPending(); pollEmd(); pollWa();  if (QA) QA.offer(); })   /* the app starts on the calendar */.catch(function (e) { if (e.status === 401 || e.status === 403) location.reload(); else $("#main").innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
 })();
+
+  /* phone upright: hide / show the side docks */
+  (function () { var b = document.getElementById("dkt"); if (!b) return;
+    function paint(min) { document.body.classList.toggle("dk-min", min); b.textContent = min ? "\u203a" : "\u2039"; }
+    var iv = setInterval(function () { if (S && S.me) { clearInterval(iv); paint(((S.me.prefs || {}).dockMin) === "1"); } }, 300);
+    b.addEventListener("click", function () { var min = !document.body.classList.contains("dk-min"); paint(min); try { S.me.prefs = S.me.prefs || {}; S.me.prefs.dockMin = min ? "1" : "0"; api("api/prefs", "PUT", { dockMin: min ? "1" : "0" }).catch(function () {}); } catch (e) {} });
+  })();
 </script>
 </body>
 </html>
