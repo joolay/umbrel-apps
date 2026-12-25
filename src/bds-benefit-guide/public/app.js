@@ -15,7 +15,7 @@
     var ys = T.opt === "-" ? [] : of.filter(function (t) { return t.option === T.opt; });
     if (T.sch && T.opt !== "-" && T.opt != null) h += '<label>Year<select id="fy"><option value="">Choose a year…</option>' + ys.map(function (t) { return '<option value="' + t.id + '"' + (t.id === T.year ? " selected" : "") + ">" + t.year + " (" + t.rows + " codes" + (t.file ? ", from " + esc(t.file) : "") + ")</option>"; }).join("") + "</select></label>";
     h += "</div>";
-    if (!T.list.length) h += '<p class="hint">No tables yet. Upload a medical aid\'s PDF, Excel or CSV file, or start an empty table.</p>';
+    if (!T.list.length) h += '<p class="hint">No tables yet. Upload a medical aid\'s Excel or CSV file (or send a PDF to Claude), or start an empty table.</p>';
     $("#view").innerHTML = h;
     $("#fs").onchange = function () { T.sch = this.value; T.opt = "-"; T.year = ""; renderList(); };
     if ($("#fo")) $("#fo").onchange = function () { T.opt = this.value; T.year = ""; if (this.value !== "-") { var m = T.list.filter(function (t) { return t.scheme === T.sch && t.option === T.opt; }); if (m.length === 1) return open(m[0].id); } renderList(); };
@@ -45,7 +45,8 @@
   }
   $("#new").onclick = function () { T.view = "tables"; T.ed = { scheme: "", option: "", year: new Date().getFullYear(), rows: [{ code: "", desc: "", status: "custom", amount: null, rule: "" }] }; say(""); render(); };
   $("#file").onchange = function () {
-    var f = this.files[0]; this.value = ""; if (!f) return; if (f.size > 25e6) return say("That file is too large (25 MB at most).", true);
+    var f = this.files[0]; this.value = ""; if (!f) return;
+    if (/\.pdf$/i.test(f.name)) { say("PDFs are read by Claude, not by this app. Send the PDF to Claude in your chat: it adds the table here by itself within about 5 minutes.", true); alert("PDFs are read by Claude, not by this app.\n\nSend the PDF to Claude in your chat and it adds the table here by itself within about 5 minutes. Excel (.xlsx) and CSV files can be uploaded here."); return; } if (f.size > 25e6) return say("That file is too large (25 MB at most).", true);
     say("Reading " + f.name + "… a PDF can take a minute or two."); T.view = "tables";
     var fr = new FileReader(); fr.onload = function () { var b64 = String(fr.result).split(",")[1] || "";
       api("api/import", "POST", { name: f.name, type: f.type, data: b64 }).then(function (d) {
