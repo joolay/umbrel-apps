@@ -233,17 +233,14 @@ body.lp-over .lphead{display:flex;align-items:center;justify-content:space-betwe
 body.lp-over #lpwrap iframe{flex:1;min-height:0;width:100%;max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;box-shadow:0 18px 50px rgba(15,23,42,.35)}
 body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;position:absolute;top:72px;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:calc(100% - 16px);max-width:760px;border-radius:0 0 18px 18px;background:#fbfcfe;color:#4a5468}
 .lpload i{width:34px;height:34px;border-radius:50%;border:3px solid #e1e5ee;border-top-color:var(--accent,#3b6df0);animation:lpspin .8s linear infinite}@keyframes lpspin{to{transform:rotate(360deg)}}
-.bgk{display:inline-block;padding:1px 8px;border-radius:8px;margin-right:4px}.bg-covered td,.bgk.bg-covered{background:rgba(52,211,153,.22)}.bg-not td,.bgk.bg-not{background:rgba(248,113,113,.26)}.bg-custom td,.bgk.bg-custom{background:rgba(251,191,36,.3)}.bgtab td,.bgtab th{border-top:1px solid rgba(128,128,128,.25)}/* phone held upright: a small tab hides or brings back the side docks (remembered on the account) */
+.bgk{display:inline-block;padding:1px 8px;border-radius:8px;margin-right:4px}.bg-covered td,.bgk.bg-covered{background:rgba(52,211,153,.22)}.bg-not td,.bgk.bg-not{background:rgba(248,113,113,.26)}.bg-custom td,.bgk.bg-custom{background:rgba(251,191,36,.3)}.bgtab td,.bgtab th{border-top:1px solid rgba(128,128,128,.25)}/* phone held upright (owner, 25/12/2026): the docks stay hidden so the screen is all content; a tab in the middle of the left edge brings them out, and they hide again after 4 s without a touch or once a button is chosen */
 #dkt{display:none}
 @media (max-width:700px) and (orientation:portrait){
-#dkt{display:flex;align-items:center;justify-content:center;position:fixed;left:0;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:31;width:22px;height:48px;padding:0;border:1px solid var(--glass-line);border-left:0;border-radius:0 12px 12px 0;background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:var(--text,inherit);font-size:16px;line-height:1;cursor:pointer;opacity:.85}
-body.dk-min #docks .vdock{display:none!important}
-}
-/* phone held upright (owner, 24/12/2026): the side docks are slim so they cover as little of the screen as possible */
-@media (max-width:700px) and (orientation:portrait){
-.vdock:not(.bottom){padding:5px 3px;gap:3px;border-radius:0 12px 12px 0;opacity:.92}
-.vdock:not(.bottom) button{width:32px;height:32px;flex:0 0 32px;min-height:0;border-radius:10px}
-.vdock:not(.bottom) button svg{height:18px;width:auto;max-width:100%}
+#dkt{display:flex;align-items:center;justify-content:center;position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:31;width:22px;height:56px;padding:0;border:1px solid var(--glass-line);border-left:0;border-radius:0 12px 12px 0;background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:var(--text,inherit);font-size:16px;line-height:1;cursor:pointer;opacity:.85}
+body.dk-open #dkt{display:none}
+body:not(.dk-open) #docks .vdock{display:none!important}
+body .wrap,body.dp-left .wrap,body.dkz.dp-left .wrap,body.cal-emb.dp-left .wrap{padding-left:calc(6px + env(safe-area-inset-left,0px))!important}
+body.dp-left .lpwrap,body.lp-tools.dp-left .lpwrap{left:calc(6px + env(safe-area-inset-left,0px))!important}
 }
 </style>
 </head>
@@ -2115,11 +2112,14 @@ body.dk-min #docks .vdock{display:none!important}
   }).then(function () { if (can("calendar")) go("calendar"); else render(); startPending(); pollEmd(); pollWa();  if (QA) QA.offer(); })   /* the app starts on the calendar */.catch(function (e) { if (e.status === 401 || e.status === 403) location.reload(); else $("#main").innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
 })();
 
-  /* phone upright: hide / show the side docks */
+  /* phone upright: the docks come out with the tab and hide after 4 s without a touch or when a button is chosen */
   (function () { var b = document.getElementById("dkt"); if (!b) return;
-    function paint(min) { document.body.classList.toggle("dk-min", min); b.textContent = min ? "\u203a" : "\u2039"; }
-    var iv = setInterval(function () { if (S && S.me) { clearInterval(iv); paint(((S.me.prefs || {}).dockMin) === "1"); } }, 300);
-    b.addEventListener("click", function () { var min = !document.body.classList.contains("dk-min"); paint(min); try { S.me.prefs = S.me.prefs || {}; S.me.prefs.dockMin = min ? "1" : "0"; api("api/prefs", "PUT", { dockMin: min ? "1" : "0" }).catch(function () {}); } catch (e) {} });
+    var t = 0;
+    function shut() { clearTimeout(t); document.body.classList.remove("dk-open"); }
+    function arm() { clearTimeout(t); if (document.body.classList.contains("dk-open")) t = setTimeout(shut, 4000); }
+    b.addEventListener("click", function () { document.body.classList.add("dk-open"); arm(); });
+    document.addEventListener("pointerdown", arm, true); document.addEventListener("touchstart", arm, true);
+    document.getElementById("docks").addEventListener("click", function (e) { if (e.target.closest("button")) setTimeout(shut, 0); });
   })();
 </script>
 </body>
