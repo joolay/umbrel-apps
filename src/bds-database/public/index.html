@@ -238,7 +238,7 @@ body.lp-over .lpload:not([hidden]){display:flex;flex-direction:column;align-item
 @media (max-width:700px) and (orientation:portrait){
 #dkt{display:flex;align-items:center;justify-content:center;position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:31;width:22px;height:56px;padding:0;border:1px solid var(--glass-line);border-left:0;border-radius:0 12px 12px 0;background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:var(--text,inherit);font-size:16px;line-height:1;cursor:pointer;opacity:.85}
 body.dk-open #dkt{display:none}
-body:not(.dk-open) #docks .vdock{display:none!important}
+body:not(.dk-open) #docks .vdock{visibility:hidden!important;pointer-events:none!important;opacity:0!important}   /* hidden but still laid out, so dockScale can stack them one under the other */
 body .wrap,body.dp-left .wrap,body.dkz.dp-left .wrap,body.cal-emb.dp-left .wrap{padding-left:calc(6px + env(safe-area-inset-left,0px))!important}
 body.dp-left .lpwrap,body.lp-tools.dp-left .lpwrap{left:calc(6px + env(safe-area-inset-left,0px))!important}
 }
@@ -2121,6 +2121,9 @@ body.dp-left .lpwrap,body.lp-tools.dp-left .lpwrap{left:calc(6px + env(safe-area
     document.addEventListener("pointerdown", arm, true); document.addEventListener("touchstart", arm, true);
     document.getElementById("docks").addEventListener("click", function (e) { if (e.target.closest("button")) setTimeout(shut, 0); });
   })();
+  /* keep the page below the fixed top bar: if the spacer under it ever ends up shorter than the bar (the first WhatsApp chat was cut off), set it right again */
+  function fixSpacer() { var bar = document.querySelector(".jz-dock") || document.querySelector(".topbar"), sp = bar && bar.nextElementSibling; if (!sp || !sp.classList.contains("topbar-spacer")) return; var h = bar.offsetHeight; if (h && Math.abs(sp.offsetHeight - h) > 1) { sp.style.height = h + "px"; document.documentElement.style.setProperty("--dock-h", h + "px"); } }
+  setInterval(fixSpacer, 1000); ["orientationchange", "pageshow", "focus"].forEach(function (e) { window.addEventListener(e, function () { setTimeout(fixSpacer, 50); }); });
 </script>
 </body>
 </html>
