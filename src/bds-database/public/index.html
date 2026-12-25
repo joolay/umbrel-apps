@@ -2121,6 +2121,9 @@ body.dp-left .lpwrap,body.lp-tools.dp-left .lpwrap{left:calc(6px + env(safe-area
     document.addEventListener("pointerdown", arm, true); document.addEventListener("touchstart", arm, true);
     document.getElementById("docks").addEventListener("click", function (e) { if (e.target.closest("button")) setTimeout(shut, 0); });
   })();
+  /* keep the page below the fixed top bar: if the spacer under it ever ends up shorter than the bar (the first WhatsApp chat was cut off), set it right again */
+  function fixSpacer() { var bar = document.querySelector(".jz-dock") || document.querySelector(".topbar"), sp = bar && bar.nextElementSibling; if (!sp || !sp.classList.contains("topbar-spacer")) return; var h = bar.offsetHeight; if (h && Math.abs(sp.offsetHeight - h) > 1) { sp.style.height = h + "px"; document.documentElement.style.setProperty("--dock-h", h + "px"); } }
+  setInterval(fixSpacer, 1000); ["orientationchange", "pageshow", "focus"].forEach(function (e) { window.addEventListener(e, function () { setTimeout(fixSpacer, 50); }); });
 </script>
 </body>
 </html>
